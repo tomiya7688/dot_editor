@@ -225,6 +225,7 @@ class NewProjectAndPathTests(unittest.TestCase):
             self.assertTrue(editor.new_project())
         self.assertIsNone(editor.current_path)
         self.assertEqual(editor.history, [])
+        self.assertEqual(editor.backend.sample(0, 0), (0, 0, 0, 0))
         self.assertFalse(editor.is_dirty())
 
     # {
@@ -248,6 +249,7 @@ class NewProjectAndPathTests(unittest.TestCase):
             with patch("dot_editor.filedialog.asksaveasfilename") as ask:
                 self.assertTrue(editor.save_project())
                 ask.assert_not_called()
+            self.assertEqual(PixelCommandAPI.load(first).canvas.sample(1, 1), (0, 255, 0, 255))
             self.assertFalse(editor.is_dirty())
             with patch("dot_editor.filedialog.asksaveasfilename", return_value=""):
                 self.assertFalse(editor.save_project_as())

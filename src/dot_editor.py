@@ -2255,8 +2255,9 @@ class PixelEditor:
     def new_project(self):
         if not self.confirm_discard("新規作品"):
             return False
-        self.reset_canvas_model()
+        # 表示更新が途中で失敗しても前の保存先を上書きしないよう、先に保存先を外す
         self.current_path = None
+        self.reset_canvas_model()
         self.mark_saved()
         return True
 
@@ -2334,13 +2335,14 @@ class PixelEditor:
             recent_files.forget(path)
             return False
         self.backend = loaded
+        # 作品を置き換えた直後に保存先も切り替え、表示更新の失敗で食い違わないようにする
+        self.current_path = str(path)
         self.num_pixels_x, self.num_pixels_y = loaded.resolution
         self.selected_cell = None
         self.history.clear()
         self.future.clear()
         self.refresh_layer_list()
         self.update_canvas_size()
-        self.current_path = str(path)
         self.mark_saved()
         recent_files.remember(path)
         return True
@@ -2381,9 +2383,9 @@ class PixelEditor:
             default=messagebox.NO,
         ):
             return
-        self.reset_canvas_model()
-        # リセット後に前の保存先を上書きしないよう、保存先は未定に戻す
+        # リセット後や途中失敗時に前の保存先を上書きしないよう、先に保存先を未定にする
         self.current_path = None
+        self.reset_canvas_model()
         self.mark_saved()
 
     # {
