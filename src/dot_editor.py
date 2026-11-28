@@ -197,6 +197,7 @@ def menu_spec():
 #     menu_bar、editor_menus、layer_select_menu、palette_menu: メニュー部品
 #     tool_buttons、brush_button、fill_button、eraser_button、eyedropper_button: 描画ツールUI
 #     split_button、collapse_button、discard_button、tool_status_label: 分割操作とツール状態UI
+#     detail_toggle_button、detail_summary_label、detail_body、detail_panel_open、detail_panel_widgets: 細部・解像度の展開欄
 #     color_button、palette_colors、palette_buttons: 色選択UI
 #     layer_list、layer_menu_selection、_layer_names、add_layer_button、remove_layer_button: レイヤー一覧と追加・削除UI
 #     move_layer_up_button、move_layer_down_button、layer_visibility_button、rename_layer_button: レイヤー操作UI
@@ -343,15 +344,10 @@ class PixelEditor:
         self.palette_menu = None
         for label, access_key, entries in menu_spec():
             visible_label, underline = self.access_label(label, access_key)
-            menu = tk.Menu(self.menu_bar, tearoff=False)
+            menu = tk.Menu(self.menu_bar, tearoff=False, postcommand=self.update_menu_state)
             self.populate_menu(menu, entries)
             self.editor_menus[label] = menu
-            self.menu_bar.add_cascade(
-                label=visible_label,
-                menu=menu,
-                underline=underline,
-                postcommand=self.update_menu_state,
-            )
+            self.menu_bar.add_cascade(label=visible_label, menu=menu, underline=underline)
         self.master.configure(menu=self.menu_bar)
 
     # {
@@ -381,15 +377,10 @@ class PixelEditor:
                 self.menu_command_entries[action] = (menu, menu.index(tk.END))
             elif kind == "cascade":
                 _, label, access_key, children = entry
-                submenu = tk.Menu(menu, tearoff=False)
+                submenu = tk.Menu(menu, tearoff=False, postcommand=self.update_menu_state)
                 self.populate_menu(submenu, children)
                 visible_label, underline = self.access_label(label, access_key)
-                menu.add_cascade(
-                    label=visible_label,
-                    underline=underline,
-                    menu=submenu,
-                    postcommand=self.update_menu_state,
-                )
+                menu.add_cascade(label=visible_label, underline=underline, menu=submenu)
             elif kind == "radio":
                 _, label, access_key, variable_name, value = entry
                 variable = getattr(self, variable_name)
@@ -402,35 +393,38 @@ class PixelEditor:
                 )
             elif kind == "layer-list":
                 _, label, access_key = entry
-                submenu = tk.Menu(menu, tearoff=False)
+                submenu = tk.Menu(
+                    menu, tearoff=False, postcommand=lambda: self.populate_layer_menu(submenu)
+                )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
                     label=visible_label,
                     underline=underline,
                     menu=submenu,
-                    postcommand=lambda target=submenu: self.populate_layer_menu(target),
                 )
                 self.layer_select_menu = submenu
             elif kind == "palette":
                 _, label, access_key = entry
-                submenu = tk.Menu(menu, tearoff=False)
+                submenu = tk.Menu(
+                    menu, tearoff=False, postcommand=lambda: self.populate_palette_menu(submenu)
+                )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
                     label=visible_label,
                     underline=underline,
                     menu=submenu,
-                    postcommand=lambda target=submenu: self.populate_palette_menu(target),
                 )
                 self.palette_menu = submenu
             elif kind == "recent":
                 _, label, access_key = entry
-                submenu = tk.Menu(menu, tearoff=False)
+                submenu = tk.Menu(
+                    menu, tearoff=False, postcommand=lambda: self.populate_recent_menu(submenu)
+                )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
                     label=visible_label,
                     underline=underline,
                     menu=submenu,
-                    postcommand=lambda target=submenu: self.populate_recent_menu(target),
                 )
             else:
                 raise ValueError(f"unknown menu entry type: {kind}")
@@ -568,15 +562,6 @@ class PixelEditor:
             tool_grid.grid_columnconfigure(index % 2, weight=1)
             self.tool_buttons[name] = button
             setattr(self, attr, button)
-        self.split_button = self.make_toolbar_button(
-            tool_group, "選択セルを4分割", self.split_selected_cell
-        )
-        self.collapse_button = self.make_toolbar_button(
-            tool_group, "選択セルを折りたたむ", self.collapse_selected_cell
-        )
-        self.discard_button = self.make_toolbar_button(
-            tool_group, "選択セルの細部を破棄", self.discard_selected_detail
-        )
         self.tool_status_label = tk.Label(tool_group, bg="#101820", fg="#a9c7df", anchor="w")
         self.tool_status_label.pack(fill="x", padx=8, pady=(2, 6))
         color_group = self.create_toolbar_group(sidebar, "色")
@@ -624,33 +609,12 @@ class PixelEditor:
         self.rename_layer_button = self.make_toolbar_button(
             layer_group, "名称変更", self.rename_layer
         )
-        view_group = self.create_toolbar_group(sidebar, "表示・解像度")
+        view_group = self.create_toolbar_group(sidebar, "表示")
         self.resolution_label = tk.Label(view_group, bg="#101820", fg="#a9c7df", anchor="w")
         self.resolution_label.pack(fill="x", padx=8)
-        for value, title in (("preserve", "細部を保持（既定）"), ("discard", "細部を破棄して編集")):
-            button = tk.Radiobutton(
-                view_group,
-                text=title,
-                variable=self.detail_policy,
-                value=value,
-                bg="#101820",
-                fg="#f0f3f6",
-                selectcolor="#17212b",
-                anchor="w",
-            )
-            self.register_sidebar_focus_target(button)
-            button.pack(fill="x")
-        self.size_button = self.make_toolbar_button(
-            view_group, "論理解像度を変更", self.change_size
-        )
-        self.canvas_size_button = self.make_toolbar_button(
-            view_group, "表示サイズを変更", self.change_canvas_size
-        )
-        self.upscale_button = self.make_toolbar_button(
-            view_group, "解像度アップ", self.upscale_resolution
-        )
         self.zoom_out_button = self.make_toolbar_button(view_group, "ズーム−", self.zoom_out)
         self.zoom_in_button = self.make_toolbar_button(view_group, "ズーム＋", self.zoom_in)
+        self.build_detail_panel(sidebar)
         file_group = self.create_toolbar_group(sidebar, "ファイル・編集")
         buttons = [
             ("undo_button", "元に戻す", self.undo),
@@ -666,6 +630,120 @@ class PixelEditor:
         for attr, title, command in buttons:
             setattr(self, attr, self.make_toolbar_button(file_group, title, command))
         self.refresh_tool_state()
+
+    # {
+    #   責務: [build_detail_panel: 細部・解像度の展開式まとまりを作る]
+    #   処理: [
+    #     1: 常に見える見出し行(開閉ボタンと現在の保持/破棄・解像度の要約)を作る
+    #     2: セル分割・折りたたみ・細部破棄・保持/破棄方針・解像度操作を本体欄へ置く
+    #     3: 既定は閉じた状態にして要約を更新する
+    #   ]
+    #   引数: [sidebar: 区画を置くサイドバー]
+    #   戻り値: [なし。detail_toggle_button・detail_summary_label・detail_bodyなどをselfへ登録する]
+    # }
+    def build_detail_panel(self, sidebar):
+        group = self.create_toolbar_group(sidebar, "細部・解像度")
+        self.detail_toggle_button = self.make_toolbar_button(
+            group, "細部・解像度を開く", self.toggle_detail_panel
+        )
+        self.detail_summary_label = tk.Label(group, bg="#101820", fg="#a9c7df", anchor="w")
+        self.detail_summary_label.pack(fill="x", padx=8, pady=(0, 2))
+        body = tk.Frame(group, bg="#101820")
+        self.detail_body = body
+        self.detail_panel_open = False
+        start = len(self.sidebar_focus_targets)
+        self.split_button = self.make_toolbar_button(
+            body, "選択セルを4分割", self.split_selected_cell
+        )
+        self.collapse_button = self.make_toolbar_button(
+            body, "選択セルを折りたたむ", self.collapse_selected_cell
+        )
+        self.discard_button = self.make_toolbar_button(
+            body, "選択セルの細部を破棄", self.discard_selected_detail
+        )
+        for value, title in (("preserve", "細部を保持（既定）"), ("discard", "細部を破棄して編集")):
+            button = tk.Radiobutton(
+                body,
+                text=title,
+                variable=self.detail_policy,
+                value=value,
+                bg="#101820",
+                fg="#f0f3f6",
+                selectcolor="#17212b",
+                anchor="w",
+            )
+            self.register_sidebar_focus_target(button)
+            button.pack(fill="x")
+        self.size_button = self.make_toolbar_button(body, "論理解像度を変更", self.change_size)
+        self.canvas_size_button = self.make_toolbar_button(
+            body, "表示サイズを変更", self.change_canvas_size
+        )
+        self.upscale_button = self.make_toolbar_button(
+            body, "解像度アップ", self.upscale_resolution
+        )
+        # 閉じている間はTab/F6の移動先から外すため、本体欄の部品を記録する。
+        self.detail_panel_widgets = list(self.sidebar_focus_targets[start:])
+        self.detail_policy.trace_add("write", lambda *_args: self.refresh_detail_summary())
+        self.refresh_detail_summary()
+
+    # {
+    #   責務: [toggle_detail_panel: 細部・解像度欄を開閉する]
+    #   処理: [現在の開閉状態を反転して反映する]
+    #   引数: []
+    #   戻り値: [なし。表示状態だけを変え、作品・履歴・保存内容は変えない]
+    # }
+    def toggle_detail_panel(self):
+        self.set_detail_panel_open(not getattr(self, "detail_panel_open", False))
+
+    # {
+    #   責務: [set_detail_panel_open: 細部・解像度欄の開閉を設定する]
+    #   処理: [
+    #     1: 本体欄を表示または非表示にする
+    #     2: 開閉ボタンの文言と要約を更新する
+    #   ]
+    #   引数: [opened: 開く場合True]
+    #   戻り値: [なし。表示状態だけを変える]
+    # }
+    def set_detail_panel_open(self, opened):
+        self.detail_panel_open = bool(opened)
+        if self.detail_panel_open:
+            self.detail_body.pack(fill="x")
+            self.detail_toggle_button.configure(text="細部・解像度を閉じる")
+        else:
+            self.detail_body.pack_forget()
+            self.detail_toggle_button.configure(text="細部・解像度を開く")
+        self.refresh_detail_summary()
+
+    # {
+    #   責務: [refresh_detail_summary: 閉じていても分かる細部方針と解像度の要約を更新する]
+    #   処理: [
+    #     1: 保持/破棄の現在方針と論理解像度を1行にまとめる
+    #     2: 破棄方針のときは注意を示す文言と色にする
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。要約ラベルがなければ何もしない]
+    # }
+    def refresh_detail_summary(self):
+        label = getattr(self, "detail_summary_label", None)
+        if label is None:
+            return
+        discarding = self.current_detail_policy() == "discard"
+        policy = "細部を破棄（注意）" if discarding else "細部を保持"
+        label.configure(
+            text=f"{policy} / {self.num_pixels_x}×{self.num_pixels_y}",
+            fg="#ffb86b" if discarding else "#a9c7df",
+        )
+
+    # {
+    #   責務: [is_sidebar_target_available: サイドバー部品が今キーボード移動の対象になれるか判定する]
+    #   処理: [閉じた細部・解像度欄の中の部品を除外する]
+    #   引数: [widget: 判定する部品]
+    #   戻り値: [移動先にできる場合True]
+    # }
+    def is_sidebar_target_available(self, widget):
+        if getattr(self, "detail_panel_open", True):
+            return True
+        return widget not in getattr(self, "detail_panel_widgets", ())
 
     # {
     #   責務: [create_toolbar_group: 見出し付きのツールバー区画を作成する]
@@ -873,7 +951,11 @@ class PixelEditor:
     def focus_sidebar(self, reverse=False):
         targets = reversed(self.sidebar_focus_targets) if reverse else self.sidebar_focus_targets
         for widget in targets:
-            if widget.winfo_exists() and widget.cget("state") != tk.DISABLED:
+            if (
+                self.is_sidebar_target_available(widget)
+                and widget.winfo_exists()
+                and widget.cget("state") != tk.DISABLED
+            ):
                 widget.focus_set()
                 return True
         return False
@@ -1336,6 +1418,7 @@ class PixelEditor:
                 text=f"解像度: {self.num_pixels_x} × {self.num_pixels_y}"
                 f"　表示: {round(self.zoom_factor * 100)}%"
             )
+        self.refresh_detail_summary()
         self.refresh_composite()
         self.create_grid()
         self.update_canvas()
