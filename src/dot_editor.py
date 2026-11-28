@@ -393,8 +393,10 @@ class PixelEditor:
                 )
             elif kind == "layer-list":
                 _, label, access_key = entry
-                submenu = tk.Menu(
-                    menu, tearoff=False, postcommand=lambda: self.populate_layer_menu(submenu)
+                submenu = tk.Menu(menu, tearoff=False)
+                # ループで submenu が上書きされるため、既定引数で今のメニューを束縛する。
+                submenu.configure(
+                    postcommand=lambda target=submenu: self.populate_layer_menu(target)
                 )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
@@ -405,8 +407,10 @@ class PixelEditor:
                 self.layer_select_menu = submenu
             elif kind == "palette":
                 _, label, access_key = entry
-                submenu = tk.Menu(
-                    menu, tearoff=False, postcommand=lambda: self.populate_palette_menu(submenu)
+                submenu = tk.Menu(menu, tearoff=False)
+                # ループで submenu が上書きされるため、既定引数で今のメニューを束縛する。
+                submenu.configure(
+                    postcommand=lambda target=submenu: self.populate_palette_menu(target)
                 )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
@@ -417,8 +421,10 @@ class PixelEditor:
                 self.palette_menu = submenu
             elif kind == "recent":
                 _, label, access_key = entry
-                submenu = tk.Menu(
-                    menu, tearoff=False, postcommand=lambda: self.populate_recent_menu(submenu)
+                submenu = tk.Menu(menu, tearoff=False)
+                # ループで submenu が上書きされるため、既定引数で今のメニューを束縛する。
+                submenu.configure(
+                    postcommand=lambda target=submenu: self.populate_recent_menu(target)
                 )
                 visible_label, underline = self.access_label(label, access_key)
                 menu.add_cascade(
