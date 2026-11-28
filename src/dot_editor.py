@@ -266,6 +266,8 @@ class PixelEditor:
         self.bind_global_shortcuts()
         self.build_menu_bar()
         self.initialize_canvas_input()
+        # 保存先は未設定(無題)で始める
+        self.current_path = None
         self.mark_saved()
         self.master.protocol("WM_DELETE_WINDOW", self.on_close)
 
