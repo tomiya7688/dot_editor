@@ -2,7 +2,7 @@
 
 import tkinter as tk
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from dot_editor import PixelEditor
 
@@ -196,6 +196,43 @@ class RealTkSmokeTests(unittest.TestCase):
             self.assertEqual(editor.detail_body.winfo_manager(), "")
             self.assertTrue(editor.focus_sidebar())
             self.assertNotIn(root.focus_get(), editor.detail_panel_widgets)
+        finally:
+            root.destroy()
+
+    # {
+    #   責務: [test_each_submenu_postcommand_targets_its_own_menu: サブメニューごとの更新が自分自身を対象にする]
+    #   処理: [
+    #     1: レイヤー・パレット・最近のメニュー更新を記録用に差し替えてエディタを作る
+    #     2: 各メニューのpostcommandを実行し、呼ばれた対象が自分のメニューか確認する
+    #   ]
+    #   引数: []
+    #   戻り値: [なし、不一致ならテストを失敗させる。表示できない環境ではスキップする]
+    # }
+    def test_each_submenu_postcommand_targets_its_own_menu(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tkを開けません: {error}")
+        root.withdraw()
+        layer_calls, palette_calls = [], []
+        try:
+            with (
+                patch.object(
+                    PixelEditor,
+                    "populate_layer_menu",
+                    lambda _self, target: layer_calls.append(target),
+                ),
+                patch.object(
+                    PixelEditor,
+                    "populate_palette_menu",
+                    lambda _self, target: palette_calls.append(target),
+                ),
+            ):
+                editor = PixelEditor(root)
+                root.tk.call(editor.layer_select_menu.cget("postcommand"))
+                root.tk.call(editor.palette_menu.cget("postcommand"))
+            self.assertEqual(layer_calls, [editor.layer_select_menu])
+            self.assertEqual(palette_calls, [editor.palette_menu])
         finally:
             root.destroy()
 
