@@ -92,6 +92,7 @@ def check_repository(root: Path) -> list[str]:
                 f"{match.group()}"
             )
     problems.extend(check_design_index(root))
+    problems.extend(check_implementation_units(root))
     return problems
 
 
@@ -126,6 +127,53 @@ def check_design_index(root: Path) -> list[str]:
         for document in documents
         if document.name != "README.md" and document.resolve() not in linked
     ]
+
+
+# {
+#   責務: [check_implementation_units: 設計書の実装単位の対応表が子Issueへ1対1で対応していることを検査する]
+#   処理: [
+#     1: docs/design直下のmdから「実装単位」と「対応Issue番号」の列を持つ表だけを探す
+#     2: 各行の対応Issue番号に#Nがあり、未起票が残っていないことを確認する
+#     3: 実装単位が2つ以上あるのに、別々のIssueへ対応していない表を拒否する
+#   ]
+#   引数: [root: 対象リポジトリのルートパス]
+#   戻り値: [違反を表すメッセージのリスト]
+#   補足: [GitHubへ問い合わせず、文書の表だけを読む。対応表を持たない既存の設計書は検査しない]
+# }
+def check_implementation_units(root: Path) -> list[str]:
+    design = root / "docs" / "design"
+    if not design.is_dir():
+        return []
+    problems = []
+    for document in sorted(design.glob("*.md")):
+        header = None
+        rows: list[list[str]] = []
+        # 表の終端（空行や表以外の行）を忘れずに処理するため、末尾へ番兵の空行を足す。
+        lines = [*document.read_text(encoding="utf-8").splitlines(), ""]
+        for line in lines:
+            if line.lstrip().startswith("|"):
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                if header is None:
+                    header = cells
+                elif not all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells if cell):
+                    rows.append(cells)
+                continue
+            if header is not None and "実装単位" in header and "対応Issue番号" in header:
+                column = header.index("対応Issue番号")
+                numbers = []
+                for cells in rows:
+                    found = re.findall(r"#(\d+)", cells[column]) if column < len(cells) else []
+                    if not found or "未起票" in cells[column]:
+                        problems.append(
+                            f"{document.name}: 実装単位に子Issue(#N)が未対応: {cells[0]}"
+                        )
+                    numbers.append(found[0] if found else None)
+                if len(rows) >= 2 and len({n for n in numbers if n}) < len(rows):
+                    problems.append(
+                        f"{document.name}: 実装単位{len(rows)}件が別々のIssueに対応していない"
+                    )
+            header, rows = None, []
+    return problems
 
 
 # {
