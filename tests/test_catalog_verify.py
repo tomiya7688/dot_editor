@@ -69,6 +69,8 @@ class CatalogVerifyTests(unittest.TestCase):
             "コマンドの一覧": change(lambda d: d["commands"].append({"id": "future"})),
             "オプション": change(lambda d: d["commands"][0]["options"].pop()),
             "項目が壊れて": change(lambda d: d["commands"][0].pop("options")),
+            "項目が壊れて2": change(lambda d: d["commands"].append({"id": []})),
+            "項目が壊れて3": change(lambda d: d.update(commands=[1, "x"])),
             "形式が正しく": json.dumps([1, 2]),
             "JSONとして": "{broken",
         }
@@ -77,7 +79,7 @@ class CatalogVerifyTests(unittest.TestCase):
                 catalog, error = self.load_with(text)
                 self.assertIsNone(catalog)
                 self.assertIn("この版のヘルプを表示できません", error)
-                self.assertIn(expected, error)
+                self.assertIn(expected.rstrip("23"), error)
 
     # {
     #   責務: [test_missing_file_fails_closed_only_when_installed: 欠落時の挙動を検証する]
