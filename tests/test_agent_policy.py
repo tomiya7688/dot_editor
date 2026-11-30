@@ -6,7 +6,12 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from check_agent_policy import REQUIRED, check_pr_body, check_repository
+from check_agent_policy import (
+    REQUIRED,
+    check_implementation_units,
+    check_pr_body,
+    check_repository,
+)
 
 
 # {
@@ -76,6 +81,45 @@ class AgentPolicyTests(unittest.TestCase):
             self.assertTrue(any("exceeds" in item for item in check_repository(root)))
             (root / "CLAUDE.md").write_text("separate policy", encoding="utf-8")
             self.assertTrue(any("only @AGENTS.md" in item for item in check_repository(root)))
+
+    # {
+    #   責務: [test_implementation_units: 設計書の実装単位が子Issueへ対応しているか検査する]
+    #   処理: [
+    #     1: 対応表を持たない設計書は検査されないことを確認する
+    #     2: 未起票の行と、2単位が1つのIssueを共有する表を拒否する
+    #     3: 単位ごとに別のIssueへ対応した表が通過することを確認する
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_implementation_units(self):
+        head = "| 実装単位 | 対応Issue番号 | 完了条件 |\n| --- | --- | --- |\n"
+        with tempfile.TemporaryDirectory() as directory:
+            design = Path(directory) / "docs" / "design"
+            design.mkdir(parents=True)
+            document = design / "a.md"
+            document.write_text(
+                "# 対応表なし\n| 項目 | 値 |\n| --- | --- |\n| x | y |\n", encoding="utf-8"
+            )
+            self.assertEqual(check_implementation_units(Path(directory)), [])
+            document.write_text(
+                head + "| 単位A | #1 | ok |\n| 単位B | 未起票 | ok |\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("単位B" in item for item in check_implementation_units(Path(directory)))
+            )
+            document.write_text(
+                head + "| 単位A | #1 | ok |\n| 単位B | #1 | ok |\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                any("別々" in item for item in check_implementation_units(Path(directory)))
+            )
+            document.write_text(
+                head + "| 単位A | #1 | ok |\n| 単位B | #2 | ok |\n\n本文\n", encoding="utf-8"
+            )
+            self.assertEqual(check_implementation_units(Path(directory)), [])
+            document.write_text(head + "| 単位A | #1 | ok |", encoding="utf-8")
+            self.assertEqual(check_implementation_units(Path(directory)), [])
 
     # {
     #   責務: [test_design_index: 設計書の一覧に載っていない設計書を検出する]
