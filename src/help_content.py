@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+from pathlib import Path
 from typing import Any
 
 
@@ -227,22 +229,102 @@ def about_text(version: str) -> str:
 
 
 # {
-#   責務: [load_catalog: この版のCLI定義のカタログを読み込む]
-#   処理: [カタログを作り、作れなければ理由の文章を返す]
+#   責務: [catalog_mismatch: 同梱のカタログが、実際に動くCLIの定義と食い違う理由を返す]
+#   処理: [
+#     1: 形（辞書・コマンド一覧）と schema_version・cli_implementation・cli_version を照合する
+#     2: コマンド名の集合と並び、各コマンドのオプション名の集合を照合する
+#     3: 食い違いがなければ空文字を返す
+#   ]
+#   引数: [bundled: 同梱ファイルから読んだ値, live: このCLI自身の定義から作ったカタログ]
+#   戻り値: [日本語の理由。一致なら空文字]
+# }
+def catalog_mismatch(bundled: Any, live: dict[str, Any]) -> str:
+    if not isinstance(bundled, dict) or not isinstance(bundled.get("commands"), list):
+        return "コマンド表の形式が正しくありません"
+    if bundled.get("schema_version") != live["schema_version"]:
+        return f"コマンド表の形式の版（{bundled.get('schema_version')}）に対応していません"
+    if bundled.get("cli_implementation") != live["cli_implementation"]:
+        return f"別の実装（{bundled.get('cli_implementation')}）のコマンド表です"
+    if bundled.get("cli_version") != live["cli_version"]:
+        return (
+            f"CLIの版が一致しません（表: {bundled.get('cli_version')}、"
+            f"このCLI: {live['cli_version']}）"
+        )
+    try:
+        bundled_names = [command["id"] for command in bundled["commands"]]
+        live_names = [command["id"] for command in live["commands"]]
+        if bundled_names != live_names:
+            return f"コマンドの一覧がこのCLIと一致しません（差: {sorted(set(bundled_names) ^ set(live_names))}）"
+        for mine, theirs in zip(bundled["commands"], live["commands"]):
+            have = {option["name"] for option in mine["options"]}
+            want = {option["name"] for option in theirs["options"]}
+            if have != want:
+                return (
+                    f"コマンド {mine['id']} のオプションが一致しません（差: {sorted(have ^ want)}）"
+                )
+    except (KeyError, TypeError):
+        return "コマンド表の項目が壊れています"
+    return ""
+
+
+# {
+#   責務: [load_catalog: 同梱のCLIコマンド表を読み、このCLIと照合して返す]
+#   処理: [
+#     1: パッケージ同梱の commands.json だけを読む（作業フォルダやネットワークは見ない）
+#     2: ソースから直接実行していて同梱ファイルが無い時だけ、このCLI自身の定義から作る
+#     3: 欠落・破損・別版・別実装・未知の形式・コマンド不一致は理由を付けて拒否する
+#   ]
 #   引数: []
 #   戻り値: [カタログと理由の組。成功時の理由は空、失敗時のカタログはNone]
 # }
 def load_catalog() -> tuple[dict[str, Any] | None, str]:
+    # {
+    #   責務: [refuse: 表示できない理由を、拒否結果の形にする]
+    #   処理: [理由と代わりの確認方法を日本語の文章にする]
+    #   引数: [reason: 拒否の理由]
+    #   戻り値: [(None, 表示用の文章)]
+    # }
+    def refuse(reason: str) -> tuple[None, str]:
+        return None, (
+            "この版のヘルプを表示できません。"
+            + chr(10)
+            + f"理由: {reason}"
+            + chr(10)
+            + "コマンドラインから `DotEditorCLI.exe --help` で一覧を確認してください。"
+            + chr(10)
+        )
+
     try:
         from command_catalog import build_catalog
+        from hyper_dot_editor_help import read_text
 
-        return build_catalog(), ""
+        live = build_catalog()
     except (ImportError, SystemExit) as error:
-        return None, (
-            "この版のヘルプを表示できません。\n"
-            f"理由: {error}\n"
-            "コマンドラインから `DotEditorCLI.exe --help` で一覧を確認してください。\n"
-        )
+        return refuse(str(error))
+    try:
+        text = read_text("commands.json")
+    except FileNotFoundError:
+        if installed_package():
+            return refuse("同梱のコマンド表（commands.json）が見つかりません")
+        return live, ""
+    except (OSError, UnicodeDecodeError) as error:
+        return refuse(f"同梱のコマンド表を読めません（{error}）")
+    try:
+        bundled = json.loads(text)
+    except ValueError:
+        return refuse("同梱のコマンド表が壊れています（JSONとして読めません）")
+    reason = catalog_mismatch(bundled, live)
+    return (None, refuse(reason)[1]) if reason else (bundled, "")
+
+
+# {
+#   責務: [installed_package: このCLIがインストール済みパッケージとして動いているか返す]
+#   処理: [ソースの隣にpyproject.tomlがあればソースからの実行、無ければインストール済みとみなす]
+#   引数: []
+#   戻り値: [インストール済みならTrue、ソースからの直接実行ならFalse]
+# }
+def installed_package() -> bool:
+    return not (Path(__file__).resolve().parents[1] / "pyproject.toml").is_file()
 
 
 # {
