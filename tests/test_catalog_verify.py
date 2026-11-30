@@ -57,6 +57,12 @@ class CatalogVerifyTests(unittest.TestCase):
     #   戻り値: [なし、不一致なら失敗]
     # }
     def test_mismatches_are_refused_in_japanese(self):
+        # {
+        #   責務: [change: 実カタログの複製に変更を加えてJSON文字列にする]
+        #   処理: [複製してeditを適用しJSON化する]
+        #   引数: [edit: 複製を書き換える関数]
+        #   戻り値: [JSON文字列]
+        # }
         def change(edit):
             data = copy.deepcopy(self.live)
             edit(data)
