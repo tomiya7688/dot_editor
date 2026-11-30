@@ -76,6 +76,141 @@ def commands_text(catalog: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+# コマンドの効果の種類を、利用者向けの日本語カテゴリへ対応づける。
+EFFECT_CATEGORY_JA = {
+    "create": "作る",
+    "interactive": "編集",
+    "edit": "編集",
+    "read": "読む",
+    "export": "書き出す",
+}
+ALL_CATEGORY = "すべて"
+# カタログの副作用IDを日本語で説明する。未知のIDは書き換えずそのまま表示する。
+SIDE_EFFECT_JA = {
+    "creates_project": "新しいプロジェクトファイルを作る",
+    "writes_project": "プロジェクトファイルを書き換える",
+    "discards_detail": "細部（分割したセルの内容）を捨てることがある",
+    "writes_output": "出力ファイル（PNG）を書き出す",
+    "interactive_session": "終了するまで入力を待ち続ける",
+}
+
+
+# {
+#   責務: [command_category: コマンド1件の日本語カテゴリを返す]
+#   処理: [効果の種類を対応表で引き、未知なら「その他」にする]
+#   引数: [command: カタログのコマンド1件]
+#   戻り値: [日本語カテゴリ名]
+# }
+def command_category(command: dict[str, Any]) -> str:
+    return EFFECT_CATEGORY_JA.get(command.get("effect", ""), "その他")
+
+
+# {
+#   責務: [help_categories: 選択できるカテゴリを「すべて」から順に返す]
+#   処理: [「すべて」の後に、カタログに実在するカテゴリを定義順・重複なしで並べる]
+#   引数: [catalog: schema v1のカタログ]
+#   戻り値: [カテゴリ名のリスト]
+# }
+def help_categories(catalog: dict[str, Any]) -> list[str]:
+    categories = [ALL_CATEGORY]
+    for command in catalog["commands"]:
+        name = command_category(command)
+        if name not in categories:
+            categories.append(name)
+    return categories
+
+
+# {
+#   責務: [command_search_text: 検索対象にするコマンドの文字列を1つにまとめる]
+#   処理: [名前・説明・書式・引数名と説明・副作用（日本語とID）・使用例を小文字で連結する]
+#   引数: [command: カタログのコマンド1件]
+#   戻り値: [検索用の小文字文字列]
+# }
+def command_search_text(command: dict[str, Any]) -> str:
+    parts = [
+        " ".join(command["path"]),
+        command["summary_ja"],
+        command.get("summary", ""),
+        command["usage"],
+    ]
+    for option in command["options"]:
+        parts += [option["name"], option["description_ja"]]
+    for effect in command["side_effects"]:
+        parts += [effect, SIDE_EFFECT_JA.get(effect, "")]
+    for example in command["examples"]:
+        parts += [" ".join(example["argv"]), example.get("description_ja", "")]
+    return " ".join(parts).lower()
+
+
+# {
+#   責務: [search_commands: カテゴリとキーワードでコマンドを絞り込む]
+#   処理: [
+#     1: カテゴリが「すべて」以外なら同じカテゴリのコマンドだけ残す
+#     2: 空白で分けたキーワードをすべて含むコマンドだけ残す（大文字小文字は区別しない）
+#   ]
+#   引数: [catalog: schema v1のカタログ, query: 検索語（空なら絞らない）, category: カテゴリ名]
+#   戻り値: [条件に合うコマンドのリスト（定義順）]
+# }
+def search_commands(
+    catalog: dict[str, Any], query: str = "", category: str = ALL_CATEGORY
+) -> list[dict[str, Any]]:
+    terms = query.lower().split()
+    found = []
+    for command in catalog["commands"]:
+        if category != ALL_CATEGORY and command_category(command) != category:
+            continue
+        text = command_search_text(command)
+        if all(term in text for term in terms):
+            found.append(command)
+    return found
+
+
+# {
+#   責務: [command_list_label: 結果一覧に出す1行を作る]
+#   処理: [コマンド名と日本語の要約をつなぐ]
+#   引数: [command: カタログのコマンド1件]
+#   戻り値: [一覧用の1行]
+# }
+def command_list_label(command: dict[str, Any]) -> str:
+    return f"{' '.join(command['path'])} — {command['summary_ja']}"
+
+
+# {
+#   責務: [command_detail_text: コマンド1件の詳細文を作る]
+#   処理: [書式・引数・副作用・使用例を、副作用は日本語の説明つきで並べる]
+#   引数: [command: カタログのコマンド1件]
+#   戻り値: [表示用の詳細文]
+# }
+def command_detail_text(command: dict[str, Any]) -> str:
+    lines = [
+        f"{' '.join(command['path'])} — {command['summary_ja']}",
+        f"カテゴリ: {command_category(command)}",
+        "",
+        "書式:",
+        f"  {command['usage']}",
+        "",
+        "引数:",
+    ]
+    if command["options"]:
+        for option in command["options"]:
+            need = "（必須）" if option["required"] else ""
+            lines.append(f"  {option['name']}{need}: {option['description_ja']}")
+    else:
+        lines.append("  なし")
+    lines += ["", "副作用:"]
+    if command["side_effects"]:
+        for effect in command["side_effects"]:
+            lines.append(f"  {SIDE_EFFECT_JA.get(effect, effect)}")
+    else:
+        lines.append("  なし（プロジェクトを変更しません）")
+    lines += ["", "使用例:"]
+    for example in command["examples"]:
+        lines.append("  " + " ".join(example["argv"]))
+        if example.get("description_ja"):
+            lines.append(f"    {example['description_ja']}")
+    return "\n".join(lines) + "\n"
+
+
 # {
 #   責務: [about_text: バージョン情報の文章を作る]
 #   処理: [版・実装・Pythonの版を書く。署名や作者名は含めない]
@@ -92,22 +227,30 @@ def about_text(version: str) -> str:
 
 
 # {
-#   責務: [load_commands_text: この版のCLIの定義からコマンド表の文章を作る]
-#   処理: [
-#     1: 同じ配布物のcommand_catalogで表を作る
-#     2: 作れなければ理由を示す文章を返し、他の資料で代用しない
-#   ]
+#   責務: [load_catalog: この版のCLI定義のカタログを読み込む]
+#   処理: [カタログを作り、作れなければ理由の文章を返す]
 #   引数: []
-#   戻り値: [表示用の文章]
+#   戻り値: [カタログと理由の組。成功時の理由は空、失敗時のカタログはNone]
 # }
-def load_commands_text() -> str:
+def load_catalog() -> tuple[dict[str, Any] | None, str]:
     try:
         from command_catalog import build_catalog
 
-        return commands_text(build_catalog())
+        return build_catalog(), ""
     except (ImportError, SystemExit) as error:
-        return (
+        return None, (
             "この版のヘルプを表示できません。\n"
             f"理由: {error}\n"
             "コマンドラインから `DotEditorCLI.exe --help` で一覧を確認してください。\n"
         )
+
+
+# {
+#   責務: [load_commands_text: この版のCLIの定義からコマンド表の文章を作る]
+#   処理: [カタログを読み、作れなければ理由を文章にする]
+#   引数: []
+#   戻り値: [表示用の文章]
+# }
+def load_commands_text() -> str:
+    catalog, error = load_catalog()
+    return error if catalog is None else commands_text(catalog)

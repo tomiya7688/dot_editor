@@ -53,7 +53,7 @@ class HelpWindowTests(unittest.TestCase):
     # {
     #   責務: [test_help_opens_read_only_and_restores_focus: 読み取り専用で開き、閉じると元のフォーカスへ戻ることを検証する]
     #   処理: [
-    #     1: 偽のTkで4つのヘルプを開き、文章が入って読み取り専用になることを確認する
+    #     1: 偽のTkで3つのヘルプを開き、文章が入って読み取り専用になることを確認する
     #     2: 閉じると開く前の要素へフォーカスが戻り、作品の履歴や選択が変わらないことを確認する
     #   ]
     #   引数: [self: テストケース]
@@ -80,9 +80,8 @@ class HelpWindowTests(unittest.TestCase):
         ):
             editor.help_basic()
             editor.help_keyboard()
-            editor.help_commands()
             editor.help_about()
-        self.assertEqual(len(created), 4)
+        self.assertEqual(len(created), 3)
         for text in created:
             self.assertEqual(text.state, "disabled")
             self.assertTrue(text.text.strip())
