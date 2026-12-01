@@ -550,6 +550,65 @@ fn replace_failure_keeps_project_and_cleans_temporary() {
 }
 
 /// {
+///   責務: [unwritable_folder_fails_before_writing_and_keeps_project: 作品の置き場に書けない時、書込前に失敗して作品が変わらないことを検証する]
+///   処理: [
+///     1: Unixで作品のフォルダを読み取り専用にする(root等で書けてしまう環境では何もしない)
+///     2: 編集がio_errorで失敗し、作品のバイト列が変わらないことを確認する
+///     3: 権限を戻したあと、一時ファイルが残っていないことと、同じ編集が成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる。Unix以外では何もしない]
+/// }
+#[cfg(unix)]
+#[test]
+fn unwritable_folder_fails_before_writing_and_keeps_project() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // 途中で失敗・panicしても、フォルダの権限を必ず元に戻す
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let folder = workspace("unwritable");
+    let project = new_project(&folder);
+    let bytes = fs::read(&project).unwrap();
+    let restore = Restore(folder.clone());
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("make folder read-only");
+    let probe = folder.join("probe");
+    if fs::File::create(&probe).is_ok() {
+        // 管理者権限などで書けてしまう環境では、この条件を再現できない
+        let _ = fs::remove_file(&probe);
+        return;
+    }
+    let (code, json) = cli(&[
+        "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
+    ]);
+    drop(restore);
+    assert_eq!(
+        (code, json["error"].as_str()),
+        (1, Some("io_error")),
+        "{json}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+    let names: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    // ロック用の補助ファイルは残ってよい。一時ファイルだけ残っていないことを確認する
+    assert!(
+        names.iter().all(|name| !name.ends_with(".tmp")),
+        "temporary files remain: {names:?}"
+    );
+    let (code, _) = cli(&[
+        "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
+    ]);
+    assert_eq!(code, 0);
+}
+
+/// {
 ///   責務: [killed_edits_leave_a_valid_project_and_release_the_lock: 編集中に強制終了しても作品が壊れず、ロックが回収されることを確かめる]
 ///   処理: [
 ///     1: 編集プロセスを起動し、0〜数十msの異なる遅延で強制終了する(40回)
