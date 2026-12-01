@@ -76,5 +76,8 @@
   - 追加検証済み(Unix): 作品のフォルダが読み取り専用で書込みが始まる前に失敗する時、io_error・作品バイト不変・一時ファイル残骸なし・権限回復後の編集成功(`unwritable_folder_fails_before_writing_and_keeps_project`。管理者権限等で書けてしまう環境では何もしない。Linux/macOSのCIで実行)。
   - 未検証: kill時点を保存の特定段階に固定した検証(現状は時刻を散らすのみ)、書込中のwrite/flush/fsync失敗(安全に再現する注入手段が未整備)、Unixでの置換(rename)失敗の再現。
 - **C5** Ubuntu/Windows/macOSで実ファイルを使って動作を確認。公開JSON v2をPythonで往復し、画素/レイヤー/保持細部/PNGが一致することを確認する。
+  - 検証済み(CIの3 OSで`cargo test`、実ファイルを使う): シンボリックリンク・共有ハードリンク・同一ファイルの別名(`./`経由)・読み取り専用フォルダの拒否や失敗で作品が変わらないこと(`unsafe_path.rs`、`concurrency.rs`)。大文字小文字だけ違う綴りへの書出しは、区別しないファイルシステムで`invalid_output`になり作品が変わらない(`export_to_a_differently_cased_name_of_the_project_is_rejected`。区別するファイルシステムでは条件が起きないため何もしない)。
+  - 保証範囲: 置換(rename)の原子性までを保証する。電源断後の耐久性は、Linux/macOSは親フォルダの同期の成功時、Windowsは努力目標で失敗しても成功扱い。確定不明は`commit_uncertain`で知らせる。
+  - 未確認(隔離した検証ディスク/VMが必要。開発PCの実データでは行わない): 電源断・強制停止後の実機での保持、ネットワークドライブ、ACL/ファイル権限の細部、各FS(ext4/APFS/NTFS以外)での測定。
 
 完了条件はIssue #63。成功例だけでなく競合・失敗注入の根拠をPRへ記録してください。既存Python 3.10〜3.14とRustの必須CIは維持します。

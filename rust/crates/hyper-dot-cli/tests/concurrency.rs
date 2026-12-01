@@ -400,6 +400,43 @@ fn export_to_an_alias_of_the_project_is_rejected() {
 }
 
 /// {
+///   責務: [export_to_a_differently_cased_name_of_the_project_is_rejected: 大文字小文字を区別しないファイルシステムで、綴りの違う同じファイルへの書出しが作品を壊さないことを検証する]
+///   処理: [
+///     1: 大文字だけ変えた名前が同じファイルを指すか調べ、区別するファイルシステムなら何もしない
+///     2: 区別しない場合、その名前へのPNG書出しがinvalid_outputで失敗することを確認する
+///     3: 作品のバイト列が変わっていないことを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn export_to_a_differently_cased_name_of_the_project_is_rejected() {
+    let folder = workspace("case-alias");
+    let project = new_project(&folder);
+    let bytes = fs::read(&project).unwrap();
+    let shouty = folder.join("ART.JSON");
+    if !shouty.exists() {
+        // 大文字小文字を区別するファイルシステムでは別のファイルなので、この条件は起きない
+        return;
+    }
+    let (code, json) = cli(&[
+        "--json",
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        &shouty.to_string_lossy(),
+    ]);
+    assert_eq!(
+        (code, json["error"].as_str()),
+        (1, Some("invalid_output")),
+        "{json}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+}
+
+/// {
 ///   責務: [same_revision_race_has_one_winner: 同じrevisionを前提にした同時編集で、更新が失われないことを検証する]
 ///   処理: [
 ///     1: 現在のrevisionを控え、2つの実プロセスが同じrevisionを条件に別の色を塗る
