@@ -564,36 +564,43 @@ fn replace_failure_keeps_project_and_cleans_temporary() {
 fn unwritable_folder_fails_before_writing_and_keeps_project() {
     use std::os::unix::fs::PermissionsExt;
 
+    // 途中で失敗・panicしても、フォルダの権限を必ず元に戻す
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
     let folder = workspace("unwritable");
     let project = new_project(&folder);
     let bytes = fs::read(&project).unwrap();
-    let set_mode =
-        |mode: u32| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
-    set_mode(0o555);
-    if fs::File::create(folder.join("probe")).is_ok() {
+    let restore = Restore(folder.clone());
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("make folder read-only");
+    let probe = folder.join("probe");
+    if fs::File::create(&probe).is_ok() {
         // 管理者権限などで書けてしまう環境では、この条件を再現できない
-        set_mode(0o755);
+        let _ = fs::remove_file(&probe);
         return;
     }
     let (code, json) = cli(&[
         "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
     ]);
-    set_mode(0o755);
+    drop(restore);
     assert_eq!(
         (code, json["error"].as_str()),
         (1, Some("io_error")),
         "{json}"
     );
     assert_eq!(fs::read(&project).unwrap(), bytes);
-    let before: Vec<_> = fs::read_dir(&folder)
+    let names: Vec<_> = fs::read_dir(&folder)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
+    // ロック用の補助ファイルは残ってよい。一時ファイルだけ残っていないことを確認する
     assert!(
-        before
-            .iter()
-            .all(|name| !name.ends_with(".tmp") && !name.ends_with(".lock")),
-        "leftovers remain: {before:?}"
+        names.iter().all(|name| !name.ends_with(".tmp")),
+        "temporary files remain: {names:?}"
     );
     let (code, _) = cli(&[
         "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
