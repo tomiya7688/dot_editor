@@ -564,9 +564,18 @@ fn replace_failure_keeps_project_and_cleans_temporary() {
 fn unwritable_folder_fails_before_writing_and_keeps_project() {
     use std::os::unix::fs::PermissionsExt;
 
-    // 途中で失敗・panicしても、フォルダの権限を必ず元に戻す
+    /// {
+    ///   責務: [Restore: スコープを出る時に、読み取り専用にしたフォルダの権限を必ず元に戻す]
+    ///   フィールド: [0: 権限を戻すフォルダのパス]
+    /// }
     struct Restore(PathBuf);
     impl Drop for Restore {
+        /// {
+        ///   責務: [drop: フォルダの権限を書込可能へ戻す]
+        ///   処理: [0o755を設定する。失敗しても後始末の流れは止めない]
+        ///   引数: [self: 権限を戻す対象]
+        ///   戻り値: [なし]
+        /// }
         fn drop(&mut self) {
             let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
         }
