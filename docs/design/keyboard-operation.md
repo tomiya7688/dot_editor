@@ -1,6 +1,6 @@
-# GUIのキーボード操作（メニュー・フォーカス・セルカーソル・Space描画）の詳細設計（未実装）
+# GUIのキーボード操作（メニュー・フォーカス・セルカーソル・Space描画）の詳細設計（一部実装・実機確認待ち）
 
-対象: [Issue #26](https://github.com/tomiya7688/dot_editor/issues/26)（メニュー）、[#27](https://github.com/tomiya7688/dot_editor/issues/27)（フォーカスとダイアログ）、[#28](https://github.com/tomiya7688/dot_editor/issues/28)（セルカーソル）、[#29](https://github.com/tomiya7688/dot_editor/issues/29)（Space描画）、[#30](https://github.com/tomiya7688/dot_editor/issues/30)（通し検証）。前提の不具合は[#75](https://github.com/tomiya7688/dot_editor/issues/75)。ヘルプやAlt+Hの導線は[軽量GUIの設計](lightweight-gui.md)（#67）と共有します。状態: **設計案であり、実装済みではありません。** 現状の記述は2026-11-05時点の`src/dot_editor.py`をソースで確認したもので、実際の画面での確認は含みません。
+対象: [Issue #26](https://github.com/tomiya7688/dot_editor/issues/26)（メニュー）、[#27](https://github.com/tomiya7688/dot_editor/issues/27)（フォーカスとダイアログ）、[#28](https://github.com/tomiya7688/dot_editor/issues/28)（セルカーソル）、[#29](https://github.com/tomiya7688/dot_editor/issues/29)（Space描画）、[#30](https://github.com/tomiya7688/dot_editor/issues/30)（通し検証）。前提の不具合は[#75](https://github.com/tomiya7688/dot_editor/issues/75)。ヘルプやAlt+Hの導線は[軽量GUIの設計](lightweight-gui.md)（#67）と共有します。状態: **#26〜#29は実装済みで、自動テストが通っています。#30の実機確認（Windows配布EXE、K1〜K10）は未実施です。** 「現状」の記述は2026-12-01時点の`src/`・`tests/`とテスト実行（`xvfb-run`下のunittest 32件）で確認したもので、実際の画面での確認は含みません。
 
 ## 背景・目的・利用者の入口
 
@@ -12,17 +12,18 @@
 
 ## 現状（ソースで確認した事実）
 
-| 項目 | 現状 | 要件との差 |
+| 項目 | 現状 | 残り |
 | --- | --- | --- |
-| メニュー | 6メニュー（ファイル・編集・描画・レイヤー・色・表示）にアクセスキー。Altの処理はTk標準 | 実画面での確認が未実施。「描画」の分割・折りたたみ・細部破棄は、選択セルがなくても有効のまま無動作 |
-| キー割当 | `F6`、`Shift+F6`、`Ctrl+Z`、`Ctrl+Y`、`Ctrl+ホイール`（拡大）のみ。矢印・Space・Enter・Escはキャンバスに無い | 矢印・Space描画なし |
-| フォーカス | キャンバスとサイドバーの2領域。F6で切替。サイドバーは自動スクロールあり | ダイアログ後のフォーカス復帰処理が**無い** |
-| ダイアログ | Tk標準のみ（ファイル、色、文字列、整数、はい/いいえ、エラー）。多くが`parent`未指定 | 復帰先・既定の選択が統一されていない |
-| セル選択 | `selected_cell`はクリックで設定されるが、画面に描かれず、キーでも動かせない | キーボードカーソルなし |
-| 履歴 | 編集1回ごとに1件。マウスのドラッグでは、セルが変わるたびに1件ずつ記録される | ストローク単位の履歴なし |
-| テスト | メニュー構造とF6の動作を、実Tkなしの偽物で検査 | 実Tkのメニュー・クリック・描画は未検査 |
+| メニュー | 6メニュー（ファイル・編集・描画・レイヤー・色・表示）にアクセスキー。Altの処理はTk標準。分割・折りたたみ・細部破棄は選択セルがないとき無効（動作名で参照）。`KEY_BINDINGS`がREADMEの操作表と一致することをテストで確認 | 実画面でのAlt/F10と閉じた後のフォーカス復帰（K1） |
+| キー割当 | `KEY_BINDINGS`に、Alt・F6・Shift+F6・Ctrl+Z/Y・Ctrl+ホイール・矢印・Space・Enter・Escを定義 | 実機のキーリピート（K3・K9） |
+| フォーカス | キャンバスとサイドバーの2領域。F6で切替。サイドバーは自動スクロールあり。`choose_restore_target`で復帰先を決める | 実画面での確認（K5・K8） |
+| ダイアログ | すべて`run_dialog`経由で`parent`を指定し、閉じた後にフォーカスを復帰。迂回がないことをテストで確認 | OS標準ダイアログの実機確認（K5） |
+| セル選択 | `CanvasCursor`が矢印キーで動き、`draw_cursor`で画面に描く。`Enter`で子セルのモードに入り、`Esc`で抜ける | 実機の視認性（K2） |
+| 履歴 | `begin_edit_transaction`・`end_edit_transaction`により、Spaceの押下から解除まで、およびマウスのドラッグ（ブラシ・消しゴム）は1回の取り消し | — |
+| テスト | メニュー構造・フォーカス・`CanvasCursor`・`StrokeSession`・結線シナリオ・マウスのストロークを、実Tkなしの偽物で検査（32件） | 実Tkのメニュー・描画の実機確認（#30） |
 
-**先に直すもの（#75）:** キャンバスのマウス登録（`Button-1`・`B1-Motion`・中ボタンのパン）が、「色 > パレット色」を開くまで実行されないコードの中にあります。キーボード描画もマウス描画と同じ入力経路・同じ編集処理を使うため、この修正を最初のPRにします。
+**前提の不具合（#75）は修正済みです（Issueは閉じています）。** キャンバスのマウス登録は`__init__`で行います。
+
 
 ## 部品の分け方（責務）
 
