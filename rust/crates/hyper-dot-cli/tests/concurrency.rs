@@ -400,6 +400,43 @@ fn export_to_an_alias_of_the_project_is_rejected() {
 }
 
 /// {
+///   責務: [export_to_a_differently_cased_name_of_the_project_is_rejected: 大文字小文字を区別しないファイルシステムで、綴りの違う同じファイルへの書出しが作品を壊さないことを検証する]
+///   処理: [
+///     1: 大文字だけ変えた名前が同じファイルを指すか調べ、区別するファイルシステムなら何もしない
+///     2: 区別しない場合、その名前へのPNG書出しがinvalid_outputで失敗することを確認する
+///     3: 作品のバイト列が変わっていないことを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn export_to_a_differently_cased_name_of_the_project_is_rejected() {
+    let folder = workspace("case-alias");
+    let project = new_project(&folder);
+    let bytes = fs::read(&project).unwrap();
+    let shouty = folder.join("ART.JSON");
+    if !shouty.exists() {
+        // 大文字小文字を区別するファイルシステムでは別のファイルなので、この条件は起きない
+        return;
+    }
+    let (code, json) = cli(&[
+        "--json",
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        &shouty.to_string_lossy(),
+    ]);
+    assert_eq!(
+        (code, json["error"].as_str()),
+        (1, Some("invalid_output")),
+        "{json}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+}
+
+/// {
 ///   責務: [same_revision_race_has_one_winner: 同じrevisionを前提にした同時編集で、更新が失われないことを検証する]
 ///   処理: [
 ///     1: 現在のrevisionを控え、2つの実プロセスが同じrevisionを条件に別の色を塗る
@@ -543,6 +580,74 @@ fn replace_failure_keeps_project_and_cleans_temporary() {
         "temporary files remain: {leftovers:?}"
     );
     drop(holder);
+    let (code, _) = cli(&[
+        "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
+    ]);
+    assert_eq!(code, 0);
+}
+
+/// {
+///   責務: [unwritable_folder_fails_before_writing_and_keeps_project: 作品の置き場に書けない時、書込前に失敗して作品が変わらないことを検証する]
+///   処理: [
+///     1: Unixで作品のフォルダを読み取り専用にする(root等で書けてしまう環境では何もしない)
+///     2: 編集がio_errorで失敗し、作品のバイト列が変わらないことを確認する
+///     3: 権限を戻したあと、一時ファイルが残っていないことと、同じ編集が成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる。Unix以外では何もしない]
+/// }
+#[cfg(unix)]
+#[test]
+fn unwritable_folder_fails_before_writing_and_keeps_project() {
+    use std::os::unix::fs::PermissionsExt;
+
+    /// {
+    ///   責務: [Restore: スコープを出る時に、読み取り専用にしたフォルダの権限を必ず元に戻す]
+    ///   フィールド: [0: 権限を戻すフォルダのパス]
+    /// }
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        /// {
+        ///   責務: [drop: フォルダの権限を書込可能へ戻す]
+        ///   処理: [0o755を設定する。失敗しても後始末の流れは止めない]
+        ///   引数: [self: 権限を戻す対象]
+        ///   戻り値: [なし]
+        /// }
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let folder = workspace("unwritable");
+    let project = new_project(&folder);
+    let bytes = fs::read(&project).unwrap();
+    let restore = Restore(folder.clone());
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("make folder read-only");
+    let probe = folder.join("probe");
+    if fs::File::create(&probe).is_ok() {
+        // 管理者権限などで書けてしまう環境では、この条件を再現できない
+        let _ = fs::remove_file(&probe);
+        return;
+    }
+    let (code, json) = cli(&[
+        "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
+    ]);
+    drop(restore);
+    assert_eq!(
+        (code, json["error"].as_str()),
+        (1, Some("io_error")),
+        "{json}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+    let names: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    // ロック用の補助ファイルは残ってよい。一時ファイルだけ残っていないことを確認する
+    assert!(
+        names.iter().all(|name| !name.ends_with(".tmp")),
+        "temporary files remain: {names:?}"
+    );
     let (code, _) = cli(&[
         "--json", "-p", &project, "pixel", "paint", "0", "0", "#FF0000",
     ]);
