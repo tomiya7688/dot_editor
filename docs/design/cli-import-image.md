@@ -1,6 +1,6 @@
 # Rust版CLIのPNG読込の詳細設計（未実装）
 
-対象: [Issue #148](https://github.com/tomiya7688/dot_editor/issues/148)（親）と、子の[#152](https://github.com/tomiya7688/dot_editor/issues/152)（復号器）。正本の契約は[CLI契約](../CLI契約.md)です。状態: 設計案（未実装）。確認日: 2026-12-05、`origin/main` 09123f4 のソースで確認しました。
+対象: [Issue #148](https://github.com/tomiya7688/dot_editor/issues/148)（親）と、子の[#152](https://github.com/tomiya7688/dot_editor/issues/152)（復号器）。正本の契約は[CLI契約](../CLI契約.md)です。状態: 設計案（未実装）。最終確認日: 2026-12-05、`origin/main` 09123f4 のソースで確認しました。
 
 ## 要約
 
