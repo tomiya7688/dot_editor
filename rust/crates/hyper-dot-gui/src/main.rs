@@ -1,5 +1,7 @@
 //! Rust版のデスクトップGUI。作品の編集はすべて `hyper-dot-core` の `LayeredCanvas` を通す。
 
+#![forbid(unsafe_code)]
+
 use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::Color;
@@ -9,15 +11,15 @@ use hyper_dot_core::resolution_field::DetailPolicy;
 const DEFAULT_SIZE: u32 = 16;
 const CELL_PIXELS: f32 = 24.0;
 
-// {
-//   責務: [GuiApp: 作品と画面の状態を保持する]
-//   フィールド: [
-//     canvas: 編集中の作品（変更は必ずLayeredCanvasのメソッドを通す）,
-//     color: 描画に使うRGBA色,
-//     path: 保存・読込に使うファイルパス,
-//     message: 画面下部に出す直近の結果または失敗の説明
-//   ]
-// }
+///  {
+///    責務: [GuiApp: 作品と画面の状態を保持する]
+///    フィールド: [
+///   canvas: 編集中の作品（変更は必ずLayeredCanvasのメソッドを通す）,
+///   color: 描画に使うRGBA色,
+///   path: 保存・読込に使うファイルパス,
+///   message: 画面下部に出す直近の結果または失敗の説明
+///   ]
+/// }
 struct GuiApp {
     canvas: LayeredCanvas,
     color: Color32,
@@ -26,12 +28,12 @@ struct GuiApp {
 }
 
 impl GuiApp {
-    // {
-    //   責務: [new: 既定の大きさの空の作品でGUIを作る]
-    //   処理: [既定の解像度で作品を作り、初期状態を設定する]
-    //   引数: []
-    //   戻り値: [GuiApp]
-    // }
+    ///  {
+    ///    責務: [new: 既定の大きさの空の作品でGUIを作る]
+    ///    処理: [既定の解像度で作品を作り、初期状態を設定する]
+    ///    引数: []
+    ///    戻り値: [GuiApp]
+    /// }
     fn new() -> Self {
         let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
         let canvas = LayeredCanvas::new(resolution).expect("既定の作品は作れる");
@@ -43,22 +45,22 @@ impl GuiApp {
         }
     }
 
-    // {
-    //   責務: [rgba: 画面の色をCoreの色（RGBA8）へ変換する]
-    //   処理: [各成分をそのまま配列へ入れる]
-    //   引数: [color: 画面の色]
-    //   戻り値: [RGBA8の色]
-    // }
+    ///  {
+    ///    責務: [rgba: 画面の色をCoreの色（RGBA8）へ変換する]
+    ///    処理: [各成分をそのまま配列へ入れる]
+    ///    引数: [color: 画面の色]
+    ///    戻り値: [RGBA8の色]
+    /// }
     fn rgba(color: Color32) -> Color {
         [color.r(), color.g(), color.b(), color.a()]
     }
 
-    // {
-    //   責務: [save: 作品をJSON v2としてファイルへ保存する]
-    //   処理: [作品をJSONへ変換し、ファイルへ書く。失敗は説明を画面へ出し、作品は変えない]
-    //   引数: []
-    //   戻り値: [なし。結果はmessageへ入る]
-    // }
+    ///  {
+    ///    責務: [save: 作品をJSON v2としてファイルへ保存する]
+    ///    処理: [作品をJSONへ変換し、ファイルへ書く。失敗は説明を画面へ出し、作品は変えない]
+    ///    引数: []
+    ///    戻り値: [なし。結果はmessageへ入る]
+    /// }
     fn save(&mut self) {
         let result = self
             .canvas
@@ -71,12 +73,12 @@ impl GuiApp {
         };
     }
 
-    // {
-    //   責務: [load: JSON v2の作品を読み込んで置き換える]
-    //   処理: [読み込みとJSON解釈が成功したときだけ作品を置き換える]
-    //   引数: []
-    //   戻り値: [なし。結果はmessageへ入る]
-    // }
+    ///  {
+    ///    責務: [load: JSON v2の作品を読み込んで置き換える]
+    ///    処理: [読み込みとJSON解釈が成功したときだけ作品を置き換える]
+    ///    引数: []
+    ///    戻り値: [なし。結果はmessageへ入る]
+    /// }
     fn load(&mut self) {
         let result = std::fs::read_to_string(&self.path)
             .map_err(|error| error.to_string())
@@ -90,12 +92,12 @@ impl GuiApp {
         }
     }
 
-    // {
-    //   責務: [apply_at: キャンバス上の画面座標へ描画または消去を適用する]
-    //   処理: [座標を画素へ変換し、範囲内なら対応する編集メソッドを呼ぶ]
-    //   引数: [pos: 画面上の位置, origin: キャンバスの左上, erase: 消去なら真]
-    //   戻り値: [なし。失敗はmessageへ入る]
-    // }
+    ///  {
+    ///    責務: [apply_at: キャンバス上の画面座標へ描画または消去を適用する]
+    ///    処理: [座標を画素へ変換し、範囲内なら対応する編集メソッドを呼ぶ]
+    ///    引数: [pos: 画面上の位置, origin: キャンバスの左上, erase: 消去なら真]
+    ///    戻り値: [なし。失敗はmessageへ入る]
+    /// }
     fn apply_at(&mut self, pos: egui::Pos2, origin: egui::Pos2, erase: bool) {
         let x = ((pos.x - origin.x) / CELL_PIXELS).floor();
         let y = ((pos.y - origin.y) / CELL_PIXELS).floor();
@@ -117,12 +119,12 @@ impl GuiApp {
 }
 
 impl eframe::App for GuiApp {
-    // {
-    //   責務: [ui: 1フレームぶんの画面を描き、操作を受け付ける]
-    //   処理: [上部に操作、中央にキャンバス、下部に結果を描く]
-    //   引数: [ui: 画面全体の描画先, _frame: ウィンドウ]
-    //   戻り値: [なし]
-    // }
+    ///  {
+    ///    責務: [ui: 1フレームぶんの画面を描き、操作を受け付ける]
+    ///    処理: [上部に操作、中央にキャンバス、下部に結果を描く]
+    ///    引数: [ui: 画面全体の描画先, _frame: ウィンドウ]
+    ///    戻り値: [なし]
+    /// }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -198,12 +200,12 @@ impl eframe::App for GuiApp {
     }
 }
 
-// {
-//   責務: [main: ウィンドウを開いてGUIを動かす]
-//   処理: [ネイティブのウィンドウを作り、GuiAppを実行する]
-//   引数: []
-//   戻り値: [終了コード]
-// }
+///  {
+///    責務: [main: ウィンドウを開いてGUIを動かす]
+///    処理: [ネイティブのウィンドウを作り、GuiAppを実行する]
+///    引数: []
+///    戻り値: [終了コード]
+/// }
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions::default();
     eframe::run_native(

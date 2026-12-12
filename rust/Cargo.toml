@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/hyper-dot-core", "crates/hyper-dot-cli"]
+members = ["crates/hyper-dot-core", "crates/hyper-dot-cli", "crates/hyper-dot-gui"]
 resolver = "3"
 
 [workspace.package]
