@@ -496,6 +496,9 @@ fn export_chooses_the_format_by_extension() {
         assert_eq!(&bytes[..signature.len()], signature, "{name}");
         if name.ends_with(".png") {
             assert_eq!(png_size(&output), (4, 4));
+            // 既定のPNGには完成絵形式のdtEdが付き、読み戻せる。
+            let read = hyper_dot_core::dot_art_png::read_dot_art_png(&bytes).unwrap();
+            assert_eq!(read.info.unwrap().scale, 1);
         } else {
             let decoded = hyper_dot_core::image_import::decode_raster(&bytes).unwrap();
             assert_eq!(

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use hyper_dot_core::DEFAULT_JPEG_QUALITY;
+use hyper_dot_core::dot_art_png::{DotArtError, DotArtMeta};
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::Raster;
 use serde_json::json;
@@ -73,7 +74,7 @@ pub fn render_png(
 ///   責務: [encode_for: 出力先の拡張子に応じて合成結果をPNG・BMP・JPEG・GIFのいずれかへ符号化する]
 ///   処理: [
 ///     1: 拡張子を小文字にして判定する（.bmp・.jpg・.jpeg・.gif）
-///     2: それ以外（.pngや拡張子なしを含む）は従来どおりPNGにする
+///     2: それ以外（.pngや拡張子なしを含む）はPNGにし、補助チャンクdtEdを付ける（色数が上限を超えるときは付けない）
 ///     3: JPEGは既定の品質で符号化する
 ///   ]
 ///   引数: [
@@ -91,6 +92,11 @@ fn encode_for(path: &str, raster: &Raster) -> Result<Vec<u8>, CliError> {
         Some("bmp") => raster.to_bmp()?,
         Some("jpg" | "jpeg") => raster.to_jpeg(DEFAULT_JPEG_QUALITY)?,
         Some("gif") => raster.to_gif()?,
-        _ => raster.to_png()?,
+        // 既定のPNGには完成絵形式のdtEdを付ける。色が多すぎる等で付けられなければ従来のPNGにする。
+        _ => match raster.to_png_with_dot_art(&DotArtMeta::default()) {
+            Ok(bytes) => bytes,
+            Err(DotArtError::Raster(error)) => return Err(error.into()),
+            Err(_) => raster.to_png()?,
+        },
     })
 }
