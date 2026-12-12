@@ -46,11 +46,9 @@ pub fn decode_raster(bytes: &[u8]) -> Result<Raster, ImageCodecError> {
     let image = DynamicImage::from_decoder(decoder).map_err(map_image_error)?;
     let rgba = image.to_rgba8();
     let resolution = Resolution::new(width, height).map_err(|_| ImageCodecError::Corrupt)?;
-    let pixels: Vec<Color> = rgba
-        .as_raw()
-        .chunks_exact(4)
-        .map(|chunk| [chunk[0], chunk[1], chunk[2], chunk[3]])
-        .collect();
+    // RGBA8の並びを4バイトごとの画素に読み替える。末尾の余りは画素にならないので捨てる。
+    let (quads, _rest) = rgba.as_raw().as_chunks::<4>();
+    let pixels: Vec<Color> = quads.to_vec();
     Raster::from_pixels(resolution, pixels).ok_or(ImageCodecError::Corrupt)
 }
 
