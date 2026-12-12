@@ -28,6 +28,20 @@ Pythonの周辺ツールが信頼する証明書の取り扱いに関するイ�
 
 記録の様式（Issueのコメントに表で残す）: 日付、環境、Pythonの版、pip/certifi/uv/sigstoreの版、`certifi.where()`のパス、対象ルートが信頼されない確認の結果、確認者。古い束が残っていた環境は、更新して再構築した後で再確認し、その結果も記録します。依存の固定（`requirements-build.txt`、`pyproject.toml`）に下限を下回る固定がないことは、`python_trust.py`の下限（`MINIMUMS`）とテストで保ちます。
 
+## Part C: Rustの依存（画像の復号・符号化、単位A）
+
+対象: [画像形式の設計](image-formats.md)の単位A（BMP・JPEG・GIFの書き出しと復号）。`hyper-dot-core`に次の依存を足しました。版は`rust/Cargo.lock`で固定しています。
+
+| crate | 版 | ライセンス | 用途 | 有効にした機能 |
+| --- | --- | --- | --- | --- |
+| `image` | =0.25.10（既定機能は無効） | MIT OR Apache-2.0 | BMP・JPEG・GIFの符号化と復号 | `bmp`、`jpeg`、`gif` |
+| `gif` | =0.14.2（既定機能は無効、`std`のみ） | MIT OR Apache-2.0 | GIFを固定パレットで1フレーム書き出す（`image`の減色は使いません） | `std` |
+
+- `image`は、GUI（`eframe`）が既に同じ版を使っているため、Cargo.lockへの追加は`gif`と`color_quant`（MIT）だけです。`image`の推移的な依存（`zune-jpeg`、`zune-core`、`weezl`、`moxcms`、`pxfm`、`bytemuck`、`num-traits`、`byteorder-lite`など）は、既に固定済みのもので、ライセンスはMIT・Apache-2.0・BSD-3-Clause・Zlib・Unlicenseのいずれかです。
+- 純Rustで、Cライブラリに依存しません。`hyper-dot-core`は`#![forbid(unsafe_code)]`を保ちます。
+- 版を`=`で固定したのは、復号器の変更で、上限の検査や画素の結果が変わるのを防ぐためです。上げるときは、テストと[CLI契約](../CLI契約.md)の上限の記述を確認します。
+- 未確認: リリースのmusl静的リンクのビルドとバイナリの大きさへの影響は、この単位では測っていません。配布の判断（[リリースと配布](release-distribution.md)）の前に確認します。
+
 ## Part B: 成果物の署名と出所（#55）
 
 ### 成果物の一覧と方式

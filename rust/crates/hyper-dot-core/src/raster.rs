@@ -117,6 +117,39 @@ impl Raster {
         Ok(self.pixels[index])
     }
 
+    /// {
+    ///   責務: [from_pixels: 行優先のRGBA画素配列からラスタを作る（取込の復号結果用）]
+    ///   処理: [
+    ///     1: 画素数が解像度の画素数と一致するかを確認する
+    ///     2: 一致したら配列を保持する
+    ///   ]
+    ///   引数: [
+    ///     resolution: 対象の解像度
+    ///     pixels: 行優先のRGBA画素配列
+    ///   ]
+    ///   戻り値: [ラスタ、画素数が合わなければNone]
+    /// }
+    pub(crate) fn from_pixels(resolution: Resolution, pixels: Vec<Color>) -> Option<Self> {
+        let expected = usize::try_from(resolution.width())
+            .ok()?
+            .checked_mul(usize::try_from(resolution.height()).ok()?)?;
+        (pixels.len() == expected).then_some(Self { resolution, pixels })
+    }
+
+    /// {
+    ///   責務: [pixels: 行優先のRGBA画素配列を読み取り専用で返す]
+    ///   処理: [
+    ///     1: 保持している配列への参照を返す
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///   ]
+    ///   戻り値: [行優先のRGBA画素配列]
+    /// }
+    pub(crate) fn pixels(&self) -> &[Color] {
+        &self.pixels
+    }
+
     /// Writes a pixel and reports whether its value changed. Out-of-range writes
     /// are ignored, matching the editor's paint operation.
     /// {

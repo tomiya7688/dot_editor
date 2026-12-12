@@ -1,8 +1,10 @@
-//! `export` commands: render the visible layers to a PNG file.
+//! `export` commands: render the visible layers to a PNG, BMP, JPEG, or GIF file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use hyper_dot_core::DEFAULT_JPEG_QUALITY;
 use hyper_dot_core::layered_canvas::LayeredCanvas;
+use hyper_dot_core::raster::Raster;
 use serde_json::json;
 
 use crate::cli_error::CliError;
@@ -12,11 +14,11 @@ use crate::document_summary::size;
 use crate::parsed_command::{ParsedCommand, parse_unsigned};
 
 /// {
-///   責務: [render_png: 表示中のレイヤーを合成したPNGの書き出し内容を作る]
+///   責務: [render_png: 表示中のレイヤーを合成した画像の書き出し内容を作る]
 ///   処理: [
 ///     1: --outputの有無と、--sizeと--resolutionの同時指定を検査する
 ///     2: 自然な解像度・指定解像度の保持細部・正方形への拡大のいずれかで合成する
-///     3: PNGのバイト列と結果の概要を書き出し計画にまとめる
+///     3: 出力先の拡張子に応じた形式のバイト列と結果の概要を書き出し計画にまとめる
 ///   ]
 ///   引数: [
 ///     command: 解析済みコマンド
@@ -54,7 +56,7 @@ pub fn render_png(
         }
         (None, None) => (document.composite()?, "native"),
     };
-    let bytes = raster.to_png()?;
+    let bytes = encode_for(&output[0], &raster)?;
     Ok(ExportPlan {
         path: PathBuf::from(&output[0]),
         result: json!({
@@ -64,5 +66,31 @@ pub fn render_png(
             "bytes": bytes.len(),
         }),
         bytes,
+    })
+}
+
+/// {
+///   責務: [encode_for: 出力先の拡張子に応じて合成結果をPNG・BMP・JPEG・GIFのいずれかへ符号化する]
+///   処理: [
+///     1: 拡張子を小文字にして判定する（.bmp・.jpg・.jpeg・.gif）
+///     2: それ以外（.pngや拡張子なしを含む）は従来どおりPNGにする
+///     3: JPEGは既定の品質で符号化する
+///   ]
+///   引数: [
+///     path: 出力先のパス文字列
+///     raster: 合成済みのラスタ
+///   ]
+///   戻り値: [符号化したバイト列、符号化できなければCLIの失敗]
+/// }
+fn encode_for(path: &str, raster: &Raster) -> Result<Vec<u8>, CliError> {
+    let extension = Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    Ok(match extension.as_deref() {
+        Some("bmp") => raster.to_bmp()?,
+        Some("jpg" | "jpeg") => raster.to_jpeg(DEFAULT_JPEG_QUALITY)?,
+        Some("gif") => raster.to_gif()?,
+        _ => raster.to_png()?,
     })
 }

@@ -222,7 +222,10 @@ pub fn option_ja(name: &str) -> Option<(&'static str, &'static str)> {
         "--force" => ("boolean", "既存のプロジェクトファイルを置き換える"),
         "--size" => ("integer", "1辺のセル数（正方形）"),
         "--resolution" => ("integer", "横と縦のセル数（W H）"),
-        "--output" => ("path", "書き出すPNGファイル（必須）"),
+        "--output" => (
+            "path",
+            "書き出すファイル（必須。.png・.bmp・.jpg/.jpeg・.gifで形式を選ぶ。それ以外はPNG）",
+        ),
         "--file" => ("path", "編集の一覧を書いたJSONファイル（必須）"),
         _ => return None,
     })

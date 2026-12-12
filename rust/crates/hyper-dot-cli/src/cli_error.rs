@@ -1,6 +1,7 @@
 //! Failures reported by the command line, with stable machine-readable codes.
 
 use hyper_dot_core::canvas::CanvasError;
+use hyper_dot_core::image_codec_error::ImageCodecError;
 use hyper_dot_core::layer_error::LayerError;
 use hyper_dot_core::project_json::ProjectJsonError;
 use hyper_dot_core::raster::RasterError;
@@ -180,6 +181,34 @@ impl From<RasterError> for CliError {
     /// }
     fn from(error: RasterError) -> Self {
         Self::failure(raster_code(&error), error.to_string())
+    }
+}
+
+impl From<ImageCodecError> for CliError {
+    /// {
+    ///   責務: [from: 画像の取込・書き出しの失敗をCLIの失敗へ変換する]
+    ///   処理: [
+    ///     1: 種別ごとに機械可読な種別名を選ぶ（上限超えはresource_limit）
+    ///     2: コアの説明文を添える
+    ///   ]
+    ///   引数: [
+    ///     error: コアが返した画像エラー
+    ///   ]
+    ///   戻り値: [CLIの実行失敗]
+    /// }
+    fn from(error: ImageCodecError) -> Self {
+        let code = match error {
+            ImageCodecError::UnsupportedFormat | ImageCodecError::PaletteLimitExceeded => {
+                "unsupported_image"
+            }
+            ImageCodecError::Corrupt => "invalid_image",
+            ImageCodecError::DimensionLimitExceeded { .. }
+            | ImageCodecError::PixelBudgetExceeded => "resource_limit",
+            ImageCodecError::InvalidQuality(_) => "invalid_quality",
+            ImageCodecError::Encode => "encode_failed",
+            ImageCodecError::Raster(ref inner) => raster_code(inner),
+        };
+        Self::failure(code, error.to_string())
     }
 }
 
