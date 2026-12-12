@@ -9,3 +9,7 @@ rust-version.workspace = true
 [dependencies]
 serde = "1.0"
 serde_json = { version = "1.0", features = ["unbounded_depth"] }
+# 画像の復号・符号化（BMP・JPEG・GIFのみ。既定機能は無効）。根拠は docs/design/image-formats.md。
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "gif"] }
+# GIFを1フレームの固定パレットで書き出すため。image の GifEncoder は減色するので使わない。gif は image と同じ版。
+gif = { version = "=0.14.2", default-features = false, features = ["std"] }

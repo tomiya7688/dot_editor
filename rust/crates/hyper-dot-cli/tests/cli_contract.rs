@@ -459,6 +459,69 @@ fn export_writes_a_png_in_each_mode() {
 }
 
 /// {
+///   責務: [export_chooses_the_format_by_extension: 書き出しの拡張子でBMP・JPEG・GIFを選び、PNGの既定を保つことを回帰検証する]
+///   処理: [
+///     1: 4x4の作品を.bmp・.jpg・.jpeg・.gif（大文字を含む）と.pngへ書き出す
+///     2: 各ファイルの先頭の署名と、復号した寸法（4x4）を確認する
+///     3: 拡張子のない出力はPNGのままであることを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn export_chooses_the_format_by_extension() {
+    let folder = workspace("export-formats");
+    let project = new_project(&folder, "2");
+    assert_eq!(cli(&["-p", &project, "detail", "split", "0", "0"]).code, 0);
+    let cases: [(&str, &[u8]); 5] = [
+        ("art.bmp", b"BM"),
+        ("art.jpg", &[0xFF, 0xD8]),
+        ("art.JPEG", &[0xFF, 0xD8]),
+        ("art.gif", b"GIF89a"),
+        ("art.png", &[0x89, b'P', b'N', b'G']),
+    ];
+    for (name, signature) in cases {
+        let output = folder.join(name);
+        let run = cli(&[
+            "--json",
+            "-p",
+            &project,
+            "export",
+            "render",
+            "-o",
+            output.to_str().unwrap(),
+        ]);
+        assert_eq!(run.code, 0, "{name}: {}", run.stderr);
+        let bytes = fs::read(&output).unwrap();
+        assert_eq!(&bytes[..signature.len()], signature, "{name}");
+        if name.ends_with(".png") {
+            assert_eq!(png_size(&output), (4, 4));
+        } else {
+            let decoded = hyper_dot_core::image_import::decode_raster(&bytes).unwrap();
+            assert_eq!(
+                decoded.resolution(),
+                hyper_dot_core::resolution::Resolution::new(4, 4).unwrap(),
+                "{name}"
+            );
+        }
+    }
+    let bare = folder.join("bare");
+    assert_eq!(
+        cli(&[
+            "-p",
+            &project,
+            "export",
+            "render",
+            "-o",
+            bare.to_str().unwrap()
+        ])
+        .code,
+        0
+    );
+    assert_eq!(&fs::read(&bare).unwrap()[..4], &[0x89, b'P', b'N', b'G']);
+}
+
+/// {
 ///   責務: [single_canvas_projects_load_and_are_saved_as_layered: 単一Canvasの旧文書を1層として読み、保存時にレイヤー付きにすることを回帰検証する]
 ///   処理: [
 ///     1: 共有フィクスチャの単一Canvas文書をコピーして読む

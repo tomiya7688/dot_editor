@@ -63,7 +63,7 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `layer move up\|down [--layer NAME]` | 編集 | 合成順を1段動かします。 |
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
-| `export render -o PATH [--size N \| --resolution W H]` | 書き出し | 表示中の層を合成してPNGに書き出します。 |
+| `export render -o PATH [--size N \| --resolution W H]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 
 座標は0から始まる整数です。小数・負数・数字以外は使い方の誤りになります。色は`#RRGGBB`または`#RRGGBBAA`です。画素・細部の操作は、選択中の層だけに作用します。`--layer`を省略したときの対象も選択中の層です。
@@ -95,7 +95,41 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | 1 | 実行時またはプロジェクトの失敗（範囲外・不正なファイル・予算超過など） |
 | 2 | 使い方の誤り（未知のコマンド・引数の不足・数字以外・不正な色） |
 
-`error`の種別名は変わりません。`usage`、`out_of_bounds`、`file_not_found`、`invalid_project`、`file_exists`、`invalid_resolution`、`invalid_region`、`invalid_child`、`cell_not_split`、`no_such_layer`、`duplicate_layer`、`invalid_layer_name`、`too_many_layers`、`last_layer`、`invalid_export_size`、`invalid_output`、`resource_limit`、`io_error`です。
+`error`の種別名は変わりません。`usage`、`out_of_bounds`、`file_not_found`、`invalid_project`、`file_exists`、`invalid_resolution`、`invalid_region`、`invalid_child`、`cell_not_split`、`no_such_layer`、`duplicate_layer`、`invalid_layer_name`、`too_many_layers`、`last_layer`、`invalid_export_size`、`invalid_output`、`resource_limit`、`io_error`、`invalid_image`、`unsupported_image`、`invalid_quality`、`encode_failed`です。
+
+## 一般の画像の書き出しと復号
+
+`export render -o PATH`の出力先の拡張子（大文字小文字は区別しません）で形式を選びます。
+
+| 拡張子 | 形式 | 方針 |
+| --- | --- | --- |
+| `.png`、拡張子なし、その他の拡張子 | PNG（既定） | 従来どおりです。 |
+| `.bmp` | BMP（32bit、RGBA） | 可逆です。透明度を含めて画素が一致します。 |
+| `.jpg`、`.jpeg` | JPEG | 品質は既定の90で固定です（指定オプションは未提供）。透明な部分は白で合成してから符号化します。損失があります。 |
+| `.gif` | GIF（1フレーム） | 可逆ですが、固定パレットです。不透明な色が256色以下で、半透明の画素が無いときだけ書き出せます。完全透明の画素のRGB値は保存されません。超えるときは`unsupported_image`で、何も書きません。 |
+
+WebPは未対応です（単位Cで扱います）。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
+
+復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。CLIの取込コマンド（`import image`）は、#148・#152で作るまで未実装です。
+
+| 項目 | 値と理由 |
+| --- | --- |
+| 幅・高さ | 各4096以下。作品の辺の上限（`MAX_DIMENSION`）と同じにします。取り込んだ画像は作品に入るため、作品の上限を超えても使えないからです。 |
+| 総画素数（幅×高さ） | 4,194,304以下（2048×2048相当）。作品の画素数の上限（`MAX_PIXELS`）と同じにします。 |
+| 復号時の確保量 | 合計64 MiB以下。RGBA化の作業を含めても余裕がある値です。 |
+
+上限は、画素を復号する前にヘッダーの幅と高さで確かめます。超えたときは画素を読まずに失敗します。
+
+| 状況 | 種別名（`error`） | 終了値 |
+| --- | --- | --- |
+| 形式を判別できない、または対応しない（PNG・WebPなど） | `unsupported_image` | 1 |
+| GIFで表せない（256色超、または半透明） | `unsupported_image` | 1 |
+| 壊れている、読めない、途中で切れている | `invalid_image` | 1 |
+| 幅・高さ・総画素数の上限超え | `resource_limit` | 1 |
+| JPEG品質が1から100の範囲外（CLIからは起きません） | `invalid_quality` | 1 |
+| 符号化器の内部失敗 | `encode_failed` | 1 |
+
+上の失敗では出力先のファイルを作りません。壊れた入力は、どの形式でもパニックせずにエラーになります。JPEGとGIFは、終端マーカー（JPEGのEOI、GIFのトレーラ）が欠けていても、画素が揃っていれば復号します。
 
 ## 保存形式と保存の安全性
 

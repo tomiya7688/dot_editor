@@ -10,6 +10,9 @@ pub mod canvas;
 mod field_bounds;
 mod field_patch;
 mod flood_region;
+pub mod image_codec_error;
+mod image_export;
+pub mod image_import;
 pub mod layer_error;
 pub mod layered_canvas;
 mod layered_canvas_edit;
@@ -26,4 +29,5 @@ pub mod resolution_field;
 mod split_cell;
 mod strict_json;
 
+pub use image_export::DEFAULT_JPEG_QUALITY;
 pub use strict_json::parse_strict_json;

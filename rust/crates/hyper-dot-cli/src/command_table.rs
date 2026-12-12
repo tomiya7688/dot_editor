@@ -46,7 +46,7 @@ const OUTPUT: FlagSpec = FlagSpec {
     name: "--output",
     short: Some("-o"),
     values: 1,
-    summary: "PNG file to write (required)",
+    summary: "image file to write (required; .png, .bmp, .jpg/.jpeg, .gif; other names write PNG)",
 };
 const SIZE_EXPORT: FlagSpec = FlagSpec {
     name: "--size",
