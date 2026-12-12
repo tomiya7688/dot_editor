@@ -20,6 +20,7 @@ const CELL_PIXELS: f32 = 24.0;
 ///   session: 編集中の作品と現在のファイルパス（編集はSessionのメソッドを通す）,
 ///   color: 描画に使うRGBA色,
 ///   path: 保存・読込に使うファイルパス,
+///   png_path: PNG書き出しに使うファイルパス,
 ///   message: 画面下部に出す直近の結果または失敗の説明
 ///   ]
 /// }
@@ -27,6 +28,7 @@ struct GuiApp {
     session: Session,
     color: Color32,
     path: String,
+    png_path: String,
     message: String,
 }
 
@@ -44,6 +46,7 @@ impl GuiApp {
             session,
             color: Color32::from_rgb(20, 20, 20),
             path: "art.json".to_owned(),
+            png_path: "art.png".to_owned(),
             message: "準備できました".to_owned(),
         }
     }
@@ -69,6 +72,20 @@ impl GuiApp {
         self.message = match result {
             Ok(()) => format!("保存しました: {}", self.shown_path()),
             Err(error) => format!("保存できません: {error}"),
+        };
+    }
+
+    ///  {
+    ///    責務: [export_png: 表示中の画像をPNGとしてファイルへ書き出す]
+    ///    処理: [SessionのPNG書き出しを呼ぶ。失敗は説明を画面へ出し、作品は変えない]
+    ///    引数: []
+    ///    戻り値: [なし。結果はmessageへ入る]
+    /// }
+    fn export_png(&mut self) {
+        let result = self.session.export_png(Path::new(&self.png_path));
+        self.message = match result {
+            Ok(()) => format!("PNGを書き出しました: {}", self.png_path),
+            Err(error) => format!("PNGを書き出せません: {error}"),
         };
     }
 
@@ -157,6 +174,11 @@ impl eframe::App for GuiApp {
                 }
                 if ui.button("読込").clicked() {
                     self.load();
+                }
+                ui.separator();
+                ui.text_edit_singleline(&mut self.png_path);
+                if ui.button("PNG書き出し").clicked() {
+                    self.export_png();
                 }
             });
         });

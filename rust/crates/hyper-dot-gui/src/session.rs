@@ -105,6 +105,20 @@ impl Session {
     }
 
     ///  {
+    ///    責務: [export_png: 表示中の画像をPNGとしてファイルへ書き出す]
+    ///    処理: [全レイヤーを合成し、Coreのto_pngでPNGにしてから同じ場所の一時ファイルへ書いて置き換える。作品と保存先パスは変えない]
+    ///    引数: [path: 書き出し先のファイルパス]
+    ///    戻り値: [成功はOk(())。失敗は説明の文字列]
+    /// }
+    pub fn export_png(&self, path: &Path) -> Result<(), String> {
+        let bytes = self
+            .composite()?
+            .to_png()
+            .map_err(|error| error.to_string())?;
+        write_atomically(path, &bytes)
+    }
+
+    ///  {
     ///    責務: [load: JSON v2の作品をファイルから読み込み、新しいセッションを作る]
     ///    処理: [読込とJSON解釈が成功したときだけSessionを作る。失敗時は何も変えない]
     ///    引数: [path: 読込元のファイルパス]
@@ -260,14 +274,14 @@ mod tests {
     ///  {
     ///    責務: [unique_path: テストごとに衝突しない一時ファイルのパスを作る]
     ///    処理: [temp_dir配下に、プロセス番号と連番を含む名前を作る]
-    ///    引数: [name: 用途を表す短い名前]
+    ///    引数: [name: 用途を表す短い名前, extension: 拡張子（点なし）]
     ///    戻り値: [一時ファイルのパス]
     /// }
-    fn unique_path(name: &str) -> TempFile {
+    fn unique_path(name: &str, extension: &str) -> TempFile {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
         let file_name = format!(
-            "hyper-dot-session-{}-{serial}-{name}.json",
+            "hyper-dot-session-{}-{serial}-{name}.{extension}",
             std::process::id()
         );
         TempFile {
@@ -311,7 +325,7 @@ mod tests {
     ///    戻り値: [なし]
     /// }
     fn save_then_load_keeps_pixels() {
-        let file = unique_path("roundtrip");
+        let file = unique_path("roundtrip", "json");
         let mut original = session(4, 4);
         original.paint(1, 1, RED).expect("描画できる");
         original.paint(2, 3, BLUE).expect("描画できる");
@@ -334,7 +348,7 @@ mod tests {
     ///    戻り値: [なし]
     /// }
     fn save_replaces_existing_file() {
-        let file = unique_path("replace");
+        let file = unique_path("replace", "json");
         let mut work = session(2, 2);
         work.save(&file.path).expect("1回目は保存できる");
         work.paint(0, 0, RED).expect("描画できる");
@@ -417,7 +431,7 @@ mod tests {
     ///    戻り値: [なし]
     /// }
     fn broken_json_fails_and_keeps_work() {
-        let file = unique_path("broken");
+        let file = unique_path("broken", "json");
         std::fs::write(&file.path, "{ これはJSONではない").expect("テストファイルを書ける");
         let mut work = session(2, 2);
         work.paint(0, 1, RED).expect("描画できる");
@@ -458,12 +472,142 @@ mod tests {
     ///    戻り値: [なし]
     /// }
     fn save_onto_directory_fails() {
-        let directory = unique_path("directory");
+        let directory = unique_path("directory", "json");
         std::fs::create_dir(&directory.path).expect("テスト用フォルダを作れる");
         let mut work = session(2, 2);
 
         assert!(work.save(&directory.path).is_err());
         assert!(directory.path.is_dir());
+        assert_eq!(work.path(), None);
+    }
+
+    const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    ///  {
+    ///    責務: [decode_png: テスト用にPNGを読み、幅・高さ・画素を返す]
+    ///    処理: [署名とチャンクを読み、IDATを連結して無圧縮のdeflateを展開し、各行の先頭のフィルタ種別を外す]
+    ///    引数: [png: 読むPNGのバイト列（無圧縮のdeflateだけを扱う）]
+    ///    戻り値: [幅、高さ、行優先のRGBA8の画素]
+    /// }
+    fn decode_png(png: &[u8]) -> (u32, u32, Vec<Color>) {
+        assert_eq!(&png[..8], &PNG_SIGNATURE);
+        let mut position = 8;
+        let (mut width, mut height) = (0usize, 0usize);
+        let mut idat = Vec::new();
+        while position < png.len() {
+            let length =
+                u32::from_be_bytes(png[position..position + 4].try_into().expect("長さ")) as usize;
+            let kind = &png[position + 4..position + 8];
+            let data = &png[position + 8..position + 8 + length];
+            match kind {
+                b"IHDR" => {
+                    width = u32::from_be_bytes(data[0..4].try_into().expect("幅")) as usize;
+                    height = u32::from_be_bytes(data[4..8].try_into().expect("高さ")) as usize;
+                    assert_eq!(&data[8..], &[8, 6, 0, 0, 0], "8bit RGBA");
+                }
+                b"IDAT" => idat.extend_from_slice(data),
+                _ => {}
+            }
+            position += 12 + length;
+        }
+        // zlibヘッダ（2バイト）の後に、無圧縮ブロックが続く
+        let mut raw = Vec::new();
+        let mut at = 2;
+        loop {
+            let is_last = idat[at] == 1;
+            let length = u16::from_le_bytes([idat[at + 1], idat[at + 2]]) as usize;
+            raw.extend_from_slice(&idat[at + 5..at + 5 + length]);
+            at += 5 + length;
+            if is_last {
+                break;
+            }
+        }
+        // 各行は先頭にフィルタ種別（0）があり、その後に画素のRGBAが並ぶ
+        let mut pixels = Vec::with_capacity(width * height);
+        for line in raw.chunks(width * 4 + 1) {
+            assert_eq!(line[0], 0, "フィルタなし");
+            pixels.extend(line[1..].chunks(4).map(|p| [p[0], p[1], p[2], p[3]]));
+        }
+        (width as u32, height as u32, pixels)
+    }
+
+    #[test]
+    ///  {
+    ///    責務: [export_png_writes_png_signature: 書き出したファイルの先頭8バイトがPNGの署名になる]
+    ///    処理: [描画して書き出し、ファイルの先頭8バイトを署名と比べる]
+    ///    引数: []
+    ///    戻り値: [なし]
+    /// }
+    fn export_png_writes_png_signature() {
+        let file = unique_path("signature", "png");
+        let mut work = session(3, 3);
+        work.paint(1, 1, RED).expect("描画できる");
+        work.export_png(&file.path).expect("書き出せる");
+
+        let bytes = std::fs::read(&file.path).expect("書き出したファイルを読める");
+        assert_eq!(&bytes[..8], &PNG_SIGNATURE);
+    }
+
+    #[test]
+    ///  {
+    ///    責務: [export_png_round_trips_pixels: 書き出したPNGを読み直すと画素とCoreの出力が一致する]
+    ///    処理: [不透明・半透明・空の画素を含む作品を書き出し、デコード結果を合成画像と比べ、Coreのto_pngのバイト列とも比べる]
+    ///    引数: []
+    ///    戻り値: [なし]
+    /// }
+    fn export_png_round_trips_pixels() {
+        let file = unique_path("png-roundtrip", "png");
+        let mut work = session(4, 3);
+        work.paint(0, 0, RED).expect("描画できる");
+        work.paint(3, 2, BLUE).expect("描画できる");
+        work.paint(2, 1, [0, 255, 0, 128]).expect("描画できる");
+        work.export_png(&file.path).expect("書き出せる");
+
+        let bytes = std::fs::read(&file.path).expect("書き出したファイルを読める");
+        let expected = work.composite().expect("合成できる");
+        assert_eq!(bytes, expected.to_png().expect("PNGにできる"));
+
+        let (width, height, pixels) = decode_png(&bytes);
+        assert_eq!((width, height), (4, 3));
+        for y in 0..height {
+            for x in 0..width {
+                let index = (y * width + x) as usize;
+                assert_eq!(
+                    pixels[index],
+                    expected.sample(x, y).expect("範囲内の画素"),
+                    "({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    ///  {
+    ///    責務: [export_png_to_unwritable_location_fails: 書けない保存先では失敗し、既存のものを壊さない]
+    ///    処理: [存在しないフォルダ配下と、フォルダそのものを保存先にし、失敗と既存の内容・パスの不変を確かめる]
+    ///    引数: []
+    ///    戻り値: [なし]
+    /// }
+    fn export_png_to_unwritable_location_fails() {
+        let missing_dir = std::env::temp_dir().join(format!(
+            "hyper-dot-session-png-missing-{}-dir",
+            std::process::id()
+        ));
+        let work = session(2, 2);
+        assert!(work.export_png(&missing_dir.join("art.png")).is_err());
+        assert!(!missing_dir.exists());
+
+        let directory = unique_path("png-directory", "png");
+        std::fs::create_dir(&directory.path).expect("テスト用フォルダを作れる");
+        let existing = unique_path("png-existing", "png");
+        std::fs::write(&existing.path, b"keep").expect("テストファイルを書ける");
+
+        assert!(work.export_png(&directory.path).is_err());
+        assert!(directory.path.is_dir());
+        assert_eq!(
+            std::fs::read(&existing.path).expect("テストファイルを読める"),
+            b"keep"
+        );
         assert_eq!(work.path(), None);
     }
 }
