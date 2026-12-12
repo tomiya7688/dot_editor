@@ -6,7 +6,7 @@
 
 use crate::raster::{Raster, RasterError};
 
-const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+pub(crate) const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const MAX_STORED_BLOCK: usize = 65_535;
 const ADLER_MODULUS: u32 = 65_521;
 const COLOR_TYPE_RGBA: u8 = 6;
@@ -51,7 +51,7 @@ const fn crc_table() -> [u32; 256] {
 ///   ]
 ///   戻り値: [CRC32値]
 /// }
-fn crc32(parts: &[&[u8]]) -> u32 {
+pub(crate) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut value = 0xFFFF_FFFFu32;
     for byte in parts.iter().flat_map(|part| part.iter()) {
         value = CRC_TABLE[((value ^ u32::from(*byte)) & 0xFF) as usize] ^ (value >> 8);
@@ -91,7 +91,11 @@ fn adler32(data: &[u8]) -> u32 {
 ///   ]
 ///   戻り値: [成功時は単位値、長さが上限を超えれば確保エラー]
 /// }
-fn push_chunk(output: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) -> Result<(), RasterError> {
+pub(crate) fn push_chunk(
+    output: &mut Vec<u8>,
+    kind: &[u8; 4],
+    data: &[u8],
+) -> Result<(), RasterError> {
     let length = u32::try_from(data.len())
         .ok()
         .filter(|length| *length <= i32::MAX as u32)
@@ -164,9 +168,7 @@ impl Raster {
     /// {
     ///   責務: [to_png: ラスタを透明度を保つ8bit RGBAのPNGへ書き出す]
     ///   処理: [
-    ///     1: 署名とIHDRを書く
-    ///     2: 走査線を圧縮なしのzlibにしてIDATへ書く
-    ///     3: IENDで終える
+    ///     1: 補助チャンクなしで共通の書き出しを呼ぶ
     ///   ]
     ///   引数: [
     ///     self: 現在の値・状態
@@ -174,6 +176,27 @@ impl Raster {
     ///   戻り値: [PNGのバイト列、確保できなければエラー]
     /// }
     pub fn to_png(&self) -> Result<Vec<u8>, RasterError> {
+        self.encode_png(None)
+    }
+
+    /// {
+    ///   責務: [encode_png: IHDRの直後に任意の補助チャンクを置いてPNGを書き出す]
+    ///   処理: [
+    ///     1: 署名とIHDRを書く
+    ///     2: 補助チャンクがあれば種別とデータを書く
+    ///     3: 走査線を圧縮なしのzlibにしてIDATへ書く
+    ///     4: IENDで終える
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///     extra: IHDRの直後に置く補助チャンクの種別とデータ。無ければNone
+    ///   ]
+    ///   戻り値: [PNGのバイト列、確保できなければエラー]
+    /// }
+    pub(crate) fn encode_png(
+        &self,
+        extra: Option<(&[u8; 4], &[u8])>,
+    ) -> Result<Vec<u8>, RasterError> {
         let resolution = self.resolution();
         let mut header = Vec::with_capacity(13);
         header.extend_from_slice(&resolution.width().to_be_bytes());
@@ -181,12 +204,16 @@ impl Raster {
         // 8bit深度、RGBA、標準の圧縮方式、標準のフィルタ、インターレースなし。
         header.extend_from_slice(&[8, COLOR_TYPE_RGBA, 0, 0, 0]);
         let image = stored_zlib(&scanlines(self)?)?;
+        let extra_len = extra.map_or(0, |(_, data)| data.len());
         let mut output = Vec::new();
         output
-            .try_reserve_exact(image.len() + 64)
+            .try_reserve_exact(image.len() + extra_len + 80)
             .map_err(|_| RasterError::AllocationFailed)?;
         output.extend_from_slice(&SIGNATURE);
         push_chunk(&mut output, b"IHDR", &header)?;
+        if let Some((kind, data)) = extra {
+            push_chunk(&mut output, kind, data)?;
+        }
         push_chunk(&mut output, b"IDAT", &image)?;
         push_chunk(&mut output, b"IEND", &[])?;
         Ok(output)

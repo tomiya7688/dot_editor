@@ -103,10 +103,24 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 
 | 拡張子 | 形式 | 方針 |
 | --- | --- | --- |
-| `.png`、拡張子なし、その他の拡張子 | PNG（既定） | 従来どおりです。 |
+| `.png`、拡張子なし、その他の拡張子 | PNG（既定） | 8bit RGBAです。完成絵形式の補助チャンク`dtEd`を付けます（下の「完成絵形式（`dtEd`）」）。色数が65,536を超えるときだけ`dtEd`なしで書きます。 |
 | `.bmp` | BMP（32bit、RGBA） | 可逆です。透明度を含めて画素が一致します。 |
 | `.jpg`、`.jpeg` | JPEG | 品質は既定の90で固定です（指定オプションは未提供）。透明な部分は白で合成してから符号化します。損失があります。 |
 | `.gif` | GIF（1フレーム） | 可逆ですが、固定パレットです。不透明な色が256色以下で、半透明の画素が無いときだけ書き出せます。完全透明の画素のRGB値は保存されません。超えるときは`unsupported_image`で、何も書きません。 |
+
+### 完成絵形式（`dtEd`）
+
+PNGの補助チャンク`dtEd`（非公開・コピー可）に、UTF-8のJSONでドット絵の情報を入れます。画素は表示中の層を合成した結果で、通常のPNGとして開けます。`dtEd`を知らない読み手は無視します。
+
+| キー | 内容と上限 |
+| --- | --- |
+| `format_version` | 整数。現在は1 |
+| `width`・`height` | 解像度。PNGの幅・高さと一致が必要 |
+| `scale` | ドット1つの見た目の大きさ。1から1024。書き出しは1 |
+| `palette` | 使った色`[r,g,b,a]`の配列。重複なし・昇順。65,536色以下 |
+| `author` | 作者表記（任意）。256バイト以下。CLIは付けません |
+
+読み手（コア関数`hyper_dot_core::dot_art_png::read_dot_art_png`）の扱いです。全チャンクのCRCを検査し、合わなければ壊れた入力（`Corrupt`）です。`dtEd`が無いPNGは、ドット絵情報なしの通常の画像で、エラーにしません。JSON不正は`InvalidJson`、未知の版は`UnknownVersion`、解像度の不一致は`ResolutionMismatch`、範囲外・欠落は`InvalidField`で、種別を分けて返します。CLIの読込コマンドは、#148で作るまで未実装です。詳細は[画像形式の設計](design/image-formats.md)です。
 
 WebPは未対応です（単位Cで扱います）。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
 
