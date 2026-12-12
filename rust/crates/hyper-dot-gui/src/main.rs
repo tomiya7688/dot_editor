@@ -2,11 +2,14 @@
 
 #![forbid(unsafe_code)]
 
+mod session;
+
+use std::path::Path;
+
 use eframe::egui::{self, Color32, Sense, Stroke};
-use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::Color;
 use hyper_dot_core::resolution::Resolution;
-use hyper_dot_core::resolution_field::DetailPolicy;
+use session::Session;
 
 const DEFAULT_SIZE: u32 = 16;
 const CELL_PIXELS: f32 = 24.0;
@@ -14,16 +17,18 @@ const CELL_PIXELS: f32 = 24.0;
 ///  {
 ///    責務: [GuiApp: 作品と画面の状態を保持する]
 ///    フィールド: [
-///   canvas: 編集中の作品（変更は必ずLayeredCanvasのメソッドを通す）,
+///   session: 編集中の作品と現在のファイルパス（編集はSessionのメソッドを通す）,
 ///   color: 描画に使うRGBA色,
 ///   path: 保存・読込に使うファイルパス,
+///   png_path: PNG書き出しに使うファイルパス,
 ///   message: 画面下部に出す直近の結果または失敗の説明
 ///   ]
 /// }
 struct GuiApp {
-    canvas: LayeredCanvas,
+    session: Session,
     color: Color32,
     path: String,
+    png_path: String,
     message: String,
 }
 
@@ -36,11 +41,12 @@ impl GuiApp {
     /// }
     fn new() -> Self {
         let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
-        let canvas = LayeredCanvas::new(resolution).expect("既定の作品は作れる");
+        let session = Session::new(resolution).expect("既定の作品は作れる");
         Self {
-            canvas,
+            session,
             color: Color32::from_rgb(20, 20, 20),
             path: "art.json".to_owned(),
+            png_path: "art.png".to_owned(),
             message: "準備できました".to_owned(),
         }
     }
@@ -62,14 +68,24 @@ impl GuiApp {
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
     fn save(&mut self) {
-        let result = self
-            .canvas
-            .to_json()
-            .map_err(|error| error.to_string())
-            .and_then(|text| std::fs::write(&self.path, text).map_err(|error| error.to_string()));
+        let result = self.session.save(Path::new(&self.path));
         self.message = match result {
-            Ok(()) => format!("保存しました: {}", self.path),
+            Ok(()) => format!("保存しました: {}", self.shown_path()),
             Err(error) => format!("保存できません: {error}"),
+        };
+    }
+
+    ///  {
+    ///    責務: [export_png: 表示中の画像をPNGとしてファイルへ書き出す]
+    ///    処理: [SessionのPNG書き出しを呼ぶ。失敗は説明を画面へ出し、作品は変えない]
+    ///    引数: []
+    ///    戻り値: [なし。結果はmessageへ入る]
+    /// }
+    fn export_png(&mut self) {
+        let result = self.session.export_png(Path::new(&self.png_path));
+        self.message = match result {
+            Ok(()) => format!("PNGを書き出しました: {}", self.png_path),
+            Err(error) => format!("PNGを書き出せません: {error}"),
         };
     }
 
@@ -80,13 +96,10 @@ impl GuiApp {
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
     fn load(&mut self) {
-        let result = std::fs::read_to_string(&self.path)
-            .map_err(|error| error.to_string())
-            .and_then(|text| LayeredCanvas::from_json(&text).map_err(|error| error.to_string()));
-        match result {
-            Ok(canvas) => {
-                self.canvas = canvas;
-                self.message = format!("読み込みました: {}", self.path);
+        match Session::load(Path::new(&self.path)) {
+            Ok(session) => {
+                self.session = session;
+                self.message = format!("読み込みました: {}", self.shown_path());
             }
             Err(error) => self.message = format!("読み込めません: {error}"),
         }
@@ -101,20 +114,31 @@ impl GuiApp {
     fn apply_at(&mut self, pos: egui::Pos2, origin: egui::Pos2, erase: bool) {
         let x = ((pos.x - origin.x) / CELL_PIXELS).floor();
         let y = ((pos.y - origin.y) / CELL_PIXELS).floor();
-        let resolution = self.canvas.resolution();
-        if x < 0.0 || y < 0.0 || x >= resolution.width() as f32 || y >= resolution.height() as f32 {
+        if x < 0.0 || y < 0.0 {
             return;
         }
+        // 範囲外の上限は Session 側で何もせず成功として扱う
         let (x, y) = (x as u32, y as u32);
         let result = if erase {
-            self.canvas.erase(x, y, DetailPolicy::Preserve)
+            self.session.erase(x, y)
         } else {
-            self.canvas
-                .paint(x, y, Self::rgba(self.color), DetailPolicy::Preserve)
+            self.session.paint(x, y, Self::rgba(self.color))
         };
         if let Err(error) = result {
             self.message = format!("編集できません: {error}");
         }
+    }
+
+    ///  {
+    ///    責務: [shown_path: 画面に出す現在のファイルパスの文字列を作る]
+    ///    処理: [Sessionが持つパスを表示用の文字列へ変換する。無ければ空文字]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [表示用の文字列]
+    /// }
+    fn shown_path(&self) -> String {
+        self.session
+            .path()
+            .map_or_else(String::new, |path| path.display().to_string())
     }
 }
 
@@ -129,15 +153,15 @@ impl eframe::App for GuiApp {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let undo_clicked = ui
-                    .add_enabled(self.canvas.can_undo(), egui::Button::new("取り消し"))
+                    .add_enabled(self.session.can_undo(), egui::Button::new("取り消し"))
                     .clicked();
-                if undo_clicked && let Err(error) = self.canvas.undo() {
+                if undo_clicked && let Err(error) = self.session.undo() {
                     self.message = format!("取り消せません: {error}");
                 }
                 let redo_clicked = ui
-                    .add_enabled(self.canvas.can_redo(), egui::Button::new("やり直し"))
+                    .add_enabled(self.session.can_redo(), egui::Button::new("やり直し"))
                     .clicked();
-                if redo_clicked && let Err(error) = self.canvas.redo() {
+                if redo_clicked && let Err(error) = self.session.redo() {
                     self.message = format!("やり直せません: {error}");
                 }
                 ui.separator();
@@ -151,13 +175,18 @@ impl eframe::App for GuiApp {
                 if ui.button("読込").clicked() {
                     self.load();
                 }
+                ui.separator();
+                ui.text_edit_singleline(&mut self.png_path);
+                if ui.button("PNG書き出し").clicked() {
+                    self.export_png();
+                }
             });
         });
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.label(&self.message);
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            let resolution = self.canvas.resolution();
+            let resolution = self.session.resolution();
             let size = egui::vec2(
                 resolution.width() as f32 * CELL_PIXELS,
                 resolution.height() as f32 * CELL_PIXELS,
@@ -165,7 +194,7 @@ impl eframe::App for GuiApp {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 0.0, Color32::from_gray(235));
-            if let Ok(raster) = self.canvas.composite() {
+            if let Ok(raster) = self.session.composite() {
                 for y in 0..resolution.height() {
                     for x in 0..resolution.width() {
                         let Ok([r, g, b, a]) = raster.sample(x, y) else {
