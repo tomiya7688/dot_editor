@@ -1,0 +1,16 @@
+[package]
+name = "hyper-dot-gui"
+version = "0.1.0"
+description = "Desktop GUI for the Rust Hyper Dot core, backed by hyper-dot-core"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "hyper-dot-gui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38"
+hyper-dot-core = { path = "../hyper-dot-core" }

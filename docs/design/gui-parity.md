@@ -31,12 +31,14 @@
 
 ## Rust版GUIの構成
 
-- 場所: `gui-rust/`（ワークスペースの外。CIと配布へは統合しない。統合は別PRで、CIのLinux依存を確認してから行う）。
+- 場所: `rust/crates/hyper-dot-gui/`（Rustワークスペースの一員。`#![forbid(unsafe_code)]`を付け、自前のコードは安全なRustだけで書く。依存のeframeの内部のunsafeは、この属性の対象外）。
 - 依存: `eframe`（egui）と `hyper-dot-core`（パス指定）。`hyper-dot-core` の処理を画面から直接呼ぶ。
 - 画面: 上部に取り消し・やり直し・色・保存・読込。中央にキャンバス（左ドラッグで描画、右ドラッグで消去）。
 - 作品: `LayeredCanvas` を保持し、編集は `paint` / `erase` を通す（GUIが画素を直接書かない）。
 
-## 第1段階の範囲（この設計で作るもの）
+## 第1段階の範囲
+
+第1段階は実装済みです（`hyper-dot-gui`）。実機での操作確認と、保存JSONの `pixel-cli` での読込確認は未実施です。
 
 描画・消去・取り消し・やり直し・JSON v2の保存と読込。ここまでを1つのPRにする。残りは第2段階で、機能の対応表の順に進める。
 
@@ -49,12 +51,12 @@
 
 | 種別 | 内容 |
 | --- | --- |
-| 自動 | `gui-rust/` の `cargo build`（ヘッドレス環境では描画テストは行わない） |
+| 自動 | `cargo build --workspace --locked`（Windows・macOS・Linuxのリリース） |
 | 自動 | 既存の `hyper-dot-core` のテストが変わらず通る |
 | 人の確認 | 実際にウィンドウで描画し、保存したJSONを `pixel-cli` で読めること |
 
 ## 未決
 
 1. Godot版の範囲と、Godot 4 の取得許可（`downloads.godotengine.org` の許可が要る）。
-2. Rust版GUIのワークスペース統合（CIの Linux 依存と musl ビルドの扱い）。
+2. Rust版GUIのmusl（Linux配布）ビルドの扱い。配布の成果物はCLIだけで、GUIはWindows・macOS・Linux（glibc）のビルドで確認する。
 3. Python版との機能差の解消順。

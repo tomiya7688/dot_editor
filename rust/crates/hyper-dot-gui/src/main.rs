@@ -1,5 +1,7 @@
 //! Rust版のデスクトップGUI。作品の編集はすべて `hyper-dot-core` の `LayeredCanvas` を通す。
 
+#![forbid(unsafe_code)]
+
 use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::Color;
