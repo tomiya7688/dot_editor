@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from PIL import Image
+from dot_art_png import read_dot_art_png
 from pixel_backend import PixelCanvas
 from pixel_layers import LayeredPixelCanvas
 
@@ -104,7 +105,7 @@ def export_rows(binary, project, output, *options):
 #   責務: [assert_same_render: PythonとRust CLIのPNG出力が3方式すべてで一致するか確認する]
 #   処理: [
 #     1: 自然な解像度・保持細部の直接描画・正方形への拡大を、それぞれRustとPythonで書き出す
-#     2: Pillowで読んだ画素を比較する
+#     2: Pillowで読んだ画素と、dtEdの読込結果を比較する
 #   ]
 #   引数: [
 #     binary: 実行ファイルのパス
@@ -128,6 +129,10 @@ def assert_same_render(binary, project, model, folder, label):
         with Image.open(python_path) as image:
             image.load()
             assert rust == image_rows(image), (label, name)
+        # dtEd（完成絵形式）の情報もRustとPythonで同じになる
+        rust_art = read_dot_art_png((folder / f"rust_{name}.png").read_bytes())
+        python_art = read_dot_art_png(python_path.read_bytes())
+        assert rust_art.info is not None and rust_art == python_art, (label, name, "dtEd")
 
 
 # {

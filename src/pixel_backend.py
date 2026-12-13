@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from PIL import Image
 
+from dot_art_png import DotArtError, encode_dot_art_png
 from resolution_field import (
     MAX_DIMENSION,
     MAX_PIXELS,
@@ -181,7 +182,7 @@ def _encode_gif(image: Image.Image) -> bytes:
 #   処理: [
 #     1: オプションと拡張子の組み合わせを検査する,
 #     2: .bmp・.jpg/.jpeg・.gif・.webpは符号化結果をメモリで作り、成功してからファイルへ書く,
-#     3: それ以外（.png・拡張子なし等）は従来どおりPNGで保存する
+#     3: それ以外（.png・拡張子なし等）はdtEd付きのPNGにする（色数が上限超なら従来のPNG）
 #   ]
 #   引数: [image: RGBA画像, path: 出力先, lossy: 非可逆WebP, quality: 非可逆WebPの品質（既定80）]
 #   戻り値: [なし。GIFで表せなければUnsupportedImageError（出力先は作らない）]
@@ -209,8 +210,13 @@ def write_image_file(
         else:
             image.convert("RGBA").save(buffer, "WEBP", lossless=True, exact=True)
     else:
-        image.save(path, "PNG")
-        return
+        # PNGは既定で完成絵形式（dtEd付き）にする。色数が上限を超えるときだけ従来のPNGにする。
+        try:
+            buffer.write(encode_dot_art_png(image))
+        except DotArtError as error:
+            if error.detail != "palette":
+                raise
+            image.save(buffer, "PNG")
     Path(path).write_bytes(buffer.getvalue())
 
 
