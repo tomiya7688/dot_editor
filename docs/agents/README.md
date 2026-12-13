@@ -25,6 +25,7 @@
 | CI・必須チェック・保護設定 | [Rust正本と必須ゲート](../design/rust-canonical-and-gates.md)、[保護設定の手順書](../design/main-protection-runbook.md)、[品質ゲート](quality-gates.md) | `.github/workflows/ci.yml` | `gh pr checks`、`tests/test_agent_policy.py` |
 | 配布・署名・出所の検証 | [配布の設計](../design/release-distribution.md)、[供給網の設計](../design/supply-chain-security.md)、[成果物の検証](../成果物の検証.md) | `scripts/build_windows.ps1`、`scripts/artifact_checksums.py` | `scripts/smoke_distribution.py` |
 | Pythonの信頼ストア（証明書） | [供給網の設計](../design/supply-chain-security.md) | `scripts/python_trust.py` | `tests/test_python_trust.py` |
+| サブエージェントの起動（モデルの選び方） | [サブエージェントのモデル配分](subagent-models.md) | — | — |
 | 担当者向けの規則・案内の変更 | [共同作業](collaboration.md)、[品質ゲート](quality-gates.md) | `scripts/check_agent_policy.py` | `tests/test_agent_policy.py` |
 | 案内の効果の測定 | [実験計画](../design/context-routing-experiment.md) | `scripts/context_route_benchmark.py` | 同名のテスト |
 | 描画AI（将来のアプリ） | [設計書](../dot-editor-ai/設計書.md)、[優先度とロードマップ](../優先度とロードマップ.md) | （本体にはAIのコードを入れない） | — |
