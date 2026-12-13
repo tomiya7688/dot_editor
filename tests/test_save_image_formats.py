@@ -3,11 +3,13 @@
 import tempfile
 import tkinter as tk
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from PIL import Image
 
 from dot_editor import PixelEditor
+from pixel_commands import PixelCommandAPI
 
 
 # {
@@ -40,10 +42,10 @@ class SaveImageFormatTests(unittest.TestCase):
             #     1: 渡されたキーワード引数をseenへ記録する
             #     2: 保存先としてpathを返し、save_imageの書き出し先を差し替える
             #   ]
-            #   引数: [_function: run_dialogへ渡される保存ダイアログの関数（使わない）, kwargs: save_imageがダイアログへ渡すキーワード引数]
+            #   引数: [_function: run_dialogへ渡される保存ダイアログの関数（使わない）, _args: 位置引数（使わない）, kwargs: save_imageがダイアログへ渡すキーワード引数]
             #   戻り値: [path: 保存先のパス（空文字ならキャンセル扱い）]
             # }
-            def fake_dialog(_function, **kwargs):
+            def fake_dialog(_function, *_args, **kwargs):
                 seen.update(kwargs)
                 return path
 
@@ -135,8 +137,13 @@ class SaveImageFormatTests(unittest.TestCase):
                 exported.append((target, kwargs))
 
             editor.run_dialog = fake_dialog
-            editor.commands.export_png = fake_export
-            editor.save_image()
+            # commandsは都度生成されるため、クラス側の書き出しを差し替える
+            with mock.patch.object(
+                PixelCommandAPI,
+                "export_png",
+                lambda _self, target, **kwargs: fake_export(target, **kwargs),
+            ):
+                editor.save_image()
             return asked, exported
         finally:
             root.destroy()
