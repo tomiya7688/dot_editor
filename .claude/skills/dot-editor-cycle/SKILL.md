@@ -13,8 +13,8 @@ description: dot_editorの1回の作業（選ぶ→設計→実装→評価→�
 2. **選ぶ**: `python scripts/pick_work.py`。合計が約5000行（3500〜6500）になる束を決める。依頼・直前の続きが先。足りなければ次の単位か既存部分の改良を足す。大きすぎる単位は分割して子Issueを起票する。
 3. **設計**: 各Issueで `python scripts/task_brief.py 番号`。設計書が無ければ skill `design-doc` と `doc/ワークフロー/設計書.md` で先に書く。実装単位ごとの子Issueと対応表、`docs/design/README.md` の行を揃える。
 4. **実装**: 失敗するテスト → 実装 → 通す。単位ごとにコミット。宣言コメントは skill `json-like-comment`。Rustが正本、Pythonは参照実装。
-5. **評価**: `1回の作業.md` の「評価の一覧」をすべて実行（`python scripts/work_size.py` で更新量、`xvfb-run -a` でGUIテスト、cargoのfmt/clippy/test、宣言コメント、`check_agent_policy.py`）。skill `cloud-review` でレビュー。失敗・未確認を成功扱いしない。
-6. **マージ**: `python scripts/pr_body.py` の5見出し（Summary/Issue/Validation/Risks/Handoff）でPRを作る（`gh api` のREST）。CI全ジョブ成功を確認し、HEADのSHA指定でsquashマージ、mainのCIまで確認する。
+5. **評価**: `1回の作業.md` の「評価の一覧」をすべて実行（`python scripts/work_size.py` で更新量）。コミットしてから `python scripts/preflight.py` を通す。FAILのままpushしない。skill `cloud-review` でレビュー。失敗・未確認を成功扱いしない。
+6. **マージ**: 作業の依頼があれば段階5（コミット・push・PR作成・CI確認・マージ）は依頼の一部で、個別の確認は不要（保護設定の変更・必須CIの迂回・強制push・ブランチ削除は含まない）。`python scripts/pr_body.py` で本文を作り、Issue欄に `#番号` と12文字以上の説明を入れる。PRは `gh api` のRESTで作り、CI全ジョブ成功を確認し、HEADのSHA指定でsquashマージ、マージ後にmainのCIまで確認する。拒否・失敗が出たら、まずpreflightとCIのログを読んで原因を直す。同じ操作を言い換えて再試行しない。原因が権限のときだけ短く報告して判断を仰ぐ。
 7. **報告**: 結果・未確認・次の候補を1回だけ短く。Issueは完了条件を満たしたときだけ閉じる。
 
 ## 守ること
