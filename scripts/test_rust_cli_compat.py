@@ -239,13 +239,17 @@ def check_python_made(binary, folder):
 # }
 def random_image(rng, size, mode):
     image = Image.new("RGBA", size)
-    image.putdata([
-        (
-            rng.randrange(256), rng.randrange(256), rng.randrange(256),
-            rng.choice((0, 255, 255, rng.randrange(1, 255))),
-        )
-        for _ in range(size[0] * size[1])
-    ])
+    image.putdata(
+        [
+            (
+                rng.randrange(256),
+                rng.randrange(256),
+                rng.randrange(256),
+                rng.choice((0, 255, 255, rng.randrange(1, 255))),
+            )
+            for _ in range(size[0] * size[1])
+        ]
+    )
     if mode == "P":
         return image.convert("RGB").convert("P", palette=Image.Palette.ADAPTIVE, colors=16)
     return image.convert(mode)
@@ -266,22 +270,34 @@ def random_image(rng, size, mode):
 def check_import(binary, folder):
     rng = random.Random(148)
     cases = [
-        ((3, 2), (8, 6), "RGBA"), ((20, 10), (4, 4), "RGBA"), ((7, 5), (3, 3), "RGB"),
-        ((13, 29), (6, 6), "RGBA"), ((100, 37), (16, 9), "RGBA"), ((5, 1), (2, 2), "RGBA"),
-        ((1, 40), (10, 10), "RGBA"), ((9, 9), (9, 9), "RGBA"), ((12, 8), (5, 7), "P"),
-        ((11, 6), (4, 4), "L"), ((10, 10), (3, 4), "LA"), ((1, 1), (5, 5), "RGBA"),
+        ((3, 2), (8, 6), "RGBA"),
+        ((20, 10), (4, 4), "RGBA"),
+        ((7, 5), (3, 3), "RGB"),
+        ((13, 29), (6, 6), "RGBA"),
+        ((100, 37), (16, 9), "RGBA"),
+        ((5, 1), (2, 2), "RGBA"),
+        ((1, 40), (10, 10), "RGBA"),
+        ((9, 9), (9, 9), "RGBA"),
+        ((12, 8), (5, 7), "P"),
+        ((11, 6), (4, 4), "L"),
+        ((10, 10), (3, 4), "LA"),
+        ((1, 1), (5, 5), "RGBA"),
     ]
     for _ in range(40):
-        cases.append((
-            (rng.randrange(1, 70), rng.randrange(1, 70)),
-            (rng.randrange(1, 24), rng.randrange(1, 24)),
-            "RGBA",
-        ))
+        cases.append(
+            (
+                (rng.randrange(1, 70), rng.randrange(1, 70)),
+                (rng.randrange(1, 24), rng.randrange(1, 24)),
+                "RGBA",
+            )
+        )
     project = folder / "import.json"
     for index, (image_size, canvas_size, mode) in enumerate(cases):
         source = folder / f"source_{index}.png"
         random_image(rng, image_size, mode).save(source)
-        run_cli(binary, project, "project", "new", "--resolution", *map(str, canvas_size), "--force")
+        run_cli(
+            binary, project, "project", "new", "--resolution", *map(str, canvas_size), "--force"
+        )
         run_cli(binary, project, "import", "image", "-i", str(source))
         rust = export_rows(binary, project, folder / "imported.png")
         backend = PixelCanvas(*canvas_size)
