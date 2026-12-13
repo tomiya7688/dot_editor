@@ -10,7 +10,7 @@ use crate::raster::RasterError;
 ///     Corrupt: 壊れている、または読めない画像データ
 ///     DimensionLimitExceeded: 幅または高さが取込・書き出しの上限を超えた
 ///     PixelBudgetExceeded: 画素数（幅×高さ）が上限を超えた
-///     InvalidQuality: JPEG品質が1から100の範囲外
+///     InvalidQuality: JPEG・WebP非可逆の品質が1から100の範囲外
 ///     PaletteLimitExceeded: GIFで表せない（256色を超える、または半透明の画素がある）
 ///     Encode: 符号化器の内部失敗
 ///     Raster: ラスタの確保または上限の失敗
@@ -58,8 +58,9 @@ impl Display for ImageCodecError {
     /// }
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnsupportedFormat => formatter
-                .write_str("unsupported or unrecognized image format (BMP, JPEG, GIF only)"),
+            Self::UnsupportedFormat => {
+                formatter.write_str("unsupported or unrecognized image format")
+            }
             Self::Corrupt => formatter.write_str("image data is corrupt or cannot be read"),
             Self::DimensionLimitExceeded { width, height } => write!(
                 formatter,
@@ -67,7 +68,7 @@ impl Display for ImageCodecError {
             ),
             Self::PixelBudgetExceeded => formatter.write_str("image exceeds the pixel budget"),
             Self::InvalidQuality(quality) => {
-                write!(formatter, "JPEG quality {quality} is outside 1 to 100")
+                write!(formatter, "quality {quality} is outside 1 to 100")
             }
             Self::PaletteLimitExceeded => formatter.write_str(
                 "GIF can hold at most 256 colors and only fully transparent or opaque pixels",

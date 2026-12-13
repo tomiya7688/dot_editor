@@ -580,3 +580,90 @@ fn help_and_version_succeed() {
     let json = cli(&["--json", "--version"]).json();
     assert_eq!(json["result"]["version"], env!("CARGO_PKG_VERSION"));
 }
+
+/// {
+///   責務: [export_webp_lossless_and_lossy: .webpの既定が可逆で、--lossy・--qualityが働き、誤用が使い方の誤りになることを検証する]
+///   処理: [
+///     1: 既定の.webpが可逆として読み戻せ、--lossy --quality 80も書けることを確認する
+///     2: --quality単独・範囲外（0・101）・数値でない値・.webp以外への--lossyは終了値2のusageエラーで、ファイルを作らないことを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn export_webp_lossless_and_lossy() {
+    let folder = workspace("export-webp");
+    let project = new_project(&folder, "2");
+    let plain = folder.join("a.webp");
+    let run = cli(&[
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        plain.to_str().unwrap(),
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let bytes = fs::read(&plain).unwrap();
+    assert_eq!(&bytes[..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WEBP");
+    assert_eq!(&bytes[12..16], b"VP8L");
+    let lossy = folder.join("b.webp");
+    let run = cli(&[
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        lossy.to_str().unwrap(),
+        "--lossy",
+        "--quality",
+        "80",
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let bytes = fs::read(&lossy).unwrap();
+    assert!(bytes[12..16] == *b"VP8 " || bytes[12..16] == *b"VP8X");
+    assert!(hyper_dot_core::webp_codec::decode_webp(&bytes).is_ok());
+    // --lossyだけなら既定の品質で書ける。
+    let default_quality = folder.join("c.webp");
+    let run = cli(&[
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        default_quality.to_str().unwrap(),
+        "--lossy",
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+
+    let bad: [&[&str]; 5] = [
+        &["--quality", "80"],
+        &["--lossy", "--quality", "0"],
+        &["--lossy", "--quality", "101"],
+        &["--lossy", "--quality", "abc"],
+        &["--lossy", "--quality", "-5"],
+    ];
+    for extra in bad {
+        let output = folder.join("bad.webp");
+        let mut arguments = vec!["--json", "-p", &project, "export", "render", "-o"];
+        arguments.push(output.to_str().unwrap());
+        arguments.extend_from_slice(extra);
+        let run = cli(&arguments);
+        assert_eq!(run.code, 2, "{extra:?}: {}", run.stderr);
+        assert_eq!(run.json()["error"], "usage", "{extra:?}");
+        assert!(!output.exists(), "{extra:?}");
+    }
+    let png = folder.join("x.png");
+    let run = cli(&[
+        "-p",
+        &project,
+        "export",
+        "render",
+        "-o",
+        png.to_str().unwrap(),
+        "--lossy",
+    ]);
+    assert_eq!(run.code, 2);
+    assert!(!png.exists());
+}

@@ -13,3 +13,5 @@ serde_json = { version = "1.0", features = ["unbounded_depth"] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "gif"] }
 # GIFを1フレームの固定パレットで書き出すため。image の GifEncoder は減色するので使わない。gif は image と同じ版。
 gif = { version = "=0.14.2", default-features = false, features = ["std"] }
+# WebPの符号化・復号（可逆・非可逆、純Rust）。imageのwebp機能は使わず直接使う。根拠は docs/design/image-formats.md。
+image-webp = { version = "=0.2.5", default-features = false }

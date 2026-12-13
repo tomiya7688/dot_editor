@@ -46,7 +46,19 @@ const OUTPUT: FlagSpec = FlagSpec {
     name: "--output",
     short: Some("-o"),
     values: 1,
-    summary: "image file to write (required; .png, .bmp, .jpg/.jpeg, .gif; other names write PNG)",
+    summary: "image file to write (required; .png, .bmp, .jpg/.jpeg, .gif, .webp; other names write PNG)",
+};
+const LOSSY: FlagSpec = FlagSpec {
+    name: "--lossy",
+    short: None,
+    values: 0,
+    summary: "write .webp as lossy WebP instead of lossless",
+};
+const QUALITY: FlagSpec = FlagSpec {
+    name: "--quality",
+    short: None,
+    values: 1,
+    summary: "lossy WebP quality 1 to 100 (default 80; only with --lossy)",
 };
 const SIZE_EXPORT: FlagSpec = FlagSpec {
     name: "--size",
@@ -65,7 +77,7 @@ const INPUT: FlagSpec = FlagSpec {
     name: "--input",
     short: Some("-i"),
     values: 1,
-    summary: "PNG file to import (required; detected by content, not by extension)",
+    summary: "PNG or WebP file to import (required; detected by content, not by extension)",
 };
 
 const FILE: FlagSpec = FlagSpec {
@@ -219,14 +231,14 @@ pub static COMMANDS: [CommandSpec; 24] = [
     },
     CommandSpec {
         path: &["export", "render"],
-        summary: "composite the visible layers into a PNG file",
+        summary: "composite the visible layers into an image file (PNG, BMP, JPEG, GIF, WebP)",
         positionals: &[],
-        flags: &[OUTPUT, SIZE_EXPORT, RESOLUTION_EXPORT],
+        flags: &[OUTPUT, SIZE_EXPORT, RESOLUTION_EXPORT, LOSSY, QUALITY],
         handler: Handler::Export(export_commands::render_png),
     },
     CommandSpec {
         path: &["import", "image"],
-        summary: "replace the whole project with a PNG fitted to the canvas (no enlarging)",
+        summary: "add a PNG or WebP fitted to the canvas (no enlarging) as a new normal layer",
         positionals: &[],
         flags: &[INPUT],
         handler: Handler::Edit(import_commands::import_image),

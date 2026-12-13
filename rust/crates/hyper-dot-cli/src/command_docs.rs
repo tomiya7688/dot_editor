@@ -140,13 +140,13 @@ pub static DOCS: [CommandDoc; 24] = [
     },
     CommandDoc {
         id: "export.render",
-        summary_ja: "見えているレイヤーを重ねてPNGに書き出す",
+        summary_ja: "見えているレイヤーを重ねて画像（PNG・BMP・JPEG・GIF・WebP）に書き出す",
         example: &["export", "render", "-o", "art.png", "--size", "64"],
         example_ja: "64x64のPNGに書き出す",
     },
     CommandDoc {
         id: "import.image",
-        summary_ja: "PNG画像を、縦横比を保って縮小し（拡大しない）中央に置き、通常のレイヤーとして最上位へ追加する。解像度・既存のレイヤー・選択は変わらない",
+        summary_ja: "PNGまたはWebP画像を、縦横比を保って縮小し（拡大しない）中央に置き、通常のレイヤーとして最上位へ追加する。解像度・既存のレイヤー・選択は変わらない",
         example: &["import", "image", "-i", "character.png"],
         example_ja: "character.pngをレイヤーとして追加する",
     },
@@ -230,11 +230,19 @@ pub fn option_ja(name: &str) -> Option<(&'static str, &'static str)> {
         "--resolution" => ("integer", "横と縦のセル数（W H）"),
         "--output" => (
             "path",
-            "書き出すファイル（必須。.png・.bmp・.jpg/.jpeg・.gifで形式を選ぶ。それ以外はPNG）",
+            "書き出すファイル（必須。.png・.bmp・.jpg/.jpeg・.gif・.webpで形式を選ぶ。それ以外はPNG）",
         ),
         "--input" => (
             "path",
-            "取り込むPNGファイル（必須。拡張子ではなく内容で判定する）",
+            "取り込むPNGまたはWebPファイル（必須。拡張子ではなく内容で判定する）",
+        ),
+        "--lossy" => (
+            "boolean",
+            "WebPを非可逆で書き出す（既定は可逆。.webpのときだけ使える）",
+        ),
+        "--quality" => (
+            "integer",
+            "非可逆WebPの品質（1から100、既定80。--lossyと一緒のときだけ使える）",
         ),
         "--file" => ("path", "編集の一覧を書いたJSONファイル（必須）"),
         _ => return None,
