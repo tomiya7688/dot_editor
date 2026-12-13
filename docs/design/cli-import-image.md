@@ -94,4 +94,5 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 2. （決定済み、IM1）アニメーションPNG（acTL）は先頭のIDATだけを使う。
 3. 自前の復号器は攻撃面になる。依存を足す案（`png` crate）は、供給網の方針（[供給網の設計](supply-chain-security.md)）の審査が要るため採らない。自前の実装は、上限とfuzz風の壊れ入力テストで守る。
 4. （決定済み、単位C）WebP（可逆・非可逆、アルファ付き。アニメーションは先頭フレームだけ）も`import image`で取り込みます。判定は先頭の署名（`RIFF`+`WEBP`）で、WebPは`hyper_dot_core::webp_codec::decode_webp`、それ以外はPNGの復号器です。上限は同じ（辺4096・総画素数4,194,304・入力64 MiB）で、寸法は復号前にヘッダーで検査します。壊れたWebPは`invalid_image`、上限超えは`resource_limit`です。WebPの依存（`image-webp`）の選定は[画像形式の対応](image-formats.md)にあります。Python版の対応は別の単位（未着手）です。
-5. 対象外: JPEG・BMP・GIFの取込コマンド、インターレース、色管理（ICC、gAMA）、既存のレイヤーへの取込（選択中の層へ上書きする形）、取込先のレイヤー名の指定、`batch apply`の操作としての取込。既存の`image_import.rs`（BMP・JPEG・GIF、imageクレート）とPNG復号器の統合は将来の課題で、この単位では`image_import.rs`を変えない。拡張子に関係なく内容で判定し、PNGでなければ`unsupported_image`にする。
+5. （決定済み）BMP・JPEG・GIFも`import image`で取り込みます。先頭の署名（`BM`、`FF D8 FF`、`GIF87a`/`GIF89a`）で判定し、`decode_raster`で復号します（WebP判定の後、PNGの前。署名は互いに衝突しません）。GIFはアニメーションの先頭1フレームだけです。上限は同じで、寸法は復号前に検査します。壊れた入力は`invalid_image`、上限超えは`resource_limit`です。
+6. 対象外: アニメーションGIFの全フレーム、インターレース、色管理（ICC、gAMA）、既存のレイヤーへの取込（選択中の層へ上書きする形）、取込先のレイヤー名の指定、`batch apply`の操作としての取込。`image_import.rs`とPNG復号器の統合は将来の課題です。拡張子に関係なく内容で判定し、どの形式でもなければ`unsupported_image`にします。

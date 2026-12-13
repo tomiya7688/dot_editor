@@ -64,7 +64,7 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
 | `export render -o PATH [--size N \| --resolution W H] [--lossy [--quality N]]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
-| `import image -i PATH` | 編集 | PNGまたはWebPを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
+| `import image -i PATH` | 編集 | PNG・WebP・BMP・JPEG・GIFを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 
 座標は0から始まる整数です。小数・負数・数字以外は使い方の誤りになります。色は`#RRGGBB`または`#RRGGBBAA`です。画素・細部の操作は、選択中の層だけに作用します。`--layer`を省略したときの対象も選択中の層です。
@@ -126,7 +126,7 @@ PNGの補助チャンク`dtEd`（非公開・コピー可）に、UTF-8のJSON�
 
 WebPは、コア関数`hyper_dot_core::webp_codec`（`image-webp` 0.2.5）で可逆・非可逆の両方を書き出し・復号します。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
 
-復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。WebP（可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）の復号は`hyper_dot_core::webp_codec::decode_webp`です。CLIの`import image`は、`decode_raster`を使わず、PNG専用の自前の復号器と`decode_webp`（下の節）だけを使います。BMP・JPEG・GIFの取込コマンドは未実装です。
+復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。WebP（可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）の復号は`hyper_dot_core::webp_codec::decode_webp`です。CLIの`import image`は、先頭の署名で振り分け、BMP・JPEG・GIFには`decode_raster`、WebPには`decode_webp`、それ以外にはPNG専用の自前の復号器を使います（下の節）。
 
 | 項目 | 値と理由 |
 | --- | --- |
@@ -147,9 +147,9 @@ WebPは、コア関数`hyper_dot_core::webp_codec`（`image-webp` 0.2.5）で可
 
 上の失敗では出力先のファイルを作りません。壊れた入力は、どの形式でもパニックせずにエラーになります。JPEGとGIFは、終端マーカー（JPEGのEOI、GIFのトレーラ）が欠けていても、画素が揃っていれば復号します。
 
-## PNG・WebPの取込（`import image`）
+## PNG・WebP・BMP・JPEG・GIFの取込（`import image`）
 
-`pixel-cli import image -i PATH --project art.json`は、PNGまたはWebPを読んで、**通常のレイヤーを1つ最上位へ追加**します（Python版の`edit --import-image`と同じ）。キャンバスの解像度・既存のレイヤー・選択は変えません。追加するレイヤーは背景ではない通常のレイヤーで、名前は「画像」（使われていれば「画像2」「画像3」…）です。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消しません。既存のレイヤーへの取込は未提供です。ファイルの形式は拡張子ではなく内容（先頭の署名）で判定します。`RIFF`+`WEBP`ならWebP（`hyper_dot_core::webp_codec::decode_webp`。可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）、それ以外はPNGです。PNGの復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
+`pixel-cli import image -i PATH --project art.json`は、PNGまたはWebP（PNG・WebP・BMP・JPEG・GIF）を読んで、**通常のレイヤーを1つ最上位へ追加**します（Python版の`edit --import-image`と同じ）。キャンバスの解像度・既存のレイヤー・選択は変えません。追加するレイヤーは背景ではない通常のレイヤーで、名前は「画像」（使われていれば「画像2」「画像3」…）です。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消しません。既存のレイヤーへの取込は未提供です。ファイルの形式は拡張子ではなく内容（先頭の署名）で判定します。`RIFF`+`WEBP`ならWebP（`hyper_dot_core::webp_codec::decode_webp`。可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）、`BM`ならBMP、`FF D8 FF`ならJPEG、`GIF87a`・`GIF89a`ならGIFで、いずれも`hyper_dot_core::image_import::decode_raster`で復号します（GIFはアニメーションの先頭1フレームだけ。JPEGに透明はありません）。どれにも当たらなければPNGです。署名が合っても壊れたBMP・JPEG・GIFは`invalid_image`です。PNGの復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -158,18 +158,18 @@ WebPは、コア関数`hyper_dot_core::webp_codec`（`image-webp` 0.2.5）で可
 | 成功 | 終了値0。`result`は`input`・`source_size`（画像の幅と高さ）・`size`（キャンバス）・`layers`（追加後のレイヤー一覧。数は取込前より1つ多い）・`changed`（常にtrue）、`revision`、`saved` |
 | `--dry-run` | 復号と合わせまでを行い、保存しません（`saved`はfalse） |
 | `batch apply` | `import.image`のopは受け付けません（ファイル読込と復号が件数分に増えるため） |
-| 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後（WebPは復号時の確保）は64 MiB以下。WebPの寸法は復号前にヘッダーで検査します |
+| 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後（WebP・BMP・JPEG・GIFは復号時の確保）は64 MiB以下。WebP・BMP・JPEG・GIFの寸法は復号前にヘッダーで検査します |
 
 | 状況 | 種別名（`error`） | 終了値 |
 | --- | --- | --- |
 | 入力ファイルがない | `file_not_found` | 1 |
 | 読めない | `io_error` | 1 |
-| PNGでもWebPでもない（署名がない）、インターレース・未知の必須チャンクなどの非対応 | `unsupported_image` | 1 |
-| PNGのCRC・チャンク長・展開・フィルタ・パレット・画素数の不一致、壊れたWebPなど | `invalid_image` | 1 |
+| PNG・WebP・BMP・JPEG・GIFのどれでもない（署名がない）、インターレース・未知の必須チャンクなどの非対応 | `unsupported_image` | 1 |
+| PNGのCRC・チャンク長・展開・フィルタ・パレット・画素数の不一致、壊れたWebP・BMP・JPEG・GIFなど | `invalid_image` | 1 |
 | 上限超え（寸法・総画素数・展開後・入力の大きさ） | `resource_limit` | 1 |
 | プロジェクトのrevision不一致・ロック待ち超過 | `revision_conflict`・`project_busy` | 1 |
 
-失敗した取込は、作品のファイルを変えず、一時ファイルを残しません（作品はファイルへ書く直前まで変わりません）。BMP・JPEG・GIFの取込は未実装です。詳細は[PNG読込の設計](design/cli-import-image.md)です。
+失敗した取込は、作品のファイルを変えず、一時ファイルを残しません（作品はファイルへ書く直前まで変わりません）。詳細は[PNG読込の設計](design/cli-import-image.md)です。
 
 ## 保存形式と保存の安全性
 

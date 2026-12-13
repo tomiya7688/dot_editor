@@ -535,7 +535,7 @@ fn import_webp_adds_a_layer() {
     ]);
     assert_eq!(error_code(&run), "invalid_image");
     let other = folder.join("x.webp");
-    fs::write(&other, b"GIF89a not an importable image").unwrap();
+    fs::write(&other, b"this is not an importable image").unwrap();
     let run = cli(&[
         "--json",
         "-p",
@@ -547,4 +547,131 @@ fn import_webp_adds_a_layer() {
     ]);
     assert_eq!(error_code(&run), "unsupported_image");
     assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+/// {
+///   責務: [render_fixture: CLIのexport renderで指定拡張子の画像を作る]
+///   処理: [
+///     1: 左上に赤、右下に青を塗った4x4の作品を作り、拡張子に応じた画像へ書き出す
+///   ]
+///   引数: [
+///     folder: 作業フォルダ
+///     file_name: 書き出し先のファイル名（拡張子で形式が決まる）
+///   ]
+///   戻り値: [書き出した画像のパス]
+/// }
+fn render_fixture(folder: &Path, file_name: &str) -> PathBuf {
+    let _ = fs::remove_file(folder.join("src.json"));
+    let source = folder.join("src.json").to_string_lossy().into_owned();
+    assert_eq!(
+        cli(&["-p", &source, "project", "new", "--resolution", "4", "4"]).code,
+        0
+    );
+    for (x, y, color) in [("0", "0", "#ff0000"), ("3", "3", "#0000ff")] {
+        let run = cli(&["-p", &source, "pixel", "paint", x, y, color]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+    let out = folder.join(file_name);
+    let run = cli(&[
+        "-p",
+        &source,
+        "export",
+        "render",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    out
+}
+
+/// {
+///   責務: [import_bmp_jpeg_gif_add_a_layer: BMP・JPEG・GIFを取り込むと通常レイヤーが1つ増え、画素が合う]
+///   処理: [
+///     1: export renderで作ったBMP・GIF・JPEGを、8x8の作品へ順に取り込む
+///     2: 層が1つずつ増え、画像の画素（BMP・GIFは完全一致、JPEGは近似）が中央に置かれることを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし]
+/// }
+#[test]
+fn import_bmp_jpeg_gif_add_a_layer() {
+    let folder = workspace("raster-formats");
+    let project = new_project(&folder, "8", "8");
+    for (index, name) in ["a.bmp", "b.gif", "c.jpg"].into_iter().enumerate() {
+        let image = render_fixture(&folder, name);
+        let run = cli(&[
+            "--json",
+            "-p",
+            &project,
+            "import",
+            "image",
+            "-i",
+            image.to_str().unwrap(),
+        ]);
+        assert_eq!(run.code, 0, "{name}: {}", run.stderr);
+        let document: Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(document["result"]["source_size"]["width"], 4, "{name}");
+        let layers = document["result"]["layers"].as_array().unwrap();
+        assert_eq!(layers.len(), index + 2, "{name}");
+        let layer_name = if index == 0 {
+            "画像".to_owned()
+        } else {
+            format!("画像{}", index + 1)
+        };
+        select(&project, &layer_name);
+        // 4x4は8x8の(2,2)へ置かれる。
+        let first = sample(&project, "2", "2");
+        let last = sample(&project, "5", "5");
+        assert_eq!(first[3], 255, "{name}");
+        if name == "c.jpg" {
+            assert!(
+                first[0] > 150 && first[1] < 100 && first[2] < 100,
+                "{first:?}"
+            );
+            assert!(last[2] > 150 && last[0] < 100 && last[1] < 100, "{last:?}");
+        } else {
+            assert_eq!(first, [255, 0, 0, 255], "{name}");
+            assert_eq!(last, [0, 0, 255, 255], "{name}");
+        }
+        assert_eq!(sample(&project, "0", "0")[3], 0, "{name}");
+    }
+}
+
+/// {
+///   責務: [corrupt_bmp_jpeg_gif_fail_as_invalid_image: 署名だけ合う壊れたBMP・JPEG・GIFはinvalid_imageで作品を変えない]
+///   処理: [
+///     1: 正常な画像を半分に切り詰めたBMP・JPEG・GIFと、署名だけのファイルを取り込む
+///     2: invalid_imageになり、作品のバイト列が変わらないことを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし]
+/// }
+#[test]
+fn corrupt_bmp_jpeg_gif_fail_as_invalid_image() {
+    let folder = workspace("raster-corrupt");
+    let project = new_project(&folder, "4", "4");
+    let before = fs::read(&project).unwrap();
+    let mut cases: Vec<(String, Vec<u8>)> = Vec::new();
+    for name in ["a.bmp", "b.gif", "c.jpg"] {
+        let good = fs::read(render_fixture(&folder, name)).unwrap();
+        cases.push((format!("cut-{name}"), good[..good.len() / 2].to_vec()));
+    }
+    cases.push(("sig-bmp.bmp".into(), b"BM".to_vec()));
+    cases.push(("sig-jpg.jpg".into(), vec![0xFF, 0xD8, 0xFF, 0xE0]));
+    cases.push(("sig-gif.gif".into(), b"GIF89a".to_vec()));
+    for (name, bytes) in cases {
+        let path = folder.join(&name);
+        fs::write(&path, bytes).unwrap();
+        let run = cli(&[
+            "--json",
+            "-p",
+            &project,
+            "import",
+            "image",
+            "-i",
+            path.to_str().unwrap(),
+        ]);
+        assert_eq!(error_code(&run), "invalid_image", "{name}");
+        assert_eq!(fs::read(&project).unwrap(), before, "{name}");
+    }
 }
