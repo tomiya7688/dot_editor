@@ -34,6 +34,15 @@ class SaveImageFormatTests(unittest.TestCase):
             editor = PixelEditor(root)
             seen = {}
 
+            # {
+            #   責務: [fake_dialog: 保存ダイアログの代わりに引数を記録し、固定の保存先を返す]
+            #   処理: [
+            #     1: 渡されたキーワード引数をseenへ記録する
+            #     2: 保存先としてpathを返し、save_imageの書き出し先を差し替える
+            #   ]
+            #   引数: [_function: run_dialogへ渡される保存ダイアログの関数（使わない）, kwargs: save_imageがダイアログへ渡すキーワード引数]
+            #   戻り値: [path: 保存先のパス（空文字ならキャンセル扱い）]
+            # }
             def fake_dialog(_function, **kwargs):
                 seen.update(kwargs)
                 return path
