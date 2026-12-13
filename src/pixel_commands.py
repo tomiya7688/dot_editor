@@ -668,12 +668,14 @@ class PixelCommandAPI:
         save_project(self.canvas, path)
 
     # {
-    #   責務: [export_png: 現在の作品をPNG画像として書き出す]
-    #   処理: [保存先と任意の出力寸法をバックエンドのPNG出力へ渡す]
+    #   責務: [export_png: 現在の作品を画像として書き出す（拡張子で形式を選ぶ。既定はPNG）]
+    #   処理: [保存先・任意の出力寸法・WebPの方式をバックエンドの画像出力へ渡す]
     #   引数: [
-    #     path: PNG保存先
+    #     path: 画像の保存先
     #     export_size: 任意の正方形出力サイズ
     #     output_resolution: 任意の横幅・縦幅の出力寸法
+    #     lossy: 非可逆WebPにするか
+    #     quality: 非可逆WebPの品質（1から100）
     #   ]
     #   戻り値: [なし。出力失敗時は例外を送出する]
     # }
@@ -683,8 +685,16 @@ class PixelCommandAPI:
         export_size: int | None = None,
         *,
         output_resolution: tuple[int, int] | None = None,
+        lossy: bool = False,
+        quality: int | None = None,
     ) -> None:
-        self.canvas.save_png(path, export_size, output_resolution=output_resolution)
+        self.canvas.save_png(
+            path,
+            export_size,
+            output_resolution=output_resolution,
+            lossy=lossy,
+            quality=quality,
+        )
 
     # {
     #   責務: [execute: 名前で指定された操作を自動化向けに実行する]

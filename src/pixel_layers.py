@@ -5,7 +5,13 @@ from typing import Any
 
 from PIL import Image
 
-from pixel_backend import CanvasState, ChildCoordinate, DetailPolicy, PixelCanvas
+from pixel_backend import (
+    CanvasState,
+    ChildCoordinate,
+    DetailPolicy,
+    PixelCanvas,
+    write_image_file,
+)
 from resolution_field import resolution
 
 LayerState = tuple[list[tuple[str, CanvasState, bool]], str]
@@ -584,13 +590,13 @@ class LayeredPixelCanvas:
         return result
 
     # {
-    #   責務: [save_png: 表示中のレイヤーを合成してPNGへ保存する]
+    #   責務: [save_png: 表示中のレイヤーを合成して画像へ保存する（拡張子で形式を選ぶ。既定はPNG）]
     #   処理: [
     #     1: 出力サイズの指定が重複していないか確認する,
     #     2: 指定解像度の合成画像、または自然な合成画像を必要に応じて最近傍拡大する,
-    #     3: 合成画像をPNG形式で保存する
+    #     3: 合成画像を拡張子に応じた形式で保存する
     #   ]
-    #   引数: [path: 保存先, export_size: 任意の正方形サイズ, output_resolution: 任意の横幅・縦幅]
+    #   引数: [path: 保存先, export_size: 任意の正方形サイズ, output_resolution: 任意の横幅・縦幅, lossy: 非可逆WebP, quality: 非可逆WebPの品質]
     #   戻り値: [なし。指定の重複・縮小指定・保存失敗時は例外になる]
     # }
     def save_png(
@@ -599,6 +605,8 @@ class LayeredPixelCanvas:
         export_size: int | None = None,
         *,
         output_resolution: tuple[int, int] | None = None,
+        lossy: bool = False,
+        quality: int | None = None,
     ) -> None:
         if export_size is not None and output_resolution is not None:
             raise ValueError("choose export size or output resolution, not both")
@@ -612,7 +620,7 @@ class LayeredPixelCanvas:
                 if export_size < max(output.size):
                     raise ValueError("export size cannot be smaller than native canvas size")
                 output = output.resize(target, Image.Resampling.NEAREST)
-        output.save(path, "PNG")
+        write_image_file(output, path, lossy=lossy, quality=quality)
 
     # {
     #   責務: [to_source: レイヤー構成をversion 2のJSON互換辞書へ変換する]
