@@ -12,7 +12,8 @@
 | 完成絵形式（PNGへ情報を埋め込む） | 実装済み（単位B。コア `dot_art_png`。CLIの既定PNG出力に付く。読込のCLI配線は#148待ち） |
 | BMP・JPEG・GIFの書き出し（CLI） | 実装済み（単位A。拡張子で選ぶ。JPEGは品質90固定、透明は白で合成） |
 | BMP・JPEG・GIF（先頭1フレーム）の復号（コア関数） | 実装済み（単位A）。CLIの`import image`に接続済み |
-| WebPの取込・書き出し（可逆・非可逆） | 実装済み（単位C。Rust版のみ。CLIの`export render`と`import image`。Python版の対応は別の単位で未着手） |
+| WebPの取込・書き出し（可逆・非可逆） | 実装済み（単位C。CLIの`export render`と`import image`）。Python版はPillowで取込・書き出しに対応済み（下の「Python版（参照実装）の対応」） |
+| Python版のBMP・JPEG・GIF・WebPの取込・書き出し | 実装済み（CLIの`export`は拡張子で形式を選ぶ。GUIの開くダイアログはGIF・WebPを選べる）。`dtEd`の書き出しとGUIからの書き出し形式の選択は未対応 |
 | HEIC | 対象外（理由は下記） |
 
 ## 1. 作業データ（既存の形式）
@@ -75,7 +76,19 @@
 - アニメーションWebP: 取込は先頭フレームだけを使います（PNG・GIFと同じ扱い）。書き出しは1枚の静止画だけです。
 - 可逆の符号化は、完全透明の画素のRGBも含めて画素が一致します（テストで確認）。ICC・EXIF・XMPは読み書きしません（色管理は対象外）。
 - `image-webp`は`#![forbid(unsafe_code)]`です。`hyper-dot-core`も`#![forbid(unsafe_code)]`を保ちます。
-- 対象外・未決: Python版（Pillow）のWebP対応は別の単位で扱います。この単位では変えません（Python版の`edit --import-image`と`export`はWebPを扱いません）。
+- Python版（Pillow）のWebP対応は、下の「Python版（参照実装）の対応」にまとめます。
+
+### Python版（参照実装）の対応
+
+Python版（`src/`）はPillowで取込・書き出しを行います。Rust版の規則に合わせます。
+
+- 取込: `edit --import-image`と`LayeredPixelCanvas.import_image`は、Pillowが開ける画像（PNG・BMP・JPEG・GIF・WebP）を通常のレイヤーとして最上位へ追加します。形式は内容で判定され、壊れた入力は失敗して作品を変えません。GUIの開くダイアログはGIF・WebPも選べます。
+- 書き出し: `export --output PATH`は、拡張子（大文字小文字は区別しません）で形式を選びます。`.bmp`、`.jpg`・`.jpeg`、`.gif`、`.webp`のほかは従来どおりPNGです（`dtEd`は付けません）。
+  - BMPは透明度を保つ32bit（V4ヘッダーのビットマスク付き）です。Pillow標準のBMP保存は読み戻すとアルファが失われるため、自前で書きます。
+  - JPEGは品質90固定で、半透明の画素は`(c*a+255*(255-a)+127)/255`（整数の四捨五入）で白へ合成します。
+  - GIFは先頭の1枚で、完全透明以外にアルファが255でない画素がある、または不透明色と透明用の番号の合計が256を超えるときは失敗します（`unsupported_image`、終了値1。出力ファイルは作りません）。
+  - WebPは既定で可逆（Pillowの`lossless=True, exact=True`。完全透明の画素のRGBも保ちます）です。`--lossy`で非可逆、`--quality N`（1から100、既定80）で品質を指定します。アルファは非可逆でも保たれます。`--quality`だけ、範囲外、数値でない値、`.webp`以外への`--lossy`は使い方の誤り（終了値2）で、ファイルを作りません。
+- 未対応: Python版のPNG書き出しへの`dtEd`、GUIの保存ダイアログでの形式選択（現状はPNGのみ）です。
 
 ## 4. 実装の順番（1単位約5000行）
 

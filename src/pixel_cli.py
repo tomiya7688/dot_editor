@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pixel_backend import UnsupportedImageError, validate_export_options
 from pixel_commands import Canvas, PixelCommandAPI, load_project, save_project
 
 
@@ -27,7 +28,7 @@ def parse_color(value: str) -> tuple[int, int, int, int]:
     if len(clean) != 6:
         raise argparse.ArgumentTypeError("color must be #RRGGBB")
     try:
-        return tuple(int(clean[index:index + 2], 16) for index in (0, 2, 4)) + (255,)
+        return tuple(int(clean[index : index + 2], 16) for index in (0, 2, 4)) + (255,)
     except ValueError as error:
         raise argparse.ArgumentTypeError("color must be #RRGGBB") from error
 
@@ -63,7 +64,8 @@ def inspect_command(canvas: Canvas, args: argparse.Namespace) -> dict:
     if args.sample is None:
         return api.inspect()
     return api.inspect_sample(
-        args.sample[0], args.sample[1],
+        args.sample[0],
+        args.sample[1],
         child=args.child,
         layer=args.layer,
     )
@@ -86,16 +88,24 @@ def inspect_command(canvas: Canvas, args: argparse.Namespace) -> dict:
 def edit_project(canvas: Canvas, args: argparse.Namespace) -> bool:
     """Translate CLI arguments into the shared command API's fixed order."""
     operations = (
-        args.resolution, args.import_image, args.split, args.split_region,
-        args.paint, args.paint_child, args.fill, args.erase, args.erase_child,
-        args.collapse, args.discard_detail, args.add_layer, args.select_layer,
-        args.rename_layer, args.move_layer, args.layer_visibility,
+        args.resolution,
+        args.import_image,
+        args.split,
+        args.split_region,
+        args.paint,
+        args.paint_child,
+        args.fill,
+        args.erase,
+        args.erase_child,
+        args.collapse,
+        args.discard_detail,
+        args.add_layer,
+        args.select_layer,
+        args.rename_layer,
+        args.move_layer,
+        args.layer_visibility,
     )
-    if not (
-        any(value is not None for value in operations)
-        or args.upscale
-        or args.remove_layer
-    ):
+    if not (any(value is not None for value in operations) or args.upscale or args.remove_layer):
         raise ValueError("edit requires an operation")
 
     api = PixelCommandAPI(canvas)
@@ -115,9 +125,7 @@ def edit_project(canvas: Canvas, args: argparse.Namespace) -> bool:
         changed = api.remove_layer() or changed
 
     if args.resolution is not None:
-        changed = api.set_resolution(
-            *args.resolution, detail_policy=args.detail_policy
-        ) or changed
+        changed = api.set_resolution(*args.resolution, detail_policy=args.detail_policy) or changed
     if args.import_image is not None:
         changed = api.import_image(args.import_image) or changed
     if args.split is not None:
@@ -127,37 +135,45 @@ def edit_project(canvas: Canvas, args: argparse.Namespace) -> bool:
     if args.paint is not None:
         x, y, color = args.paint
         # 色と混在する引数は一律のtype=intで解析できないため、API境界で整数に揃える。
-        changed = api.paint(
-            int(x), int(y), parse_color(color), detail_policy=args.detail_policy
-        ) or changed
+        changed = (
+            api.paint(int(x), int(y), parse_color(color), detail_policy=args.detail_policy)
+            or changed
+        )
     if args.paint_child is not None:
         x, y, child_x, child_y, color = args.paint_child
         # 親座標だけでなく子座標も変換し、APIの0または1という検証へ渡す。
-        changed = api.paint(
-            int(x), int(y), parse_color(color),
-            child=(int(child_x), int(child_y)),
-            detail_policy=args.detail_policy,
-        ) or changed
+        changed = (
+            api.paint(
+                int(x),
+                int(y),
+                parse_color(color),
+                child=(int(child_x), int(child_y)),
+                detail_policy=args.detail_policy,
+            )
+            or changed
+        )
     if args.fill is not None:
         x, y, color = args.fill
         # 塗りつぶしの開始点も描画と同じ整数座標契約に合わせる。
-        changed = api.fill(
-            int(x), int(y), parse_color(color), detail_policy=args.detail_policy
-        ) > 0 or changed
+        changed = (
+            api.fill(int(x), int(y), parse_color(color), detail_policy=args.detail_policy) > 0
+            or changed
+        )
     if args.erase is not None:
-        changed = api.erase(
-            *args.erase, detail_policy=args.detail_policy
-        ) or changed
+        changed = api.erase(*args.erase, detail_policy=args.detail_policy) or changed
     if args.erase_child is not None:
         x, y, child_x, child_y = args.erase_child
-        changed = api.erase(
-            x, y, child=(child_x, child_y),
-            detail_policy=args.detail_policy,
-        ) or changed
+        changed = (
+            api.erase(
+                x,
+                y,
+                child=(child_x, child_y),
+                detail_policy=args.detail_policy,
+            )
+            or changed
+        )
     if args.collapse is not None:
-        changed = api.collapse(
-            *args.collapse, detail_policy=args.detail_policy
-        ) or changed
+        changed = api.collapse(*args.collapse, detail_policy=args.detail_policy) or changed
     if args.discard_detail is not None:
         values = args.discard_detail
         if len(values) not in (2, 4):
@@ -186,12 +202,8 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
     if not session:
         new_parser = subparsers.add_parser("new")
         new_shape = new_parser.add_mutually_exclusive_group()
-        new_shape.add_argument(
-            "--size", type=int, help="square logical resolution (default: 16)"
-        )
-        new_shape.add_argument(
-            "--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT")
-        )
+        new_shape.add_argument("--size", type=int, help="square logical resolution (default: 16)")
+        new_shape.add_argument("--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"))
         new_parser.add_argument("--layered", action="store_true")
         new_parser.add_argument("--output", type=Path, required=True)
         palette_parser = subparsers.add_parser(
@@ -211,38 +223,47 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
         edit_parser.add_argument("--project", type=Path, required=True)
         edit_parser.add_argument("--output", type=Path)
     edit_shape = edit_parser.add_mutually_exclusive_group()
-    edit_shape.add_argument(
-        "--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT")
-    )
+    edit_shape.add_argument("--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"))
     edit_shape.add_argument("--upscale", action="store_true")
     edit_parser.add_argument("--split", nargs=2, type=int, metavar=("X", "Y"))
     edit_parser.add_argument(
-        "--split-region", nargs=4, type=int,
+        "--split-region",
+        nargs=4,
+        type=int,
         metavar=("X", "Y", "WIDTH", "HEIGHT"),
     )
     edit_parser.add_argument("--paint", nargs=3, metavar=("X", "Y", "COLOR"))
     edit_parser.add_argument(
-        "--paint-child", nargs=5,
+        "--paint-child",
+        nargs=5,
         metavar=("X", "Y", "CHILD_X", "CHILD_Y", "COLOR"),
     )
     edit_parser.add_argument("--fill", nargs=3, metavar=("X", "Y", "COLOR"))
+    edit_parser.add_argument("--erase", nargs=2, type=int, metavar=("X", "Y"))
     edit_parser.add_argument(
-        "--erase", nargs=2, type=int, metavar=("X", "Y")
-    )
-    edit_parser.add_argument(
-        "--erase-child", nargs=4, type=int,
+        "--erase-child",
+        nargs=4,
+        type=int,
         metavar=("X", "Y", "CHILD_X", "CHILD_Y"),
     )
     edit_parser.add_argument(
-        "--collapse", nargs=2, type=int, metavar=("X", "Y"),
+        "--collapse",
+        nargs=2,
+        type=int,
+        metavar=("X", "Y"),
         help="collapse a cell; keeps its detail by default",
     )
     edit_parser.add_argument(
-        "--discard-detail", nargs="+", type=int, metavar="N",
+        "--discard-detail",
+        nargs="+",
+        type=int,
+        metavar="N",
         help="discard a cell (X Y) or a region (X Y WIDTH HEIGHT)",
     )
     edit_parser.add_argument(
-        "--detail-policy", choices=("preserve", "discard"), default="preserve",
+        "--detail-policy",
+        choices=("preserve", "discard"),
+        default="preserve",
         help="detail policy for resolution changes and editing (default: preserve)",
     )
     edit_parser.add_argument("--import-image", type=Path)
@@ -253,25 +274,26 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
         help="rename the active layer",
     )
     edit_parser.add_argument(
-        "--move-layer", choices=("up", "down"),
+        "--move-layer",
+        choices=("up", "down"),
         help="move the active layer one position in compositing order",
     )
     edit_parser.add_argument(
-        "--layer-visibility", choices=("show", "hide"),
+        "--layer-visibility",
+        choices=("show", "hide"),
         help="set visibility for the active layer",
     )
     edit_parser.add_argument("--remove-layer", action="store_true")
 
-    inspect_parser = subparsers.add_parser(
-        "inspect", help="read-only project state as JSON"
-    )
+    inspect_parser = subparsers.add_parser("inspect", help="read-only project state as JSON")
     if not session:
         inspect_parser.add_argument("--project", type=Path, required=True)
+    inspect_parser.add_argument("--sample", nargs=2, type=int, metavar=("X", "Y"))
     inspect_parser.add_argument(
-        "--sample", nargs=2, type=int, metavar=("X", "Y")
-    )
-    inspect_parser.add_argument(
-        "--child", nargs=2, type=int, metavar=("CHILD_X", "CHILD_Y"),
+        "--child",
+        nargs=2,
+        type=int,
+        metavar=("CHILD_X", "CHILD_Y"),
         help="sample retained child detail, even if collapsed",
     )
     inspect_parser.add_argument(
@@ -283,12 +305,21 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
         export_parser.add_argument("--project", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, required=True)
     export_shape = export_parser.add_mutually_exclusive_group()
+    export_shape.add_argument("--size", type=int, help="enlarge the current view to a square PNG")
     export_shape.add_argument(
-        "--size", type=int, help="enlarge the current view to a square PNG"
-    )
-    export_shape.add_argument(
-        "--resolution", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"),
+        "--resolution",
+        nargs=2,
+        type=int,
+        metavar=("WIDTH", "HEIGHT"),
         help="project retained detail directly to this PNG resolution",
+    )
+    export_parser.add_argument(
+        "--lossy", action="store_true", help="write .webp as lossy WebP instead of lossless"
+    )
+    export_parser.add_argument(
+        "--quality",
+        type=int,
+        help="lossy WebP quality 1 to 100 (default 80; only with --lossy)",
     )
     return parser
 
@@ -321,7 +352,14 @@ def palette_command(api: PixelCommandAPI, project: Path, args: argparse.Namespac
         print(json.dumps(inspect_command(api.canvas, args), ensure_ascii=True, sort_keys=True))
     elif args.command == "export":
         shape = tuple(args.resolution) if args.resolution is not None else None
-        api.export_png(args.output, args.size, output_resolution=shape)
+        validate_export_options(args.output, args.lossy, args.quality)
+        api.export_png(
+            args.output,
+            args.size,
+            output_resolution=shape,
+            lossy=args.lossy,
+            quality=args.quality,
+        )
         print("exported")
 
 
@@ -377,8 +415,14 @@ def run_palette(api: PixelCommandAPI, project: Path) -> int:
         except SystemExit as error:
             if error.code:
                 status = 2
-        except (ValueError, KeyError, IndexError, OSError, UnicodeError,
-                argparse.ArgumentTypeError) as error:
+        except (
+            ValueError,
+            KeyError,
+            IndexError,
+            OSError,
+            UnicodeError,
+            argparse.ArgumentTypeError,
+        ) as error:
             print(f"error: {error}", file=sys.stderr)
             status = 2
         except KeyboardInterrupt:
@@ -404,26 +448,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "new":
             size = 16 if args.size is None else args.size
-            shape = (
-                tuple(args.resolution)
-                if args.resolution is not None
-                else (size, size)
-            )
+            shape = tuple(args.resolution) if args.resolution is not None else (size, size)
             api = PixelCommandAPI.new(*shape, layered=args.layered)
             api.save(args.output)
             return 0
 
+        if args.command == "export":
+            # 形式の指定の誤りは、作品を読む前に使い方の誤り（終了値2）にする。
+            validate_export_options(args.output, args.lossy, args.quality)
         api = PixelCommandAPI.load(args.project)
         if args.command == "palette":
             return run_palette(api, args.project)
         if args.command == "export":
-            shape = (
-                tuple(args.resolution)
-                if args.resolution is not None
-                else None
-            )
+            shape = tuple(args.resolution) if args.resolution is not None else None
             api.export_png(
-                args.output, args.size, output_resolution=shape
+                args.output,
+                args.size,
+                output_resolution=shape,
+                lossy=args.lossy,
+                quality=args.quality,
             )
         elif args.command == "inspect":
             print(
@@ -438,8 +481,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             if changed or args.output is not None:
                 save_project(api.canvas, args.output or args.project)
         return 0
+    except UnsupportedImageError as error:
+        # 出力形式で表せない画像は、使い方の誤りではなく実行失敗（終了値1）にする。
+        print(f"error: unsupported_image: {error}", file=sys.stderr)
+        return 1
     except (
-        ValueError, KeyError, IndexError, OSError, UnicodeError,
+        ValueError,
+        KeyError,
+        IndexError,
+        OSError,
+        UnicodeError,
         argparse.ArgumentTypeError,
     ) as error:
         parser.error(str(error))

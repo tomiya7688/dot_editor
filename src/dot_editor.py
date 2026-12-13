@@ -2297,7 +2297,10 @@ class PixelEditor:
     def import_image(self):
         path = self.run_dialog(
             filedialog.askopenfilename,
-            filetypes=[("画像ファイル", "*.png;*.jpg;*.jpeg;*.bmp"), ("すべて", "*.*")],
+            filetypes=[
+                ("画像ファイル", "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"),
+                ("すべて", "*.*"),
+            ],
         )
         if not path:
             return

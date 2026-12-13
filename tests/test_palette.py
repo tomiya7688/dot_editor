@@ -1,4 +1,5 @@
 """Headless regressions for persistent CLI sessions and failed edits."""
+
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
@@ -55,10 +56,13 @@ class PaletteTests(unittest.TestCase):
     # }
     def session(self, commands: str, code: int = 0) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
-            [sys.executable, str(ROOT / "pixel_cli.py"), "palette",
-             "--project", str(self.project)],
-            input=commands, capture_output=True, text=True, encoding="utf-8",
-            cwd=self.root, timeout=20,
+            [sys.executable, str(ROOT / "pixel_cli.py"), "palette", "--project", str(self.project)],
+            input=commands,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=self.root,
+            timeout=20,
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
@@ -79,13 +83,15 @@ class PaletteTests(unittest.TestCase):
         output = self.root / "完成 image.png"
         result = self.session(
             'edit --add-layer "人物 layer"\n'
-            'edit --paint 1 1 #FF0000\n'
-            'edit --split 1 1\n'
-            'edit --paint-child 1 1 1 0 #0000FF\n'
-            'inspect --sample 1 1 --child 1 0\n'
+            "edit --paint 1 1 #FF0000\n"
+            "edit --split 1 1\n"
+            "edit --paint-child 1 1 1 0 #0000FF\n"
+            "inspect --sample 1 1 --child 1 0\n"
             f'export --output "{output}" --size 8\nquit\n'
         )
-        report = json.loads(next(line for line in result.stdout.splitlines() if line.startswith("{")))
+        report = json.loads(
+            next(line for line in result.stdout.splitlines() if line.startswith("{"))
+        )
         self.assertEqual(report["sample"]["rgba"], list(BLUE))
         model = PixelCommandAPI.load(self.project)
         self.assertEqual(model.canvas.active_layer, "人物 layer")
@@ -106,8 +112,8 @@ class PaletteTests(unittest.TestCase):
     # }
     def test_failed_line_never_leaks_partial_edits_into_later_save(self) -> None:
         result = self.session(
-            'edit --add-layer leaked --paint 99 0 #FF0000\n'
-            'edit --paint 0 0 #0000FF\ninspect\n', code=2,
+            "edit --add-layer leaked --paint 99 0 #FF0000\nedit --paint 0 0 #0000FF\ninspect\n",
+            code=2,
         )
         self.assertIn("outside", result.stderr)
         model = PixelCommandAPI.load(self.project)
@@ -127,9 +133,10 @@ class PaletteTests(unittest.TestCase):
     def test_help_errors_and_noops_do_not_rewrite_project(self) -> None:
         before = (self.project.read_bytes(), self.project.stat().st_mtime_ns)
         result = self.session(
-            'help\nhelp edit\nunknown\nedit --paint 0\n'
+            "help\nhelp edit\nunknown\nedit --paint 0\n"
             'edit --paint 0 0 #GGGGGG\n"unfinished\n'
-            'edit --erase 0 0\ninspect\nquit\n', code=2,
+            "edit --erase 0 0\ninspect\nquit\n",
+            code=2,
         )
         self.assertIn("no changes", result.stdout)
         self.assertIn("No closing quotation", result.stderr)
@@ -151,7 +158,8 @@ class PaletteTests(unittest.TestCase):
         before = self.project.read_bytes()
         self.session(
             f'edit --project "{other}" --paint 0 0 #FF0000\n'
-            f'edit --output "{other}" --paint 0 0 #FF0000\nquit\n', code=2,
+            f'edit --output "{other}" --paint 0 0 #FF0000\nquit\n',
+            code=2,
         )
         self.assertEqual(other.read_text(encoding="utf-8"), "keep")
         self.assertEqual(self.project.read_bytes(), before)
@@ -187,14 +195,16 @@ class PaletteTests(unittest.TestCase):
                 raise OSError("simulated disk failure")
             save_project(canvas, path)
 
-        stream = io.StringIO('edit --paint 0 0 #FF0000\nedit --paint 1 1 #0000FF\n')
+        stream = io.StringIO("edit --paint 0 0 #FF0000\nedit --paint 1 1 #0000FF\n")
         with patch("sys.stdin", stream), patch("pixel_cli.save_project", side_effect=fail_once):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(run_palette(api, self.project), 2)
         self.assertIn("simulated disk failure", errors.getvalue())
         self.assertEqual(api.sample(0, 0)[3], 0)
         self.assertEqual(api.sample(1, 1), BLUE)
-        self.assertEqual(PixelCommandAPI.load(self.project).canvas.to_source(), api.canvas.to_source())
+        self.assertEqual(
+            PixelCommandAPI.load(self.project).canvas.to_source(), api.canvas.to_source()
+        )
 
     # {
     #   責務: [test_windows_backslashes_and_quoted_spaces_survive_parsing: Windows形式のパスと空白を含む引用符付き引数が保持されることを検証する]
@@ -212,7 +222,9 @@ class PaletteTests(unittest.TestCase):
         with patch("sys.stdin", io.StringIO(f'export --output "{filename}"\n')):
             with patch.object(api, "export_png") as export, redirect_stdout(io.StringIO()):
                 self.assertEqual(run_palette(api, self.project), 0)
-        export.assert_called_once_with(Path(filename), None, output_resolution=None)
+        export.assert_called_once_with(
+            Path(filename), None, output_resolution=None, lossy=False, quality=None
+        )
 
 
 if __name__ == "__main__":

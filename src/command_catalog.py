@@ -20,7 +20,7 @@ SUMMARY_JA = {
     "palette": "プロジェクトを開いたまま、1行ずつ対話的に編集する",
     "edit": "プロジェクトを編集する。1回の起動で行える順序は固定",
     "inspect": "プロジェクトの状態をJSONで読む（変更しない）",
-    "export": "見えている層を重ねてPNGに書き出す",
+    "export": "見えている層を重ねて画像に書き出す（拡張子で形式を選ぶ）",
 }
 # 実行方法に依存しない英語の概要（argparseのprogは実行ファイル名で変わるため使わない）。
 SUMMARY_EN = {
@@ -28,7 +28,7 @@ SUMMARY_EN = {
     "palette": "keep a project open for interactive editing",
     "edit": "edit a project",
     "inspect": "read-only project state as JSON",
-    "export": "render the visible layers to a PNG",
+    "export": "render the visible layers to an image (format by extension)",
 }
 EFFECT = {
     "new": "create",
@@ -70,6 +70,8 @@ OPTION_JA = {
     "--remove-layer": "選択中のレイヤーを消す",
     "--sample": "セルの色を読む（X Y）",
     "--child": "保持している子セルを読む（CHILD_X CHILD_Y）",
+    "--lossy": "WebPを非可逆で書き出す（.webpのときだけ）",
+    "--quality": "非可逆WebPの品質（1から100、既定80。--lossyと一緒のときだけ）",
     "--layer": "このレイヤーを読む（既定は保存済みの選択中の層）",
 }
 EXAMPLES = {
