@@ -1,6 +1,6 @@
-# Rust版CLIのPNG読込の詳細設計（IM1実装済み・IM2未実装）
+# Rust版CLIのPNG読込の詳細設計（IM1・IM2実装済み）
 
-対象: [Issue #148](https://github.com/tomiya7688/dot_editor/issues/148)（親）と、子の[#152](https://github.com/tomiya7688/dot_editor/issues/152)（復号器）。正本の契約は[CLI契約](../CLI契約.md)です。状態: IM1（復号器、#152）は実装済み、IM2（`import image`コマンド、#148）は設計案です。最終確認日: 2026-12-13。
+対象: [Issue #148](https://github.com/tomiya7688/dot_editor/issues/148)（親）と、子の[#152](https://github.com/tomiya7688/dot_editor/issues/152)（復号器）。正本の契約は[CLI契約](../CLI契約.md)です。状態: IM1（復号器、#152）とIM2（`import image`コマンド、#148）は実装済みです。最終確認日: 2026-12-13。
 
 ## 要約
 
@@ -15,14 +15,14 @@ pixel-cli import image -i character.png --project art.json
 pixel-cli export png --resolution 64 64 -o out.png --project art.json
 ```
 
-コマンド名と引数は仮です。既存の `--json`、`--dry-run`、`--if-revision`、`batch apply`、コマンドカタログの規則に合わせて、IM2の実装時に[CLI契約](../CLI契約.md)へ確定します。
+コマンド名と引数は[CLI契約](../CLI契約.md)の「PNGの取込（`import image`）」に確定しました（`-i`/`--input`、共通の`--dry-run`・`--if-revision`）。`batch apply`の操作にはしません（取込のファイル読込と復号が件数分に増えるため。`import.image`のopは未知のopとして拒否されます）。
 
 ## 現状（2026-12-05、ソースで確認）
 
 | 項目 | 現状 |
 | --- | --- |
 | Rust Core | `hyper-dot-core` の依存は `serde` と `serde_json` だけ。PNGは書き出し（`png_export.rs`、無圧縮deflate）のみで、復号はない |
-| Rust CLI | 画像を読み込むコマンドがない |
+| Rust CLI（IM2で実装） | `import image -i PATH`。作品全体を背景1層へ置き換える |
 | Python版 | `PixelBackend.import_image`: RGBAへ変換し、拡大せず、縦横比を保って最近傍で縮小し、中央へ置いて履歴付きで確定する |
 | 取込先 | Python版は作品の全体フィールドを置き換える。「選択中のレイヤー」への取込は、Rustのレイヤー表現との対応を未確認（未決の1を参照） |
 
@@ -50,24 +50,26 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 検証 | 署名、IHDR（長さ13・0でない寸法・色種別と深度の組合せ・圧縮方式0・フィルタ方式0）、全チャンクのCRC32、チャンク長と入力の長さ、zlibヘッダ、Adler-32、IDAT直後の余りの有無、フィルタ種別、展開後の長さの一致（不足・過剰を区別）、パレット索引・tRNSの長さ |
 | 上限 | 幅・高さ 各4096以下、総画素数 4,194,304以下（どちらも作品の上限と同じ）、入力 64 MiB 以下、展開後（フィルタバイト込み）64 MiB 以下。IHDRの段階で検査し、展開は期待の大きさを上限に止める |
 | 展開器 | 自前のDEFLATE。ストアド・固定・可変ハフマン。過剰割り当ての符号・窓より前の距離・出力過剰・入力の途中切れは全てエラーで、配列の参照は境界を検査する |
-| エラー種別 | `Signature`・`Crc`・`ChunkLength`・`InvalidHeader`・`ChunkOrder`・`Inflate`・`InvalidFilter`・`InvalidPalette`・`DataTooShort`・`DataTooLong`・`LimitExceeded(Dimension/Pixels/DecodedBytes/FileBytes)`・`Unsupported`。CLIの`invalid_image`・`unsupported_image`への対応はIM2で決める |
+| エラー種別 | `Signature`・`Crc`・`ChunkLength`・`InvalidHeader`・`ChunkOrder`・`Inflate`・`InvalidFilter`・`InvalidPalette`・`DataTooShort`・`DataTooLong`・`LimitExceeded(Dimension/Pixels/DecodedBytes/FileBytes)`・`Unsupported`。CLIへの対応はIM2で確定（下の表） |
 
-既知の差: グレー2bit等で`tRNS`がある画像は、Pillowの`convert("RGBA")`が透過を落とすことがあります。本復号器は仕様どおり（標本値の一致で透明）に扱います。IM2のPython互換テストでは、この入力を対象外にするか、差として明記してください。
+既知の差: グレー2bit等で`tRNS`がある画像は、Pillowの`convert("RGBA")`が透過を落とすことがあります。本復号器は仕様どおり（標本値の一致で透明）に扱います。IM2のPython互換テストはこの入力を含めません（対象外）。
 
 ## 流れ／部品の責務
 
 | 部品 | 責務 |
 | --- | --- |
 | `hyper-dot-core::png_import`（新規、IM1） | バイト列からRGBA画像（幅・高さ・画素）を作る。ファイルを読まない |
-| `hyper-dot-core`（IM2） | 画像をキャンバスへ合わせる（上の5手順）。作品を変える入口は既存の編集APIに合わせる |
-| `hyper-dot-cli::import_commands`（新規、IM2） | 引数の検証、ファイル読込（読込前に大きさを確認）、既存の保存経路（ロック・revision・原子的置換）での保存 |
+| `hyper-dot-core::image_fit`（IM2） | `fit_image`が上の5手順でキャンバスへ合わせ、`replace_with_image`が背景1層の作品（履歴なし）にする。最近傍の位置はPillowと同じ倍精度の足し込み（掛け算や整数の式は、境界で1ずれるため使わない） |
+| `hyper-dot-cli::import_commands`（IM2） | 引数の検証、ファイル読込（読込前に大きさを確認）、復号、作品の置き換え。保存は既存の編集経路（ロック・revision・原子的置換）に任せる |
 
 ## 失敗時の扱い
 
 | 状況 | 結果 |
 | --- | --- |
 | ファイルがない・読めない | 既存の入出力エラー。作品は変わらない |
-| PNGでない・壊れている・上限超え・非対応 | `invalid_image`または`unsupported_image`（種別名はIM2でCLI契約に確定）。作品は変わらず、一時ファイルを残さない |
+| PNGの署名がない・非対応（インターレース等） | `unsupported_image`。作品は変わらず、一時ファイルを残さない |
+| 壊れている（CRC・長さ・展開・フィルタ・パレット・データ量） | `invalid_image`。同上 |
+| 上限超え（寸法・総画素数・展開後・入力の大きさ） | `resource_limit`。同上 |
 | `--dry-run` | 復号と合わせまでを行い、保存しない |
 | revision不一致・ロックタイムアウト | 既存の`revision_conflict`・`project_busy`。作品は変わらない |
 
@@ -76,7 +78,7 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 種別 | 内容 |
 | --- | --- |
 | 自動（IM1、実装済み。25件の参照PNG: 全15組合せ・tRNS 7件・圧縮方式3件。壊れた入力の表は40件超、切り詰めと全ビット反転は4万回超） | 色種別とビット深度の全組合せの参照PNG（Pillowで生成し、期待のRGBAを併置）で画素が一致。壊れた入力の表（署名・CRC・長さ・inflate・上限）が全てエラーでpanicしない |
-| 自動（IM2） | 透明を含むPNG、大きいPNG、小さいPNG、壊れたPNGで実バイナリのテスト。Python版との互換テスト（同じ入力で不透明画素が一致）。失敗した読込で作品のバイト列が不変 |
+| 自動（IM2、実装済み） | `hyper-dot-cli/tests/import_image.rs`（5件）: 透明を含むPNG、上限ちょうどの2048x2048、拡大しない小さいPNG、壊れたPNG（CRC・切り詰め・PNGでない・インターレース・寸法超え・欠落ファイル）で実バイナリを起動し、種別名と、失敗時に作品のバイト列が不変なことを確認。`--dry-run`と`--input`欠落も確認。`image_fit`の単体テスト5件（縮小・中央配置・拡大しない・偶数丸め・Pillowの境界）。Python互換は`scripts/test_rust_cli_compat.py`（CIで実行）: Pillow製のPNG52件（RGBA・RGB・パレット・グレー・乱数サイズ40件）を取り込み、Python版`PixelCanvas.import_image`と、透明度は全画素、色は透明でない画素で一致 |
 | 人の確認 | なし（CLIのみ） |
 
 ## 実装の順序・受け入れ条件
@@ -84,11 +86,11 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 実装単位 | 対応Issue番号 | 依存Issue | 対象コード/テスト | 完了条件 |
 | --- | --- | --- | --- | --- |
 | IM1 PNG復号器（実装済み） | #152 | なし | `hyper-dot-core/src/png_import*.rs`、`tests/png_import.rs`、`tests/fixtures/png_import/` | 全組合せの画素一致と、壊れた入力が全てエラー |
-| IM2 `import image`コマンド | #148 | #152 | `hyper-dot-cli`、`docs/CLI契約.md`、SKILL、コマンドカタログ、Python互換テスト | #148の完了条件4件 |
+| IM2 `import image`コマンド（実装済み） | #148 | #152 | `hyper-dot-cli`、`hyper-dot-core/src/image_fit.rs`、`docs/CLI契約.md`、コマンドカタログ、Python互換テスト | #148の完了条件4件 |
 
 ## 未決・リスク・対象外
 
-1. 取込先の「選択中のレイヤー」と、Python版の「作品全体の置換」の違い。Rust版のレイヤー編集APIを確認し、Python版と結果が一致する範囲をIM2の前に決める。
+1. （決定済み、IM2）取込先は「作品全体の置き換え」（Python版`PixelBackend.import_image`と同じ）。キャンバスの解像度は変えず、レイヤーを1つにまとめた背景の1層として画像を置く。レイヤー単位の取込は、この版では作らない。Python版CLIの`edit --import-image`は選択中のレイヤーへ取り込むが、単層の作品では結果が一致する。
 2. （決定済み、IM1）アニメーションPNG（acTL）は先頭のIDATだけを使う。
 3. 自前の復号器は攻撃面になる。依存を足す案（`png` crate）は、供給網の方針（[供給網の設計](supply-chain-security.md)）の審査が要るため採らない。自前の実装は、上限とfuzz風の壊れ入力テストで守る。
-4. 対象外: JPEG・BMP、インターレース、色管理（ICC、gAMA）。
+4. 対象外: JPEG・BMP・GIFの取込コマンド、インターレース、色管理（ICC、gAMA）、レイヤー単位の取込、`batch apply`の操作としての取込。既存の`image_import.rs`（BMP・JPEG・GIF、imageクレート）とPNG復号器の統合は将来の課題で、この単位では`image_import.rs`を変えない。拡張子に関係なく内容で判定し、PNGでなければ`unsupported_image`にする。

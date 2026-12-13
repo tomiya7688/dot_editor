@@ -47,7 +47,7 @@ pub struct Snapshot {
 ///   ]
 ///   戻り値: [CLIの実行失敗]
 /// }
-fn io_failure(action: &str, path: &Path, error: &std::io::Error) -> CliError {
+pub fn io_failure(action: &str, path: &Path, error: &std::io::Error) -> CliError {
     let code = if error.kind() == ErrorKind::NotFound {
         "file_not_found"
     } else {

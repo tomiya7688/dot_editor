@@ -139,7 +139,7 @@ fn usage(spec: &CommandSpec) -> String {
     }
     for flag in spec.flags {
         let values = " <v>".repeat(flag.values);
-        if matches!(flag.name, "--output" | "--file") {
+        if matches!(flag.name, "--output" | "--file" | "--input") {
             line.push_str(&format!(" {}{values}", flag.name));
         } else {
             line.push_str(&format!(" [{}{values}]", flag.name));
@@ -167,7 +167,7 @@ fn flag_entry(flag: &FlagSpec) -> Value {
         flag.short,
         flag.values,
         kind,
-        matches!(flag.name, "--output" | "--file"),
+        matches!(flag.name, "--output" | "--file" | "--input"),
         description,
     )
 }

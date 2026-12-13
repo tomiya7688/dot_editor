@@ -75,6 +75,7 @@ fn flag_field(flag: &str) -> Option<&'static str> {
 ///   処理: [
 ///     1: 操作名が一致する、作品を編集するコマンドだけを候補にする
 ///     2: バッチ自身は入れ子にできない
+///     3: 画像の取込（import.image）は、ファイル読込と復号の負荷が件数分に増えるため、バッチのopにしない
 ///   ]
 ///   引数: [
 ///     op: 操作名（例: pixel.paint）
@@ -83,7 +84,9 @@ fn flag_field(flag: &str) -> Option<&'static str> {
 /// }
 fn find_spec(op: &str) -> Option<&'static CommandSpec> {
     COMMANDS.iter().find(|spec| {
-        spec.operation() == op && matches!(spec.handler, Handler::Edit(_)) && op != "batch.apply"
+        spec.operation() == op
+            && matches!(spec.handler, Handler::Edit(_))
+            && !matches!(op, "batch.apply" | "import.image")
     })
 }
 

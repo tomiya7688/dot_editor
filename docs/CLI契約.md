@@ -64,6 +64,7 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
 | `export render -o PATH [--size N \| --resolution W H]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
+| `import image -i PATH` | 編集 | PNGを読み込み、作品全体を背景1層の画像へ置き換えます（下の「PNGの取込（`import image`）」）。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 
 座標は0から始まる整数です。小数・負数・数字以外は使い方の誤りになります。色は`#RRGGBB`または`#RRGGBBAA`です。画素・細部の操作は、選択中の層だけに作用します。`--layer`を省略したときの対象も選択中の層です。
@@ -120,11 +121,11 @@ PNGの補助チャンク`dtEd`（非公開・コピー可）に、UTF-8のJSON�
 | `palette` | 使った色`[r,g,b,a]`の配列。重複なし・昇順。65,536色以下 |
 | `author` | 作者表記（任意）。256バイト以下。CLIは付けません |
 
-読み手（コア関数`hyper_dot_core::dot_art_png::read_dot_art_png`）の扱いです。全チャンクのCRCを検査し、合わなければ壊れた入力（`Corrupt`）です。`dtEd`が無いPNGは、ドット絵情報なしの通常の画像で、エラーにしません。JSON不正は`InvalidJson`、未知の版は`UnknownVersion`、解像度の不一致は`ResolutionMismatch`、範囲外・欠落は`InvalidField`で、種別を分けて返します。CLIの読込コマンドは、#148で作るまで未実装です。詳細は[画像形式の設計](design/image-formats.md)です。
+読み手（コア関数`hyper_dot_core::dot_art_png::read_dot_art_png`）の扱いです。全チャンクのCRCを検査し、合わなければ壊れた入力（`Corrupt`）です。`dtEd`が無いPNGは、ドット絵情報なしの通常の画像で、エラーにしません。JSON不正は`InvalidJson`、未知の版は`UnknownVersion`、解像度の不一致は`ResolutionMismatch`、範囲外・欠落は`InvalidField`で、種別を分けて返します。`dtEd`を使うCLIの読込は、`import image`では行いません（画素だけを取り込みます）。詳細は[画像形式の設計](design/image-formats.md)です。
 
 WebPは未対応です（単位Cで扱います）。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
 
-復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。CLIの取込コマンド（`import image`）は、#148・#152で作るまで未実装です。
+復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。CLIの`import image`は、この復号を使わず、PNG専用の自前の復号器（下の節）だけを使います。BMP・JPEG・GIFの取込コマンドは未実装です。
 
 | 項目 | 値と理由 |
 | --- | --- |
@@ -144,6 +145,30 @@ WebPは未対応です（単位Cで扱います）。HEICは対象外です（[�
 | 符号化器の内部失敗 | `encode_failed` | 1 |
 
 上の失敗では出力先のファイルを作りません。壊れた入力は、どの形式でもパニックせずにエラーになります。JPEGとGIFは、終端マーカー（JPEGのEOI、GIFのトレーラ）が欠けていても、画素が揃っていれば復号します。
+
+## PNGの取込（`import image`）
+
+`pixel-cli import image -i PATH --project art.json`は、PNGを読んで**作品全体を置き換え**ます（参照実装 `PixelBackend.import_image` と同じ）。キャンバスの解像度は変えず、すべてのレイヤーを捨てて、画像だけの背景1層にします。レイヤー単位の取込は未提供です。ファイルの形式は拡張子ではなく内容で判定します。復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
+
+| 項目 | 内容 |
+| --- | --- |
+| 引数 | `-i`/`--input PATH`（必須。無ければ使い方の誤りで終了値2）。共通の`--project`・`--dry-run`・`--if-revision`・`--lock-timeout`が使えます |
+| 合わせ方 | 拡大しません。縦横比を保って最近傍で縮小し、透明なキャンバスの中央（切り捨て）へ置きます。参照実装と同じ丸め（偶数丸め）と最近傍の位置（Pillowと同じ倍精度）です |
+| 成功 | 終了値0。`result`は`input`・`source_size`（画像の幅と高さ）・`size`（キャンバス）・`layers`・`changed`（常にtrue）、`revision`、`saved` |
+| `--dry-run` | 復号と合わせまでを行い、保存しません（`saved`はfalse） |
+| `batch apply` | `import.image`のopは受け付けません（ファイル読込と復号が件数分に増えるため） |
+| 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後は64 MiB以下 |
+
+| 状況 | 種別名（`error`） | 終了値 |
+| --- | --- | --- |
+| 入力ファイルがない | `file_not_found` | 1 |
+| 読めない | `io_error` | 1 |
+| PNGの署名がない（PNGでない）、インターレース・未知の必須チャンクなどの非対応 | `unsupported_image` | 1 |
+| CRC・チャンク長・展開・フィルタ・パレット・画素数の不一致など、壊れている | `invalid_image` | 1 |
+| 上限超え（寸法・総画素数・展開後・入力の大きさ） | `resource_limit` | 1 |
+| プロジェクトのrevision不一致・ロック待ち超過 | `revision_conflict`・`project_busy` | 1 |
+
+失敗した取込は、作品のファイルを変えず、一時ファイルを残しません（作品はファイルへ書く直前まで変わりません）。BMP・JPEG・GIFの取込は未実装です。詳細は[PNG読込の設計](design/cli-import-image.md)です。
 
 ## 保存形式と保存の安全性
 

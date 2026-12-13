@@ -2,8 +2,8 @@
 
 use crate::command_spec::{CommandSpec, FlagSpec, Handler};
 use crate::{
-    batch_commands, canvas_commands, detail_commands, export_commands, layer_commands,
-    pixel_commands, project_commands, status_command,
+    batch_commands, canvas_commands, detail_commands, export_commands, import_commands,
+    layer_commands, pixel_commands, project_commands, status_command,
 };
 
 const DISCARD: FlagSpec = FlagSpec {
@@ -61,6 +61,13 @@ const RESOLUTION_EXPORT: FlagSpec = FlagSpec {
     summary: "render retained detail directly at W x H",
 };
 
+const INPUT: FlagSpec = FlagSpec {
+    name: "--input",
+    short: Some("-i"),
+    values: 1,
+    summary: "PNG file to import (required; detected by content, not by extension)",
+};
+
 const FILE: FlagSpec = FlagSpec {
     name: "--file",
     short: None,
@@ -69,7 +76,7 @@ const FILE: FlagSpec = FlagSpec {
 };
 
 /// 受け付けるすべてのコマンド。語の並びが長く一致したものが選ばれる。
-pub static COMMANDS: [CommandSpec; 23] = [
+pub static COMMANDS: [CommandSpec; 24] = [
     CommandSpec {
         path: &["project", "new"],
         summary: "create an empty project file",
@@ -216,6 +223,13 @@ pub static COMMANDS: [CommandSpec; 23] = [
         positionals: &[],
         flags: &[OUTPUT, SIZE_EXPORT, RESOLUTION_EXPORT],
         handler: Handler::Export(export_commands::render_png),
+    },
+    CommandSpec {
+        path: &["import", "image"],
+        summary: "replace the whole project with a PNG fitted to the canvas (no enlarging)",
+        positionals: &[],
+        flags: &[INPUT],
+        handler: Handler::Edit(import_commands::import_image),
     },
     CommandSpec {
         path: &["status"],

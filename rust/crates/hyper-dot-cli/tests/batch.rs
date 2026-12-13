@@ -515,7 +515,10 @@ fn every_edit_command_is_a_batch_operation() {
     let (_, catalog) = cli(&["--commands-json"]);
     let mut seen = 0;
     for command in catalog["commands"].as_array().unwrap() {
-        if command["effect"] != "edit" || command["id"] == "batch.apply" {
+        // import.imageは負荷の理由でバッチのopにしない（未知のopとして拒否される）。
+        if command["effect"] != "edit"
+            || matches!(command["id"].as_str(), Some("batch.apply" | "import.image"))
+        {
             continue;
         }
         let id = command["id"].as_str().unwrap();

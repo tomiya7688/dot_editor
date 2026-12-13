@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from PIL import Image
+from pixel_backend import PixelCanvas
 from pixel_layers import LayeredPixelCanvas
 
 
@@ -223,10 +225,84 @@ def check_python_made(binary, folder):
 
 
 # {
+#   責務: [random_image: 透明・半透明・不透明を含む再現可能なRGBA画像を作る]
+#   処理: [
+#     1: 乱数の種から各画素を作り、アルファは約4分の1ずつ0・中間・255にする
+#     2: 指定のモードへ変換する
+#   ]
+#   引数: [
+#     rng: 乱数
+#     size: 画像の幅と高さ
+#     mode: Pillowのモード（RGBA・RGB・P・L・LA）
+#   ]
+#   戻り値: [画像]
+# }
+def random_image(rng, size, mode):
+    image = Image.new("RGBA", size)
+    image.putdata([
+        (
+            rng.randrange(256), rng.randrange(256), rng.randrange(256),
+            rng.choice((0, 255, 255, rng.randrange(1, 255))),
+        )
+        for _ in range(size[0] * size[1])
+    ])
+    if mode == "P":
+        return image.convert("RGB").convert("P", palette=Image.Palette.ADAPTIVE, colors=16)
+    return image.convert(mode)
+
+
+# {
+#   責務: [check_import: import imageの結果がPython版のimport_imageと画素で一致するか確認する]
+#   処理: [
+#     1: 縮小・拡大なし・縦横比違い・極端な比・各モードの画像をPillowでPNGに書く
+#     2: Rust CLIで取り込んで書き出した画素と、Pythonの結果を比べる（透明度は全画素、色は透明でない画素）
+#   ]
+#   引数: [
+#     binary: 実行ファイルのパス
+#     folder: 作業フォルダ
+#   ]
+#   戻り値: [なし、食い違えばAssertionError]
+# }
+def check_import(binary, folder):
+    rng = random.Random(148)
+    cases = [
+        ((3, 2), (8, 6), "RGBA"), ((20, 10), (4, 4), "RGBA"), ((7, 5), (3, 3), "RGB"),
+        ((13, 29), (6, 6), "RGBA"), ((100, 37), (16, 9), "RGBA"), ((5, 1), (2, 2), "RGBA"),
+        ((1, 40), (10, 10), "RGBA"), ((9, 9), (9, 9), "RGBA"), ((12, 8), (5, 7), "P"),
+        ((11, 6), (4, 4), "L"), ((10, 10), (3, 4), "LA"), ((1, 1), (5, 5), "RGBA"),
+    ]
+    for _ in range(40):
+        cases.append((
+            (rng.randrange(1, 70), rng.randrange(1, 70)),
+            (rng.randrange(1, 24), rng.randrange(1, 24)),
+            "RGBA",
+        ))
+    project = folder / "import.json"
+    for index, (image_size, canvas_size, mode) in enumerate(cases):
+        source = folder / f"source_{index}.png"
+        random_image(rng, image_size, mode).save(source)
+        run_cli(binary, project, "project", "new", "--resolution", *map(str, canvas_size), "--force")
+        run_cli(binary, project, "import", "image", "-i", str(source))
+        rust = export_rows(binary, project, folder / "imported.png")
+        backend = PixelCanvas(*canvas_size)
+        backend.import_image(source)
+        label = (image_size, canvas_size, mode)
+        assert len(rust) == canvas_size[1] and len(rust[0]) == canvas_size[0], label
+        for y in range(canvas_size[1]):
+            for x in range(canvas_size[0]):
+                expected = tuple(backend.sample(x, y))
+                got = tuple(rust[y][x])
+                assert got[3] == expected[3], (label, x, y, got, expected)
+                if expected[3] > 0:
+                    assert got == expected, (label, x, y, got, expected)
+
+
+# {
 #   責務: [main: Rust CLIとPython参照実装の相互運用を検証する]
 #   処理: [
 #     1: Rust CLIが作った文書をPythonで読んで比較する
 #     2: Pythonが作った文書をRust CLIで読み書きして比較する
+#     3: PNGの取込結果をPython版のimport_imageと比較する
 #   ]
 #   引数: []
 #   戻り値: [なし、失敗時は例外]
@@ -237,6 +313,7 @@ def main():
         folder = Path(directory)
         check_rust_made(binary, folder)
         check_python_made(binary, folder)
+        check_import(binary, folder)
     print("pixel-cli interchange ok")
 
 
