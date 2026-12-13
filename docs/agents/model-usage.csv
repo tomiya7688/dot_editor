@@ -1,0 +1,4 @@
+date,target,agent,model,task,reason
+2026-12-13,baseline,implementer,haiku,このセッションの過去分（集計）,transcript 集計: implementer 6 件
+2026-12-13,baseline,implementer-sonnet,sonnet,このセッションの過去分（集計）,transcript 集計: 13 件
+2026-12-13,baseline,implementer-opus,opus,このセッションの過去分（集計）,0 件
