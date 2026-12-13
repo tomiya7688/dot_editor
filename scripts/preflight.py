@@ -111,6 +111,7 @@ def changed_files(base):
 
 # {
 #   責務: [check_declarations: 宣言コメント検査を実行する]
+#   処理: [1: 全体検査を実行する, 2: 差分検査を実行する]
 #   引数: [py: Python実行ファイル, base: 比較元]
 #   戻り値: [(状態, 要点)]
 # }
@@ -155,6 +156,8 @@ def check_unittest(py):
 
 # {
 #   責務: [check_packaging: py-modulesの不足を検査する]
+#   処理: [1: 不足モジュールを求める, 2: あれば失敗にする]
+#   引数: [なし]
 #   戻り値: [(状態, 要点)]
 # }
 def check_packaging():
@@ -166,6 +169,7 @@ def check_packaging():
 
 # {
 #   責務: [check_policy: Agent policyの検査を実行する]
+#   処理: [1: ポリシー検査を実行する, 2: ポリシーのテストを実行する]
 #   引数: [py: Python実行ファイル]
 #   戻り値: [(状態, 要点)]
 # }
@@ -181,6 +185,7 @@ def check_policy(py):
 
 # {
 #   責務: [check_docs: 変更された文書のリンクと文書全体を検査する]
+#   処理: [1: 変更されたdocs配下のMarkdownを選ぶ, 2: リンクと文書検査を実行する]
 #   引数: [py: Python実行ファイル, changed: 変更ファイル一覧]
 #   戻り値: [(状態, 要点)]
 # }

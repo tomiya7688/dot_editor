@@ -16,6 +16,7 @@ from preflight import format_check_result, missing_py_modules, parse_py_modules
 class PreflightTests(unittest.TestCase):
     # {
     #   責務: [make_root: 一時ディレクトリにpyprojectとsrcを作る]
+    #   処理: [1: srcにファイルを作る, 2: pyprojectを書く]
     #   引数: [tmp: 一時ディレクトリ, declared: 宣言するモジュール名, files: srcのファイル名]
     #   戻り値: [作成したルートのPath]
     # }
@@ -32,6 +33,7 @@ class PreflightTests(unittest.TestCase):
 
     # {
     #   責務: [test_missing_module_detected: 足りないモジュールの検出を確認する]
+    #   処理: [1: 不足を検出させる, 2: 結果を比べる]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗]
     # }
@@ -42,6 +44,7 @@ class PreflightTests(unittest.TestCase):
 
     # {
     #   責務: [test_all_modules_declared: 揃っているときに不足が無いことを確認する]
+    #   処理: [1: 揃った構成を作る, 2: 不足が無いことを比べる]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗]
     # }
@@ -53,6 +56,7 @@ class PreflightTests(unittest.TestCase):
 
     # {
     #   責務: [test_uncommitted_fails_format: 未コミット変更で整形検査が失敗扱いになることを確認する]
+    #   処理: [1: 変更ありの出力を渡す, 2: 空の出力を渡す]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗]
     # }
