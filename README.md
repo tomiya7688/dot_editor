@@ -239,6 +239,18 @@ JSONの重複キー、非標準数値（NaN・Infinity）、128階層を超え�
 
 解像度は1辺1〜4096、1ラスタ最大4,194,304画素です。保持パッチ等にも安全上限があります。上限超過時は無断で情報を捨てずにエラーにします。詳細は[データモデル・制限](docs/Non_destructive_resolution.md)を参照してください。
 
+## ワンクリックでビルドする
+
+Windowsでは、リポジトリ直下の次のbatをダブルクリックします。成否は終了コード（0=成功）で判定し、最後に `pause` で止まります。
+
+| ファイル | 内容 | 成果物 |
+|---|---|---|
+| `build_python.bat` | Python版。`.venv` が無ければ作成し、足りない依存だけ導入し（既にあれば `[skip]` と表示）、pipの信頼検査後に `scripts/build_windows.ps1 -SkipInstall` でビルドします | `dist/windows`、`dist/HyperDotEditor-windows-x64.zip` |
+| `build_rust.bat` | Rust版。cargoを探し（PATH、無ければ `%USERPROFILE%\.cargo\bin`）、`cargo build --release --locked -p hyper-dot-cli` を実行します。cargoが無い場合は導入せず、[rustup](https://rustup.rs) の案内を出して失敗で終わります。Pythonの `.venv` には触れません | `dist/rust/pixel-cli.exe`、`dist/rust/cli-anything-dot-editor.exe` |
+| `build_all.bat` | `build_python` を実行し、成功した時だけ `build_rust` を実行します。どちらかが失敗したらそこで止まり、非0で終わります | 上の両方 |
+
+PowerShellから直接実行する場合は `powershell -ExecutionPolicy Bypass -File scripts/build_python.ps1`（`build_rust.ps1`、`build_all.ps1` も同様）です。
+
 ## Windows配布版を利用する
 
 Windows x64向けの `HyperDotEditor-windows-x64.zip` を展開し、`DotEditor/DotEditor.exe` を起動してください。CLIは `DotEditorCLI/DotEditorCLI.exe` です。各フォルダ内の `_internal` は削除しないでください。
