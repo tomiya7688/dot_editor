@@ -16,7 +16,7 @@ PROJECT_NAME = "hyper-dot-editor"
 
 # {
 #   責務: [missing_requirements: 導入されていない、または版が合わない要件を列挙する]
-#   処理: [1: requirements*.txtを読む, 2: 各要件が導入済みで版条件を満たすか調べる, 3: 本体が編集可能導入でこのrootを指すか調べる]
+#   処理: [1: requirements*.txtを読む, 2: 環境マーカーが現在の環境で偽の要件は対象外として飛ばす, 3: 各要件が導入済みで版条件を満たすか調べる, 4: 本体が編集可能導入でこのrootを指すか調べる]
 #   引数: []
 #   戻り値: [足りない要件の説明文のリスト（全て満たせば空）]
 # }
@@ -33,6 +33,9 @@ def missing_requirements() -> list[str]:
             if not line:
                 continue
             requirement = Requirement(line)
+            # 環境マーカー（例: sys_platform == "win32"）が現在の環境で偽なら、この要件は対象外なので確認しない。
+            if requirement.marker is not None and not requirement.marker.evaluate():
+                continue
             try:
                 version = metadata.version(requirement.name)
             except metadata.PackageNotFoundError:
