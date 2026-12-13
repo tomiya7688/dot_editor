@@ -2571,10 +2571,10 @@ class PixelEditor:
         return True
 
     # {
-    #   責務: [save_image: 現在の合成画像をPNGで書き出す]
+    #   責務: [save_image: 現在の合成画像をPNG・BMP・JPEG・GIF・WebPのいずれかで書き出す]
     #   処理: [
-    #     1: PNG保存先を選択する
-    #     2: 選択された場合に共有APIで出力し、I/Oエラーを通知する
+    #     1: 5形式から保存先を選択する（既定はPNG。形式は拡張子で決まり、WebPは可逆）
+    #     2: 選択された場合に共有APIで出力し、I/O・値エラー（GIFで表せない画像など）を通知する
     #   ]
     #   引数: []
     #   戻り値: [なし。ダイアログをキャンセルした場合は出力しない]
@@ -2583,7 +2583,13 @@ class PixelEditor:
         path = self.run_dialog(
             filedialog.asksaveasfilename,
             defaultextension=".png",
-            filetypes=[("PNG files", "*.png")],
+            filetypes=[
+                ("PNG files", "*.png"),
+                ("BMP files", "*.bmp"),
+                ("JPEG files", "*.jpg *.jpeg"),
+                ("GIF files", "*.gif"),
+                ("WebP files", "*.webp"),
+            ],
         )
         if path:
             try:
