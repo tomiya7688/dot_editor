@@ -458,3 +458,93 @@ fn dry_run_does_not_save_and_input_is_required() {
     assert_eq!(run.code, 2);
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+/// {
+///   責務: [import_webp_adds_a_layer: WebP（可逆・非可逆）を取り込むと通常レイヤーが1つ増えることを検証する]
+///   処理: [
+///     1: 4x4の作品へ、CLIで書き出した可逆WebPを取り込み、層が1つ増え画素が一致することを確認する
+///     2: 非可逆WebPも取り込め、アルファが保たれることを確認する
+///     3: 壊れたWebP（切り詰め）はinvalid_image、WebPでもPNGでもない入力はunsupported_imageで、作品が変わらないことを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし]
+/// }
+#[test]
+fn import_webp_adds_a_layer() {
+    let folder = workspace("webp");
+    let project = new_project(&folder, "4", "4");
+    let mut raster = Raster::new(Resolution::new(4, 4).unwrap()).unwrap();
+    for y in 0..4 {
+        for x in 0..4 {
+            let alpha = if x % 2 == 0 { 255 } else { 0 };
+            raster.paint(x, y, [(x * 40) as u8, (y * 40) as u8, 7, alpha]);
+        }
+    }
+    let lossless = folder.join("a.webp");
+    fs::write(&lossless, raster.to_webp_lossless().unwrap()).unwrap();
+    let lossy = folder.join("b.webp");
+    fs::write(&lossy, raster.to_webp_lossy(95).unwrap()).unwrap();
+
+    let run = cli(&[
+        "--json",
+        "-p",
+        &project,
+        "import",
+        "image",
+        "-i",
+        lossless.to_str().unwrap(),
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let document: Value = serde_json::from_str(&run.stdout).unwrap();
+    let names: Vec<&str> = document["result"]["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["背景", "画像"]);
+    select(&project, "画像");
+    assert_eq!(sample(&project, "2", "1"), [80, 40, 7, 255]);
+    assert_eq!(sample(&project, "1", "1")[3], 0);
+
+    let run = cli(&[
+        "-p",
+        &project,
+        "import",
+        "image",
+        "-i",
+        lossy.to_str().unwrap(),
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    select(&project, "画像2");
+    assert_eq!(sample(&project, "1", "1")[3], 0);
+    assert_eq!(sample(&project, "2", "1")[3], 255);
+
+    let before = fs::read(&project).unwrap();
+    let good = raster.to_webp_lossless().unwrap();
+    let truncated = folder.join("t.webp");
+    fs::write(&truncated, &good[..good.len() / 2]).unwrap();
+    let run = cli(&[
+        "--json",
+        "-p",
+        &project,
+        "import",
+        "image",
+        "-i",
+        truncated.to_str().unwrap(),
+    ]);
+    assert_eq!(error_code(&run), "invalid_image");
+    let other = folder.join("x.webp");
+    fs::write(&other, b"GIF89a not an importable image").unwrap();
+    let run = cli(&[
+        "--json",
+        "-p",
+        &project,
+        "import",
+        "image",
+        "-i",
+        other.to_str().unwrap(),
+    ]);
+    assert_eq!(error_code(&run), "unsupported_image");
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

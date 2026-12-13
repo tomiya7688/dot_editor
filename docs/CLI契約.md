@@ -63,8 +63,8 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `layer move up\|down [--layer NAME]` | 編集 | 合成順を1段動かします。 |
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
-| `export render -o PATH [--size N \| --resolution W H]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
-| `import image -i PATH` | 編集 | PNGを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
+| `export render -o PATH [--size N \| --resolution W H] [--lossy [--quality N]]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
+| `import image -i PATH` | 編集 | PNGまたはWebPを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 
 座標は0から始まる整数です。小数・負数・数字以外は使い方の誤りになります。色は`#RRGGBB`または`#RRGGBBAA`です。画素・細部の操作は、選択中の層だけに作用します。`--layer`を省略したときの対象も選択中の層です。
@@ -107,6 +107,7 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `.png`、拡張子なし、その他の拡張子 | PNG（既定） | 8bit RGBAです。完成絵形式の補助チャンク`dtEd`を付けます（下の「完成絵形式（`dtEd`）」）。色数が65,536を超えるときだけ`dtEd`なしで書きます。 |
 | `.bmp` | BMP（32bit、RGBA） | 可逆です。透明度を含めて画素が一致します。 |
 | `.jpg`、`.jpeg` | JPEG | 品質は既定の90で固定です（指定オプションは未提供）。透明な部分は白で合成してから符号化します。損失があります。 |
+| `.webp` | WebP | 既定は可逆（画素が完全に一致し、透明も保つ）。`--lossy`で非可逆にし、`--quality N`（1から100、既定80）で品質を指定します。非可逆でもアルファは可逆で保存し、色だけに誤差が出ます。`--quality`は`--lossy`と一緒のときだけ使えます。単独・範囲外・数値でない値、`.webp`以外への`--lossy`・`--quality`は使い方の誤り（`usage`、終了値2）で、ファイルを作りません。 |
 | `.gif` | GIF（1フレーム） | 可逆ですが、固定パレットです。不透明な色が256色以下で、半透明の画素が無いときだけ書き出せます。完全透明の画素のRGB値は保存されません。超えるときは`unsupported_image`で、何も書きません。 |
 
 ### 完成絵形式（`dtEd`）
@@ -123,9 +124,9 @@ PNGの補助チャンク`dtEd`（非公開・コピー可）に、UTF-8のJSON�
 
 読み手（コア関数`hyper_dot_core::dot_art_png::read_dot_art_png`）の扱いです。全チャンクのCRCを検査し、合わなければ壊れた入力（`Corrupt`）です。`dtEd`が無いPNGは、ドット絵情報なしの通常の画像で、エラーにしません。JSON不正は`InvalidJson`、未知の版は`UnknownVersion`、解像度の不一致は`ResolutionMismatch`、範囲外・欠落は`InvalidField`で、種別を分けて返します。`dtEd`を使うCLIの読込は、`import image`では行いません（画素だけを取り込みます）。詳細は[画像形式の設計](design/image-formats.md)です。
 
-WebPは未対応です（単位Cで扱います）。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
+WebPは、コア関数`hyper_dot_core::webp_codec`（`image-webp` 0.2.5）で可逆・非可逆の両方を書き出し・復号します。HEICは対象外です（[画像形式の設計](design/image-formats.md)）。
 
-復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。CLIの`import image`は、この復号を使わず、PNG専用の自前の復号器（下の節）だけを使います。BMP・JPEG・GIFの取込コマンドは未実装です。
+復号（コア関数`hyper_dot_core::image_import::decode_raster`）は、BMP・JPEG・GIF（先頭の1フレームだけ）をRGBA 8bitの画素へ変換します。WebP（可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）の復号は`hyper_dot_core::webp_codec::decode_webp`です。CLIの`import image`は、`decode_raster`を使わず、PNG専用の自前の復号器と`decode_webp`（下の節）だけを使います。BMP・JPEG・GIFの取込コマンドは未実装です。
 
 | 項目 | 値と理由 |
 | --- | --- |
@@ -137,18 +138,18 @@ WebPは未対応です（単位Cで扱います）。HEICは対象外です（[�
 
 | 状況 | 種別名（`error`） | 終了値 |
 | --- | --- | --- |
-| 形式を判別できない、または対応しない（PNG・WebPなど） | `unsupported_image` | 1 |
+| 形式を判別できない、または対応しない（`decode_raster`でのPNGなど） | `unsupported_image` | 1 |
 | GIFで表せない（256色超、または半透明） | `unsupported_image` | 1 |
 | 壊れている、読めない、途中で切れている | `invalid_image` | 1 |
 | 幅・高さ・総画素数の上限超え | `resource_limit` | 1 |
-| JPEG品質が1から100の範囲外（CLIからは起きません） | `invalid_quality` | 1 |
+| JPEG・WebP非可逆の品質が1から100の範囲外（コア関数のみ。CLIの`--quality`の範囲外は`usage`で終了値2） | `invalid_quality` | 1 |
 | 符号化器の内部失敗 | `encode_failed` | 1 |
 
 上の失敗では出力先のファイルを作りません。壊れた入力は、どの形式でもパニックせずにエラーになります。JPEGとGIFは、終端マーカー（JPEGのEOI、GIFのトレーラ）が欠けていても、画素が揃っていれば復号します。
 
-## PNGの取込（`import image`）
+## PNG・WebPの取込（`import image`）
 
-`pixel-cli import image -i PATH --project art.json`は、PNGを読んで、**通常のレイヤーを1つ最上位へ追加**します（Python版の`edit --import-image`と同じ）。キャンバスの解像度・既存のレイヤー・選択は変えません。追加するレイヤーは背景ではない通常のレイヤーで、名前は「画像」（使われていれば「画像2」「画像3」…）です。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消しません。既存のレイヤーへの取込は未提供です。ファイルの形式は拡張子ではなく内容で判定します。復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
+`pixel-cli import image -i PATH --project art.json`は、PNGまたはWebPを読んで、**通常のレイヤーを1つ最上位へ追加**します（Python版の`edit --import-image`と同じ）。キャンバスの解像度・既存のレイヤー・選択は変えません。追加するレイヤーは背景ではない通常のレイヤーで、名前は「画像」（使われていれば「画像2」「画像3」…）です。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消しません。既存のレイヤーへの取込は未提供です。ファイルの形式は拡張子ではなく内容（先頭の署名）で判定します。`RIFF`+`WEBP`ならWebP（`hyper_dot_core::webp_codec::decode_webp`。可逆・非可逆・アルファ付き。アニメーションは先頭フレームだけ）、それ以外はPNGです。PNGの復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -157,14 +158,14 @@ WebPは未対応です（単位Cで扱います）。HEICは対象外です（[�
 | 成功 | 終了値0。`result`は`input`・`source_size`（画像の幅と高さ）・`size`（キャンバス）・`layers`（追加後のレイヤー一覧。数は取込前より1つ多い）・`changed`（常にtrue）、`revision`、`saved` |
 | `--dry-run` | 復号と合わせまでを行い、保存しません（`saved`はfalse） |
 | `batch apply` | `import.image`のopは受け付けません（ファイル読込と復号が件数分に増えるため） |
-| 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後は64 MiB以下 |
+| 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後（WebPは復号時の確保）は64 MiB以下。WebPの寸法は復号前にヘッダーで検査します |
 
 | 状況 | 種別名（`error`） | 終了値 |
 | --- | --- | --- |
 | 入力ファイルがない | `file_not_found` | 1 |
 | 読めない | `io_error` | 1 |
-| PNGの署名がない（PNGでない）、インターレース・未知の必須チャンクなどの非対応 | `unsupported_image` | 1 |
-| CRC・チャンク長・展開・フィルタ・パレット・画素数の不一致など、壊れている | `invalid_image` | 1 |
+| PNGでもWebPでもない（署名がない）、インターレース・未知の必須チャンクなどの非対応 | `unsupported_image` | 1 |
+| PNGのCRC・チャンク長・展開・フィルタ・パレット・画素数の不一致、壊れたWebPなど | `invalid_image` | 1 |
 | 上限超え（寸法・総画素数・展開後・入力の大きさ） | `resource_limit` | 1 |
 | プロジェクトのrevision不一致・ロック待ち超過 | `revision_conflict`・`project_busy` | 1 |
 
