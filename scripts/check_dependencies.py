@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from importlib import metadata
 from pathlib import Path
-import sys
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
