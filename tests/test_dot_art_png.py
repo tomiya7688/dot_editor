@@ -59,7 +59,17 @@ def with_chunk(png: bytes, data: bytes) -> bytes:
     return png[:33] + chunk + png[33:]
 
 
+# {
+#   責務: [DotArtPngTest: dtEd付きPNGの読み書きを検証するテスト群]
+#   フィールド: [unittest.TestCaseの検証状態のみ]
+# }
 class DotArtPngTest(unittest.TestCase):
+    # {
+    #   責務: [test_chunk_follows_ihdr_with_expected_json: dtEdがIHDRの直後にあり中身が期待のJSONであることを確かめる]
+    #   処理: [1: 書き出して分解しJSONと読み戻した情報を比べる]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_chunk_follows_ihdr_with_expected_json(self) -> None:
         png = encode_dot_art_png(sample_image(), scale=4, author="作者")
         chunks = chunks_of(png)
@@ -76,12 +86,24 @@ class DotArtPngTest(unittest.TestCase):
         self.assertEqual(info.scale, 4)
         self.assertEqual(info.author, "作者")
 
+    # {
+    #   責務: [test_pixels_survive_in_pillow: Pillowで開いても画素が変わらないことを確かめる]
+    #   処理: [1: 書き出したPNGをPillowで読み画素列を比べる]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_pixels_survive_in_pillow(self) -> None:
         image = sample_image()
         with Image.open(io.BytesIO(encode_dot_art_png(image))) as opened:
             opened.load()
             self.assertEqual(list(opened.convert("RGBA").getdata()), list(image.getdata()))
 
+    # {
+    #   責務: [test_write_image_file_defaults_to_dot_art_for_png_only: PNGだけが既定でdtEd付きになることを確かめる]
+    #   処理: [1: 各拡張子で保存しdtEdの有無を調べる]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_write_image_file_defaults_to_dot_art_for_png_only(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             png = Path(folder) / "a.png"
@@ -92,12 +114,24 @@ class DotArtPngTest(unittest.TestCase):
                 write_image_file(Image.new("RGBA", (3, 2), RED), path)
                 self.assertNotIn(b"dtEd", path.read_bytes())
 
+    # {
+    #   責務: [test_png_without_dt_ed_is_readable: dtEdの無い普通のPNGも読めることを確かめる]
+    #   処理: [1: Pillowで保存したPNGを読み情報が無いことを調べる]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_png_without_dt_ed_is_readable(self) -> None:
         buffer = io.BytesIO()
         sample_image().save(buffer, "PNG")
         result = read_dot_art_png(buffer.getvalue())
         self.assertEqual((result.width, result.height, result.info), (3, 2, None))
 
+    # {
+    #   責務: [test_broken_inputs_report_kinds: 壊れた入力が種別付きのエラーになることを確かめる]
+    #   処理: [1: 壊したデータを読み込みエラーの種別を比べる]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_broken_inputs_report_kinds(self) -> None:
         png = encode_dot_art_png(sample_image())
         buffer = io.BytesIO()
@@ -105,11 +139,23 @@ class DotArtPngTest(unittest.TestCase):
         plain = buffer.getvalue()
         good = json.loads(chunks_of(png)[1][1])
 
+        # {
+        #   責務: [kind: 読み込みで起きるエラーの種別を返す]
+        #   処理: [1: 読み込みを実行しDotArtErrorの種別を取り出す]
+        #   引数: [data: PNGのバイト列]
+        #   戻り値: [エラーの種別文字列]
+        # }
         def kind(data: bytes) -> str:
             with self.assertRaises(DotArtError) as caught:
                 read_dot_art_png(data)
             return caught.exception.kind
 
+        # {
+        #   責務: [dumped: 値を差し替えたdtEd付きPNGを作る]
+        #   処理: [1: 正しいJSONへ変更を重ねてチャンクに入れる]
+        #   引数: [changes: 差し替えるフィールド]
+        #   戻り値: [PNGのバイト列]
+        # }
         def dumped(**changes: object) -> bytes:
             return with_chunk(plain, json.dumps({**good, **changes}).encode())
 
@@ -125,6 +171,12 @@ class DotArtPngTest(unittest.TestCase):
         self.assertEqual(kind(dumped(palette=[[1, 2, 3]])), "InvalidField")
         self.assertEqual(kind(dumped(author="x" * 257)), "InvalidField")
 
+    # {
+    #   責務: [test_write_limits: 書き出しの上限を超えるとエラーになることを確かめる]
+    #   処理: [1: 大きすぎる倍率と作者名で書き出す]
+    #   引数: [self: テスト本体]
+    #   戻り値: [なし]
+    # }
     def test_write_limits(self) -> None:
         with self.assertRaises(DotArtError):
             encode_dot_art_png(sample_image(), scale=1025)
