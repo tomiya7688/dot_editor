@@ -1,0 +1,9 @@
+date,target,agent,model,task,reason
+2026-12-13,baseline,implementer,haiku,このセッションの過去分（集計）,transcript 集計: implementer 6 件
+2026-12-13,baseline,implementer-sonnet,sonnet,このセッションの過去分（集計）,transcript 集計: 13 件
+2026-12-13,baseline,implementer-opus,opus,このセッションの過去分（集計）,0 件
+2026-12-13,#183,implementer,haiku,画像形式の設計書の冒頭要約を補う,文書検査の失敗を直す
+2026-12-13,usage-ledger,implementer,haiku,使用記録と確認スクリプトを作る,実装（scripts/agent_usage.py とドキュメント）
+2026-12-13,usage-ledger,implementer,haiku,存在しないリンクを削除する（1行修正）,preflight の文書検査を通すための修正
+2026-12-13,usage-ledger,implementer,haiku,要約の目的を補い、順序を直して push する,preflight の文書検査を通すための修正（2回目）
+2026-12-13,usage-ledger,implementer,haiku,この記録の追記,使用記録の更新
