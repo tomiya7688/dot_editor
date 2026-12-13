@@ -2573,8 +2573,10 @@ class PixelEditor:
     # {
     #   責務: [save_image: 現在の合成画像をPNG・BMP・JPEG・GIF・WebPのいずれかで書き出す]
     #   処理: [
-    #     1: 5形式から保存先を選択する（既定はPNG。形式は拡張子で決まり、WebPは可逆）
-    #     2: 選択された場合に共有APIで出力し、I/O・値エラー（GIFで表せない画像など）を通知する
+    #     1: 5形式から保存先を選択する（既定はPNG。形式は拡張子で決まる）
+    #     2: 保存先が.webpのときだけ非可逆で保存するかを聞く（いいえ・閉じるは可逆）
+    #     3: 非可逆なら品質（1〜100、既定80）を聞く。範囲外は入力欄が再入力させ、キャンセルなら保存を中止する
+    #     4: 共有APIで出力し、I/O・値エラー（GIFで表せない画像など）を通知する
     #   ]
     #   引数: []
     #   戻り値: [なし。ダイアログをキャンセルした場合は出力しない]
@@ -2591,11 +2593,36 @@ class PixelEditor:
                 ("WebP files", "*.webp"),
             ],
         )
-        if path:
-            try:
-                self.commands.export_png(path)
-            except (OSError, ValueError) as error:
-                self.report_error(error)
+        if not path:
+            return
+        lossy = False
+        quality = None
+        # WebPだけ、非可逆と品質を追加で確認する（他の形式では聞かない）
+        if Path(path).suffix.lower() == ".webp":
+            lossy = bool(
+                self.run_dialog(
+                    messagebox.askyesno,
+                    "WebPの保存",
+                    "非可逆（有損）で保存しますか？\n「いいえ」なら可逆で保存します。",
+                    default=messagebox.NO,
+                )
+            )
+            if lossy:
+                quality = self.run_dialog(
+                    simpledialog.askinteger,
+                    "WebPの品質",
+                    "品質（1〜100）",
+                    initialvalue=80,
+                    minvalue=1,
+                    maxvalue=100,
+                )
+                # 品質入力のキャンセルは保存の中止として扱う
+                if quality is None:
+                    return
+        try:
+            self.commands.export_png(path, lossy=lossy, quality=quality)
+        except (OSError, ValueError) as error:
+            self.report_error(error)
 
     # {
     #   責務: [reset_canvas: 確認後に作品と編集履歴をリセットする]
