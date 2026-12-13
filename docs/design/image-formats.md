@@ -13,7 +13,7 @@
 | BMP・JPEG・GIFの書き出し（CLI） | 実装済み（単位A。拡張子で選ぶ。JPEGは品質90固定、透明は白で合成） |
 | BMP・JPEG・GIF（先頭1フレーム）の復号（コア関数） | 実装済み（単位A）。CLIの`import image`に接続済み |
 | WebPの取込・書き出し（可逆・非可逆） | 実装済み（単位C。CLIの`export render`と`import image`）。Python版はPillowで取込・書き出しに対応済み（下の「Python版（参照実装）の対応」） |
-| Python版のBMP・JPEG・GIF・WebPの取込・書き出し | 実装済み（CLIの`export`は拡張子で形式を選ぶ。GUIの開くダイアログはGIF・WebPを選べる）。`dtEd`の書き出しとGUIからの書き出し形式の選択は未対応 |
+| Python版のBMP・JPEG・GIF・WebPの取込・書き出し | 実装済み（CLIの`export`は拡張子で形式を選ぶ。GUIの開くダイアログはGIF・WebPを選べる）。GUIからの書き出し形式の選択は未対応 |
 | HEIC | 対象外（理由は下記） |
 
 ## 1. 作業データ（既存の形式）
@@ -32,6 +32,7 @@
   - 作者表記（任意）
 - 利点: PNGとして、どの画像ビューアでも開けます。ドット絵として開くときだけ `dtEd` を読みます。`dtEd` を知らない読み手は、この補助チャンクを無視します（PNG仕様で、知らない補助チャンクは無視されます）。
 - 書き出し: コアの `Raster::to_png_with_dot_art` が、IHDRの直後に `dtEd` を置いたPNGを書きます。従来の `to_png`（`dtEd` なし）の出力は変わりません。CLIの `export render` の既定（PNG）は `dtEd` を付けます。色数が上限を超えるときだけ、`dtEd` なしの従来のPNGにします。
+- Python版（参照実装）: `src/dot_art_png.py` が同じ形式を書き・読みます。`write_image_file`（`save_png`・CLIの`export`）のPNGは既定で`dtEd`を付けます（付けない選択肢はRust版と同じく設けません）。色数が上限を超えるときだけ従来のPNGです。JSONはキー昇順・空白なしで、Rust版と同じバイト列になります。読込は`read_dot_art_png`で、エラーは`DotArtError`の`kind`（上記の種別名）で分かります。標準ライブラリとPillowだけを使います。
 - チャンク名の意味: `dtEd` は、1文字目が小文字（補助）、2文字目が小文字（非公開）、3文字目が大文字（予約済みの規則どおり）、4文字目が小文字（画像を変えない編集ではコピーしてよい）です。
 - JSONのキー（UTF-8、キーの順序は不問、未知のキーは無視）:
 
@@ -83,12 +84,12 @@
 Python版（`src/`）はPillowで取込・書き出しを行います。Rust版の規則に合わせます。
 
 - 取込: `edit --import-image`と`LayeredPixelCanvas.import_image`は、Pillowが開ける画像（PNG・BMP・JPEG・GIF・WebP）を通常のレイヤーとして最上位へ追加します。形式は内容で判定され、壊れた入力は失敗して作品を変えません。GUIの開くダイアログはGIF・WebPも選べます。
-- 書き出し: `export --output PATH`は、拡張子（大文字小文字は区別しません）で形式を選びます。`.bmp`、`.jpg`・`.jpeg`、`.gif`、`.webp`のほかは従来どおりPNGです（`dtEd`は付けません）。
+- 書き出し: `export --output PATH`は、拡張子（大文字小文字は区別しません）で形式を選びます。`.bmp`、`.jpg`・`.jpeg`、`.gif`、`.webp`のほかは従来どおりPNGです（PNGは`dtEd`を付けます。ほかの形式は付けません）。
   - BMPは透明度を保つ32bit（V4ヘッダーのビットマスク付き）です。Pillow標準のBMP保存は読み戻すとアルファが失われるため、自前で書きます。
   - JPEGは品質90固定で、半透明の画素は`(c*a+255*(255-a)+127)/255`（整数の四捨五入）で白へ合成します。
   - GIFは先頭の1枚で、完全透明以外にアルファが255でない画素がある、または不透明色と透明用の番号の合計が256を超えるときは失敗します（`unsupported_image`、終了値1。出力ファイルは作りません）。
   - WebPは既定で可逆（Pillowの`lossless=True, exact=True`。完全透明の画素のRGBも保ちます）です。`--lossy`で非可逆、`--quality N`（1から100、既定80）で品質を指定します。アルファは非可逆でも保たれます。`--quality`だけ、範囲外、数値でない値、`.webp`以外への`--lossy`は使い方の誤り（終了値2）で、ファイルを作りません。
-- 未対応: Python版のPNG書き出しへの`dtEd`、GUIの保存ダイアログでの形式選択（現状はPNGのみ）です。
+- 未対応: GUIの保存ダイアログでの形式選択（現状はPNGのみ）、GUIからの`dtEd`の作者表記・拡大率の指定です。
 
 ## 4. 実装の順番（1単位約5000行）
 

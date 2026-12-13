@@ -145,7 +145,7 @@ WebPは、コア関数`hyper_dot_core::webp_codec`（`image-webp` 0.2.5）で可
 | JPEG・WebP非可逆の品質が1から100の範囲外（コア関数のみ。CLIの`--quality`の範囲外は`usage`で終了値2） | `invalid_quality` | 1 |
 | 符号化器の内部失敗 | `encode_failed` | 1 |
 
-Python版の`export`も、同じ拡張子の規則（BMP・JPEG（品質90）・GIF・WebP）で書き出します。GIFで表せないときは`unsupported_image`（終了値1）、`--quality`だけ・範囲外・数値でない値・`.webp`以外への`--lossy`は使い方の誤り（終了値2）です。Python版のPNGは`dtEd`を付けません。
+Python版の`export`も、同じ拡張子の規則（BMP・JPEG（品質90）・GIF・WebP）で書き出します。GIFで表せないときは`unsupported_image`（終了値1）、`--quality`だけ・範囲外・数値でない値・`.webp`以外への`--lossy`は使い方の誤り（終了値2）です。Python版のPNGも、Rust版と同じく既定で`dtEd`（完成絵形式）を付けます（BMP・JPEG・GIF・WebPには付けません）。
 
 上の失敗では出力先のファイルを作りません。壊れた入力は、どの形式でもパニックせずにエラーになります。JPEGとGIFは、終端マーカー（JPEGのEOI、GIFのトレーラ）が欠けていても、画素が揃っていれば復号します。
 
