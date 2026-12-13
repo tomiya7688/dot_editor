@@ -184,16 +184,33 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 /// {
-///   責務: [import_replaces_whole_project_with_transparency: 透明を含むPNGが背景1層へ置き換わり、解像度は保たれる]
+///   責務: [select: 指定のレイヤーを選択する]
+///   処理: [
+///     1: layer selectを実行して成功を確認する
+///   ]
+///   引数: [
+///     project: プロジェクトのパス
+///     name: レイヤー名
+///   ]
+///   戻り値: [なし]
+/// }
+fn select(project: &str, name: &str) {
+    let run = cli(&["-p", project, "layer", "select", name]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+/// {
+///   責務: [import_adds_top_layer_and_keeps_existing: 透明を含むPNGが最上位の通常レイヤーとして加わり、既存が残る]
 ///   処理: [
 ///     1: 2層・4x4の作品へ3x2のPNGを取り込む
-///     2: 解像度が4x4のまま、レイヤーが1層、画素が中央（切り捨て）に並び、透明が保たれることを確認する
+///     2: 解像度が4x4のまま、レイヤーが3層、画像が最上位の「画像」で、選択が変わらないことを確認する
+///     3: 画像の画素が中央（切り捨て）に並び透明が保たれ、既存のレイヤーの画素が残ることを確認する
 ///   ]
 ///   引数: []
 ///   戻り値: [なし]
 /// }
 #[test]
-fn import_replaces_whole_project_with_transparency() {
+fn import_adds_top_layer_and_keeps_existing() {
     let folder = workspace("replace");
     let project = new_project(&folder, "4", "4");
     assert_eq!(cli(&["-p", &project, "layer", "add", "上"]).code, 0);
@@ -213,16 +230,62 @@ fn import_replaces_whole_project_with_transparency() {
     assert_eq!(document["operation"], "import.image");
     assert_eq!(document["saved"], true);
     assert_eq!(document["result"]["source_size"]["width"], 3);
-    assert_eq!(document["result"]["layers"].as_array().unwrap().len(), 1);
+    let layers = document["result"]["layers"].as_array().unwrap();
+    let names: Vec<&str> = layers.iter().map(|l| l["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["背景", "上", "画像"]);
+    // 選択は取込前のまま（「上」）で、画像は表示される。
+    assert_eq!(layers[1]["active"], true);
+    assert_eq!(layers[2]["active"], false);
+    assert_eq!(layers[2]["visible"], true);
     // 3x2は4x4の(0,1)へ置かれる（(4-3)/2=0、(4-2)/2=1）。元の(0,0)は不透明、(1,0)は透明。
+    select(&project, "画像");
     assert_eq!(sample(&project, "0", "1"), [0, 0, 7, 255]);
     assert_eq!(sample(&project, "1", "1")[3], 0);
     assert_eq!(sample(&project, "2", "2"), [2, 1, 7, 255]);
-    // 塗っておいた(0,0)は置き換えで消える。
     assert_eq!(sample(&project, "0", "0")[3], 0);
+    // 既存のレイヤーの画素は残る。
+    select(&project, "背景");
+    assert_eq!(sample(&project, "0", "0"), [17, 34, 51, 255]);
     let info = cli(&["--json", "-p", &project, "canvas", "info"]);
     let info: Value = serde_json::from_str(&info.stdout).unwrap();
     assert_eq!(info["result"]["resolution"]["width"], 4);
+}
+
+/// {
+///   責務: [repeated_imports_get_distinct_layer_names: 続けて取り込むと画像レイヤーが増え、名前が重ならない]
+///   処理: [
+///     1: 同じPNGを2回取り込み、層数が1つずつ増え「画像」「画像2」になることを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし]
+/// }
+#[test]
+fn repeated_imports_get_distinct_layer_names() {
+    let folder = workspace("repeat");
+    let project = new_project(&folder, "4", "4");
+    let image = folder.join("in.png");
+    png_of(&image, 2, 2);
+    let mut last = Value::Null;
+    for _ in 0..2 {
+        let run = cli(&[
+            "--json",
+            "-p",
+            &project,
+            "import",
+            "image",
+            "-i",
+            image.to_str().unwrap(),
+        ]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        last = serde_json::from_str(&run.stdout).unwrap();
+    }
+    let names: Vec<&str> = last["result"]["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["背景", "画像", "画像2"]);
 }
 
 /// {
@@ -249,6 +312,7 @@ fn import_shrinks_large_png_near_limit() {
         image.to_str().unwrap(),
     ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    select(&project, "画像");
     // 出力(2,3)の元座標は floor(2.5*256)=640・floor(3.5*256)=896（どちらも256の倍数）。
     assert_eq!(sample(&project, "2", "3"), [128, 128, 7, 255]);
 }
@@ -277,6 +341,7 @@ fn import_never_enlarges_small_png() {
         image.to_str().unwrap(),
     ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    select(&project, "画像");
     assert_eq!(sample(&project, "7", "7"), [0, 0, 7, 255]);
     for (x, y) in [("6", "7"), ("8", "7"), ("7", "6"), ("7", "8"), ("0", "0")] {
         assert_eq!(sample(&project, x, y)[3], 0, "({x},{y})");

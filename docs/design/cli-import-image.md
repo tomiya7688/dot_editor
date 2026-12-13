@@ -22,9 +22,9 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 項目 | 現状 |
 | --- | --- |
 | Rust Core | `hyper-dot-core` の依存は `serde` と `serde_json` だけ。PNGは書き出し（`png_export.rs`、無圧縮deflate）のみで、復号はない |
-| Rust CLI（IM2で実装） | `import image -i PATH`。作品全体を背景1層へ置き換える |
-| Python版 | `PixelBackend.import_image`: RGBAへ変換し、拡大せず、縦横比を保って最近傍で縮小し、中央へ置いて履歴付きで確定する |
-| 取込先 | Python版は作品の全体フィールドを置き換える。「選択中のレイヤー」への取込は、Rustのレイヤー表現との対応を未確認（未決の1を参照） |
+| Rust CLI（IM2で実装） | `import image -i PATH`。通常のレイヤーを1つ、最上位へ追加する（既存のレイヤー・解像度・選択は変えない） |
+| Python版 | `LayeredPixelCanvas.import_image`（CLIの`edit --import-image`とGUIの「画像を読み込む」が使う）: RGBAへ変換し、拡大せず、縦横比を保って最近傍で縮小し、中央へ置いた通常レイヤーを最上位へ追加し、作品の履歴へ記録する。1枚の`PixelCanvas.import_image`は、その1枚の画素を置き換える部品として残る |
+| 取込先 | 通常のレイヤーを1つ追加する（背景レイヤーではない）。名前は「画像」で、使われていれば「画像2」「画像3」…。表示状態は表示、選択は変えない。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消さない（未決の1を参照） |
 
 ## 契約／仕様
 
@@ -59,8 +59,8 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 部品 | 責務 |
 | --- | --- |
 | `hyper-dot-core::png_import`（新規、IM1） | バイト列からRGBA画像（幅・高さ・画素）を作る。ファイルを読まない |
-| `hyper-dot-core::image_fit`（IM2） | `fit_image`が上の5手順でキャンバスへ合わせ、`replace_with_image`が背景1層の作品（履歴なし）にする。最近傍の位置はPillowと同じ倍精度の足し込み（掛け算や整数の式は、境界で1ずれるため使わない） |
-| `hyper-dot-cli::import_commands`（IM2） | 引数の検証、ファイル読込（読込前に大きさを確認）、復号、作品の置き換え。保存は既存の編集経路（ロック・revision・原子的置換）に任せる |
+| `hyper-dot-core::image_fit`（IM2） | `fit_image`が上の5手順でキャンバスへ合わせ、`add_image_layer`が合わせた結果を通常のレイヤーとして最上位へ追加する（`LayeredCanvas::add_raster_layer`。追加前の状態を作品の履歴へ記録し、失敗時は作品を変えない）。最近傍の位置はPillowと同じ倍精度の足し込み（掛け算や整数の式は、境界で1ずれるため使わない） |
+| `hyper-dot-cli::import_commands`（IM2） | 引数の検証、ファイル読込（読込前に大きさを確認）、復号、レイヤーの追加。保存は既存の編集経路（ロック・revision・原子的置換）に任せる |
 
 ## 失敗時の扱い
 
@@ -78,7 +78,7 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 種別 | 内容 |
 | --- | --- |
 | 自動（IM1、実装済み。25件の参照PNG: 全15組合せ・tRNS 7件・圧縮方式3件。壊れた入力の表は40件超、切り詰めと全ビット反転は4万回超） | 色種別とビット深度の全組合せの参照PNG（Pillowで生成し、期待のRGBAを併置）で画素が一致。壊れた入力の表（署名・CRC・長さ・inflate・上限）が全てエラーでpanicしない |
-| 自動（IM2、実装済み） | `hyper-dot-cli/tests/import_image.rs`（5件）: 透明を含むPNG、上限ちょうどの2048x2048、拡大しない小さいPNG、壊れたPNG（CRC・切り詰め・PNGでない・インターレース・寸法超え・欠落ファイル）で実バイナリを起動し、種別名と、失敗時に作品のバイト列が不変なことを確認。`--dry-run`と`--input`欠落も確認。`image_fit`の単体テスト5件（縮小・中央配置・拡大しない・偶数丸め・Pillowの境界）。Python互換は`scripts/test_rust_cli_compat.py`（CIで実行）: Pillow製のPNG52件（RGBA・RGB・パレット・グレー・乱数サイズ40件）を取り込み、Python版`PixelCanvas.import_image`と、透明度は全画素、色は透明でない画素で一致 |
+| 自動（IM2、実装済み） | `hyper-dot-cli/tests/import_image.rs`（6件）: 透明を含むPNG（層が増え既存の画素と選択が残る）、2回の取込（名前が重ならない）、上限ちょうどの2048x2048、拡大しない小さいPNG、壊れたPNG（CRC・切り詰め・PNGでない・インターレース・寸法超え・欠落ファイル）で実バイナリを起動し、種別名と、失敗時に作品のバイト列が不変なことを確認。`--dry-run`と`--input`欠落も確認。`image_fit`の単体テスト6件（縮小・中央配置・拡大しない・偶数丸め・Pillowの境界・レイヤー追加で既存と選択が残りUndoで戻る・名前が重ならない）。Python互換は`scripts/test_rust_cli_compat.py`（CIで実行）: Pillow製のPNG52件（RGBA・RGB・パレット・グレー・乱数サイズ40件）を、背景に1画素を塗った作品へ取り込み、層が「背景」「画像」になり背景の画素が残ることと、画像レイヤーがPython版`LayeredPixelCanvas.import_image`と、透明度は全画素、色は透明でない画素で一致することを確認 |
 | 人の確認 | なし（CLIのみ） |
 
 ## 実装の順序・受け入れ条件
@@ -90,7 +90,7 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 
 ## 未決・リスク・対象外
 
-1. （決定済み、IM2）取込先は「作品全体の置き換え」（Python版`PixelBackend.import_image`と同じ）。キャンバスの解像度は変えず、レイヤーを1つにまとめた背景の1層として画像を置く。レイヤー単位の取込は、この版では作らない。Python版CLIの`edit --import-image`は選択中のレイヤーへ取り込むが、単層の作品では結果が一致する。
+1. （決定済み、通常のレイヤーを追加。利用者の決定）取込先は「通常のレイヤーを1つ追加」する。作品の解像度は変えず、既存のレイヤーと選択は残し、追加するレイヤーは背景ではない通常のレイヤーとして最上位へ置く。透明な部分はそのレイヤーの透明として扱う。Rust版とPython版（`LayeredPixelCanvas.import_image`、CLIの`edit --import-image`、GUI）は同じ動きにする。以前の決定（作品全体の置き換え・背景1層）は取り消した。名前は「画像」「画像2」…で重ならないようにする。
 2. （決定済み、IM1）アニメーションPNG（acTL）は先頭のIDATだけを使う。
 3. 自前の復号器は攻撃面になる。依存を足す案（`png` crate）は、供給網の方針（[供給網の設計](supply-chain-security.md)）の審査が要るため採らない。自前の実装は、上限とfuzz風の壊れ入力テストで守る。
-4. 対象外: JPEG・BMP・GIFの取込コマンド、インターレース、色管理（ICC、gAMA）、レイヤー単位の取込、`batch apply`の操作としての取込。既存の`image_import.rs`（BMP・JPEG・GIF、imageクレート）とPNG復号器の統合は将来の課題で、この単位では`image_import.rs`を変えない。拡張子に関係なく内容で判定し、PNGでなければ`unsupported_image`にする。
+4. 対象外: JPEG・BMP・GIFの取込コマンド、インターレース、色管理（ICC、gAMA）、既存のレイヤーへの取込（選択中の層へ上書きする形）、取込先のレイヤー名の指定、`batch apply`の操作としての取込。既存の`image_import.rs`（BMP・JPEG・GIF、imageクレート）とPNG復号器の統合は将来の課題で、この単位では`image_import.rs`を変えない。拡張子に関係なく内容で判定し、PNGでなければ`unsupported_image`にする。

@@ -1,10 +1,10 @@
-//! `import` commands: replace the whole project with a PNG image fitted to the canvas.
+//! `import` commands: add a PNG image fitted to the canvas as a new normal layer.
 
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use hyper_dot_core::image_fit::replace_with_image;
+use hyper_dot_core::image_fit::add_image_layer;
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::png_import::{MAX_PNG_FILE_BYTES, PngImportError, decode_png};
 use serde_json::json;
@@ -82,11 +82,11 @@ fn png_failure(error: PngImportError) -> CliError {
 }
 
 /// {
-///   責務: [import_image: PNG画像をキャンバスへ合わせ、作品全体を背景1層へ置き換える]
+///   責務: [import_image: PNG画像をキャンバスへ合わせ、通常のレイヤーとして最上位へ追加する]
 ///   処理: [
 ///     1: --input（-i）のPNGを大きさの上限つきで読み、内容でPNGとして復号する
 ///     2: キャンバスの解像度を保ち、縮小・中央配置（拡大なし）で合わせる
-///     3: すべてのレイヤーを捨て、合わせた画像だけの背景1層にする（失敗時は作品を変えない）
+///     3: 既存のレイヤー・解像度・選択は変えず、画像を最上位の通常レイヤーとして追加する（失敗時は作品を変えない）
 ///   ]
 ///   引数: [
 ///     command: 解析済みコマンド
@@ -101,8 +101,7 @@ pub fn import_image(command: &ParsedCommand, document: &mut LayeredCanvas) -> Ed
     let bytes = read_image_file(Path::new(&input[0]))?;
     let image = decode_png(&bytes).map_err(png_failure)?;
     let canvas = document.resolution();
-    let replaced = replace_with_image(&image, canvas)?;
-    *document = replaced;
+    add_image_layer(document, &image)?;
     Ok((
         json!({
             "input": input[0],

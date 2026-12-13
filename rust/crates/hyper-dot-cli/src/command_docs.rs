@@ -146,9 +146,9 @@ pub static DOCS: [CommandDoc; 24] = [
     },
     CommandDoc {
         id: "import.image",
-        summary_ja: "PNG画像を、縦横比を保って縮小し（拡大しない）中央に置き、作品全体を背景1層へ置き換える。解像度は変わらない",
+        summary_ja: "PNG画像を、縦横比を保って縮小し（拡大しない）中央に置き、通常のレイヤーとして最上位へ追加する。解像度・既存のレイヤー・選択は変わらない",
         example: &["import", "image", "-i", "character.png"],
-        example_ja: "character.pngで作品を置き換える",
+        example_ja: "character.pngをレイヤーとして追加する",
     },
     CommandDoc {
         id: "status",

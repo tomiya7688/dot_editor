@@ -162,7 +162,7 @@ class LayeredPixelCanvas:
     # }
     def _record(self, state: LayerState) -> None:
         self._history.append(state)
-        del self._history[:-self.HISTORY_LIMIT]
+        del self._history[: -self.HISTORY_LIMIT]
         self._future.clear()
 
     # {
@@ -218,6 +218,37 @@ class LayeredPixelCanvas:
         self.layer_visibility[clean] = True
         self.active_layer = clean
         self._record(before)
+
+    # {
+    #   責務: [import_image: 画像を通常のレイヤーとして最上層へ追加する（選択は変えない）]
+    #   処理: [
+    #     1: 層数上限を確認し、画像を作品の解像度へ合わせる（縮小・中央配置・拡大なし）,
+    #     2: 重ならない名前（画像・画像2…）の通常レイヤーを作り、透明部分は透明のまま残す,
+    #     3: 追加前の状態を作品履歴へ記録する。失敗時は作品を変えない
+    #   ]
+    #   引数: [source: 読み込む画像オブジェクトまたはファイルパス]
+    #   戻り値: [追加したレイヤー名]
+    # }
+    def import_image(self, source: str | Path | Image.Image) -> str:
+        if len(self.layers) >= self.MAX_LAYERS:
+            raise ValueError("too many layers")
+        # 先に画像を読み込み、失敗した場合に作品を変えないようにする。
+        fitted = PixelCanvas.fit_image(source, self.resolution)
+        name = "画像"
+        number = 2
+        while name in self.layers:
+            name = f"画像{number}"
+            number += 1
+        layer = PixelCanvas(*self.resolution)
+        layer.import_image(fitted)
+        # 作品履歴で戻すため、層内の履歴は持たせない。
+        layer._history.clear()
+        layer._future.clear()
+        before = self._state()
+        self.layers[name] = layer
+        self.layer_visibility[name] = True
+        self._record(before)
+        return name
 
     # {
     #   責務: [select_layer: 既存レイヤーを編集対象にする]
@@ -392,9 +423,18 @@ class LayeredPixelCanvas:
     #   引数: [x: 横座標, y: 縦座標, color: 描画色, erase: 透明色で消すか, child: 任意の子座標, detail_policy: 細部方針]
     #   戻り値: [画素状態が変わればTrue]
     # }
-    def paint(self, x: int, y: int, color: tuple[int, ...], erase: bool = False,
-              child: ChildCoordinate | None = None, detail_policy: DetailPolicy = "preserve") -> bool:
-        return self._edit_active("paint", x, y, color, erase=erase, child=child, detail_policy=detail_policy)
+    def paint(
+        self,
+        x: int,
+        y: int,
+        color: tuple[int, ...],
+        erase: bool = False,
+        child: ChildCoordinate | None = None,
+        detail_policy: DetailPolicy = "preserve",
+    ) -> bool:
+        return self._edit_active(
+            "paint", x, y, color, erase=erase, child=child, detail_policy=detail_policy
+        )
 
     # {
     #   責務: [sample: 選択中レイヤーの親画素または子画素の色を取得する]
@@ -402,7 +442,9 @@ class LayeredPixelCanvas:
     #   引数: [x: 横座標, y: 縦座標, child: 任意の子画素座標]
     #   戻り値: [取得したRGBA色]
     # }
-    def sample(self, x: int, y: int, child: ChildCoordinate | None = None) -> tuple[int, int, int, int]:
+    def sample(
+        self, x: int, y: int, child: ChildCoordinate | None = None
+    ) -> tuple[int, int, int, int]:
         return self.active.sample(x, y, child)
 
     # {
@@ -411,8 +453,14 @@ class LayeredPixelCanvas:
     #   引数: [x: 起点の横座標, y: 起点の縦座標, color: 塗りつぶし色, erase: 透明色で消すか, detail_policy: 細部方針]
     #   戻り値: [変更した画素数]
     # }
-    def fill(self, x: int, y: int, color: tuple[int, ...], erase: bool = False,
-             detail_policy: DetailPolicy = "preserve") -> int:
+    def fill(
+        self,
+        x: int,
+        y: int,
+        color: tuple[int, ...],
+        erase: bool = False,
+        detail_policy: DetailPolicy = "preserve",
+    ) -> int:
         return self._edit_active("fill", x, y, color, erase=erase, detail_policy=detail_policy)
 
     # {
@@ -434,8 +482,9 @@ class LayeredPixelCanvas:
     #   引数: [width: 新しい横幅, height: 新しい縦幅, detail_policy: 細部の保持・破棄方針]
     #   戻り値: [解像度または細部状態が変わればTrue]
     # }
-    def set_resolution(self, width: int, height: int | None = None,
-                       detail_policy: DetailPolicy = "preserve") -> bool:
+    def set_resolution(
+        self, width: int, height: int | None = None, detail_policy: DetailPolicy = "preserve"
+    ) -> bool:
         target = resolution(width, height)
         PixelCanvas._validate_detail_policy(detail_policy)
         if target == self.resolution and detail_policy == "preserve":
@@ -460,8 +509,9 @@ class LayeredPixelCanvas:
     #   引数: [target: 新しい横幅, height: 新しい縦幅, detail_policy: 細部方針]
     #   戻り値: [解像度または細部状態が変わればTrue]
     # }
-    def resize(self, target: int, height: int | None = None,
-               detail_policy: DetailPolicy = "preserve") -> bool:
+    def resize(
+        self, target: int, height: int | None = None, detail_policy: DetailPolicy = "preserve"
+    ) -> bool:
         return self.set_resolution(target, height, detail_policy)
 
     # {
@@ -500,7 +550,7 @@ class LayeredPixelCanvas:
         if not self._future:
             return False
         self._history.append(self._state())
-        del self._history[:-self.HISTORY_LIMIT]
+        del self._history[: -self.HISTORY_LIMIT]
         self._restore(self._future.pop())
         return True
 
@@ -543,8 +593,13 @@ class LayeredPixelCanvas:
     #   引数: [path: 保存先, export_size: 任意の正方形サイズ, output_resolution: 任意の横幅・縦幅]
     #   戻り値: [なし。指定の重複・縮小指定・保存失敗時は例外になる]
     # }
-    def save_png(self, path: str | Path, export_size: int | None = None,
-                 *, output_resolution: tuple[int, int] | None = None) -> None:
+    def save_png(
+        self,
+        path: str | Path,
+        export_size: int | None = None,
+        *,
+        output_resolution: tuple[int, int] | None = None,
+    ) -> None:
         if export_size is not None and output_resolution is not None:
             raise ValueError("choose export size or output resolution, not both")
         # 明示した解像度では保持フィールドを直接描画し、省略時は分割表示を含む画像を使う。
@@ -567,7 +622,9 @@ class LayeredPixelCanvas:
     # }
     def to_source(self) -> dict[str, Any]:
         return {
-            "version": 2, "canvas_size": self.width, "resolution": list(self.resolution),
+            "version": 2,
+            "canvas_size": self.width,
+            "resolution": list(self.resolution),
             "active_layer": self.active_layer,
             "layers": [
                 {

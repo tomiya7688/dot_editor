@@ -52,7 +52,7 @@ pixel = commands.execute("sample", x=4, y=3)
 | `inspect` / `inspect_sample` | `inspect` | 状態表示に利用可能 |
 | `save` / `load` | project入出力 | プロジェクト保存/読込 |
 | `export_png` | `export` | PNG保存 |
-| `import_image` | `--import-image` | 画像読込 |
+| `import_image` | `--import-image` | 画像を通常レイヤーとして追加 |
 
 GUIにだけ存在する編集データはありません。表示サイズ、ズーム、パン、ファイル選択ダイアログ、ツール選択などの表示/UI状態だけをGUI側で管理します。
 

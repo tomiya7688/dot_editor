@@ -256,10 +256,10 @@ def random_image(rng, size, mode):
 
 
 # {
-#   責務: [check_import: import imageの結果がPython版のimport_imageと画素で一致するか確認する]
+#   責務: [check_import: import imageの結果（通常レイヤーの追加）がPython版のimport_imageと一致するか確認する]
 #   処理: [
 #     1: 縮小・拡大なし・縦横比違い・極端な比・各モードの画像をPillowでPNGに書く
-#     2: Rust CLIで取り込んで書き出した画素と、Pythonの結果を比べる（透明度は全画素、色は透明でない画素）
+#     2: 背景の(0,0)を塗った作品へRust CLIで取り込み、層の構成と既存の画素の保持を確認し、書き出した合成画素（背景は他に透明なので画像レイヤーと同じ）をPython版（LayeredPixelCanvas.import_image）の画像レイヤーと比べる（透明度は全画素、色は透明でない画素）
 #   ]
 #   引数: [
 #     binary: 実行ファイルのパス
@@ -298,10 +298,21 @@ def check_import(binary, folder):
         run_cli(
             binary, project, "project", "new", "--resolution", *map(str, canvas_size), "--force"
         )
+        run_cli(binary, project, "pixel", "paint", "0", "0", "#112233")
         run_cli(binary, project, "import", "image", "-i", str(source))
+        info = run_cli(binary, project, "layer", "list")
+        names = [layer["name"] for layer in info["result"]["layers"]]
+        assert names == ["背景", "画像"], (image_size, canvas_size, mode, names)
+        kept = run_cli(binary, project, "pixel", "sample", "0", "0")
+        assert kept["result"]["rgba"] == [0x11, 0x22, 0x33, 255], kept
+        # 合成の比較は、背景の塗り画素が画像の半透明と混ざらないよう、背景を非表示にして行う。
+        run_cli(binary, project, "layer", "visibility", "off", "--layer", "背景")
         rust = export_rows(binary, project, folder / "imported.png")
-        backend = PixelCanvas(*canvas_size)
+        backend = LayeredPixelCanvas(*canvas_size)
         backend.import_image(source)
+        assert list(backend.layers) == ["背景", "画像"], (image_size, canvas_size, mode)
+        assert backend.active_layer == "背景", (image_size, canvas_size, mode)
+        backend = backend.layers["画像"]
         label = (image_size, canvas_size, mode)
         assert len(rust) == canvas_size[1] and len(rust[0]) == canvas_size[0], label
         for y in range(canvas_size[1]):

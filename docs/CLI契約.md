@@ -64,7 +64,7 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
 | `export render -o PATH [--size N \| --resolution W H]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
-| `import image -i PATH` | 編集 | PNGを読み込み、作品全体を背景1層の画像へ置き換えます（下の「PNGの取込（`import image`）」）。 |
+| `import image -i PATH` | 編集 | PNGを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 
 座標は0から始まる整数です。小数・負数・数字以外は使い方の誤りになります。色は`#RRGGBB`または`#RRGGBBAA`です。画素・細部の操作は、選択中の層だけに作用します。`--layer`を省略したときの対象も選択中の層です。
@@ -148,13 +148,13 @@ WebPは未対応です（単位Cで扱います）。HEICは対象外です（[�
 
 ## PNGの取込（`import image`）
 
-`pixel-cli import image -i PATH --project art.json`は、PNGを読んで**作品全体を置き換え**ます（参照実装 `PixelBackend.import_image` と同じ）。キャンバスの解像度は変えず、すべてのレイヤーを捨てて、画像だけの背景1層にします。レイヤー単位の取込は未提供です。ファイルの形式は拡張子ではなく内容で判定します。復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
+`pixel-cli import image -i PATH --project art.json`は、PNGを読んで、**通常のレイヤーを1つ最上位へ追加**します（Python版の`edit --import-image`と同じ）。キャンバスの解像度・既存のレイヤー・選択は変えません。追加するレイヤーは背景ではない通常のレイヤーで、名前は「画像」（使われていれば「画像2」「画像3」…）です。画像の透明な部分はそのレイヤーの透明で、下のレイヤーの絵を消しません。既存のレイヤーへの取込は未提供です。ファイルの形式は拡張子ではなく内容で判定します。復号は自前のPNG復号器（`hyper_dot_core::png_import::decode_png`）で、非インターレースのPNG（全ての色種別・ビット深度、tRNS）に対応します。
 
 | 項目 | 内容 |
 | --- | --- |
 | 引数 | `-i`/`--input PATH`（必須。無ければ使い方の誤りで終了値2）。共通の`--project`・`--dry-run`・`--if-revision`・`--lock-timeout`が使えます |
 | 合わせ方 | 拡大しません。縦横比を保って最近傍で縮小し、透明なキャンバスの中央（切り捨て）へ置きます。参照実装と同じ丸め（偶数丸め）と最近傍の位置（Pillowと同じ倍精度）です |
-| 成功 | 終了値0。`result`は`input`・`source_size`（画像の幅と高さ）・`size`（キャンバス）・`layers`・`changed`（常にtrue）、`revision`、`saved` |
+| 成功 | 終了値0。`result`は`input`・`source_size`（画像の幅と高さ）・`size`（キャンバス）・`layers`（追加後のレイヤー一覧。数は取込前より1つ多い）・`changed`（常にtrue）、`revision`、`saved` |
 | `--dry-run` | 復号と合わせまでを行い、保存しません（`saved`はfalse） |
 | `batch apply` | `import.image`のopは受け付けません（ファイル読込と復号が件数分に増えるため） |
 | 上限 | 画像の幅・高さは各4096以下、総画素数は4,194,304以下、入力は64 MiB以下（読む前に確認）、展開後は64 MiB以下 |

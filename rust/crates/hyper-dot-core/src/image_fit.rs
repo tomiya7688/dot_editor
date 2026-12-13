@@ -1,9 +1,12 @@
 //! 取り込んだ画像をキャンバスへ合わせる（参照実装 `PixelBackend.import_image` と同じ規則）。
 
-use crate::canvas::Canvas;
+use crate::layer_error::LayerError;
 use crate::layered_canvas::LayeredCanvas;
 use crate::raster::{Raster, RasterError};
 use crate::resolution::Resolution;
+
+/// 取り込んだ画像のレイヤーに付ける基本の名前。
+const IMAGE_LAYER_NAME: &str = "画像";
 
 /// {
 ///   責務: [fit_dimensions: 画像をキャンバスへ収める縮小後の大きさを求める（拡大はしない）]
@@ -81,24 +84,43 @@ pub fn fit_image(image: &Raster, canvas: Resolution) -> Result<Raster, RasterErr
 }
 
 /// {
-///   責務: [replace_with_image: 画像を背景1層のみの作品として作る（作品全体の置き換え）]
+///   責務: [image_layer_name: 既存の名前と重ならない画像レイヤー名を決める]
 ///   処理: [
-///     1: 画像をキャンバスの解像度へ合わせる
-///     2: 合わせた結果を背景1層の履歴なしの作品にする
+///     1: 「画像」が空いていればそれを使う
+///     2: 使われていれば「画像2」「画像3」…と、最初に空いた名前を使う
 ///   ]
 ///   引数: [
-///     image: 取り込んだRGBA画像
-///     canvas: 置き換え前の作品の解像度（保たれる）
+///     existing: 既存のレイヤー名
 ///   ]
-///   戻り値: [新しい作品、確保できなければ失敗]
+///   戻り値: [重ならないレイヤー名]
 /// }
-pub fn replace_with_image(
-    image: &Raster,
-    canvas: Resolution,
-) -> Result<LayeredCanvas, RasterError> {
-    Ok(LayeredCanvas::from_canvas(Canvas::from_raster(fit_image(
-        image, canvas,
-    )?)))
+fn image_layer_name(existing: &[&str]) -> String {
+    let mut name = IMAGE_LAYER_NAME.to_owned();
+    let mut number = 2_u32;
+    while existing.contains(&name.as_str()) {
+        name = format!("{IMAGE_LAYER_NAME}{number}");
+        number += 1;
+    }
+    name
+}
+
+/// {
+///   責務: [add_image_layer: 画像を通常のレイヤーとして最上位へ追加する]
+///   処理: [
+///     1: 画像を作品の解像度へ合わせる（縮小・中央配置・拡大なし）
+///     2: 重ならない名前で通常の（背景でない）レイヤーを最上位へ追加し、追加前の状態を履歴へ記録する
+///     3: 既存のレイヤー・解像度・選択は変えない。失敗した場合は作品を変えない
+///   ]
+///   引数: [
+///     document: 変更する作品
+///     image: 取り込んだRGBA画像
+///   ]
+///   戻り値: [成功時は単位値、確保・層数上限の失敗は作品を変えずエラー]
+/// }
+pub fn add_image_layer(document: &mut LayeredCanvas, image: &Raster) -> Result<(), LayerError> {
+    let fitted = fit_image(image, document.resolution())?;
+    let name = image_layer_name(&document.layer_names());
+    document.add_raster_layer(&name, fitted)
 }
 
 #[cfg(test)]
@@ -199,18 +221,54 @@ mod tests {
     }
 
     /// {
-    ///   責務: [replace_keeps_resolution_with_one_layer: 置き換え後は解像度が保たれ背景1層になる]
+    ///   責務: [add_layer_keeps_existing_and_selection: 画像が最上位の通常レイヤーとして加わり、既存が残る]
     ///   処理: [
-    ///     1: 結果の解像度とレイヤー数を確認する
+    ///     1: 背景に1画素を塗った作品へ2x2の画像を追加する
+    ///     2: 層数・名前・解像度・選択・背景の画素・透明部分を確認し、Undoで元へ戻ることを確認する
     ///   ]
     ///   引数: []
     ///   戻り値: [なし]
     /// }
     #[test]
-    fn replace_keeps_resolution_with_one_layer() {
+    fn add_layer_keeps_existing_and_selection() {
         let canvas = Resolution::new(6, 4).unwrap();
-        let document = replace_with_image(&gradient(2, 2), canvas).unwrap();
+        let mut document = LayeredCanvas::new(canvas).unwrap();
+        document
+            .paint(
+                0,
+                0,
+                [1, 2, 3, 255],
+                crate::resolution_field::DetailPolicy::Preserve,
+            )
+            .unwrap();
+        let mut image = Raster::new(Resolution::new(2, 2).unwrap()).unwrap();
+        image.paint(0, 0, [9, 9, 9, 255]);
+        add_image_layer(&mut document, &image).unwrap();
         assert_eq!(document.resolution(), canvas);
-        assert_eq!(document.layer_names().len(), 1);
+        assert_eq!(document.layer_names(), ["背景", "画像"]);
+        assert_eq!(document.active_layer(), "背景");
+        assert_eq!(
+            document.layer("背景").unwrap().sample(0, 0).unwrap(),
+            [1, 2, 3, 255]
+        );
+        let top = document.layer("画像").unwrap();
+        assert_eq!(top.sample(2, 1).unwrap(), [9, 9, 9, 255]);
+        assert_eq!(top.sample(3, 1).unwrap()[3], 0);
+        assert!(document.undo().unwrap());
+        assert_eq!(document.layer_names(), ["背景"]);
+    }
+
+    /// {
+    ///   責務: [image_layer_names_do_not_collide: 画像レイヤー名が既存と重ならない]
+    ///   処理: [
+    ///     1: 「画像」「画像2」が使われている場合に「画像3」になることを確認する
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし]
+    /// }
+    #[test]
+    fn image_layer_names_do_not_collide() {
+        assert_eq!(image_layer_name(&["背景"]), "画像");
+        assert_eq!(image_layer_name(&["背景", "画像", "画像2"]), "画像3");
     }
 }

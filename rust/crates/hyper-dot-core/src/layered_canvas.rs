@@ -4,8 +4,9 @@
 //! names and resolution changes are all recorded as whole-document snapshots,
 //! so one undo step never leaves layers in different states.
 
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, CanvasError};
 use crate::layer_error::LayerError;
+use crate::raster::Raster;
 use crate::resolution::Resolution;
 
 pub(crate) const HISTORY_LIMIT: usize = 50;
@@ -285,6 +286,42 @@ impl LayeredCanvas {
             visible: true,
         });
         self.active = self.layers.len() - 1;
+        self.record(before);
+        Ok(())
+    }
+
+    /// {
+    ///   責務: [add_raster_layer: 画素を置いた通常のレイヤーを最上層へ追加する（選択は変えない）]
+    ///   処理: [
+    ///     1: 名前・重複・層数上限・解像度の一致を検証する
+    ///     2: 履歴枠を先に確保し、追加前の状態を記録して最上層へ追加する
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///     name: 前後の空白を除いて使う新しい名前
+    ///     raster: 作品と同じ解像度のラスタ
+    ///   ]
+    ///   戻り値: [成功時は単位値、検証や確保に失敗すれば状態を変えずエラー]
+    /// }
+    pub fn add_raster_layer(&mut self, name: &str, raster: Raster) -> Result<(), LayerError> {
+        let clean = Self::clean_name(name)?;
+        if self.layers.iter().any(|entry| entry.name == clean) {
+            return Err(LayerError::DuplicateName(clean.to_owned()));
+        }
+        if self.layers.len() >= MAX_LAYERS {
+            return Err(LayerError::TooManyLayers);
+        }
+        // 解像度の不一致は大きさの不正として拒否する。
+        if raster.resolution() != self.resolution() {
+            return Err(LayerError::Canvas(CanvasError::InvalidRegionSize));
+        }
+        self.reserve_history_slot()?;
+        let before = self.snapshot();
+        self.layers.push(LayerEntry {
+            name: clean.to_owned(),
+            canvas: Canvas::from_raster(raster),
+            visible: true,
+        });
         self.record(before);
         Ok(())
     }
