@@ -20,6 +20,7 @@ mod document_summary;
 mod export_commands;
 mod global_options;
 mod help_text;
+mod import_commands;
 mod layer_commands;
 mod parsed_command;
 mod pixel_commands;

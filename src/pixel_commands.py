@@ -124,8 +124,13 @@ def save_project(canvas: Canvas, path: str | Path) -> None:
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="\n", dir=target.parent,
-            prefix=f".{target.name}.", suffix=".tmp", delete=False,
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
         ) as stream:
             temporary = Path(stream.name)
             stream.write(content)
@@ -180,9 +185,7 @@ class PixelCommandAPI:
     def new(
         cls, width: int = 16, height: int | None = None, *, layered: bool = False
     ) -> "PixelCommandAPI":
-        model: Canvas = (
-            LayeredPixelCanvas(width, height) if layered else PixelCanvas(width, height)
-        )
+        model: Canvas = LayeredPixelCanvas(width, height) if layered else PixelCanvas(width, height)
         return cls(model)
 
     # {
@@ -244,8 +247,7 @@ class PixelCommandAPI:
         py = PixelCommandAPI._require_integer(y, "pixel coordinates")
         if not (0 <= px < canvas.width and 0 <= py < canvas.height):
             raise ValueError(
-                f"pixel coordinate ({px}, {py}) outside "
-                f"{canvas.width}x{canvas.height}"
+                f"pixel coordinate ({px}, {py}) outside {canvas.width}x{canvas.height}"
             )
         return px, py
 
@@ -308,7 +310,9 @@ class PixelCommandAPI:
     #   戻り値: [解像度が変化した場合はTrue、それ以外はFalse]
     # }
     def set_resolution(
-        self, width: int, height: int | None = None,
+        self,
+        width: int,
+        height: int | None = None,
         detail_policy: DetailPolicy = "preserve",
     ) -> bool:
         return self.canvas.set_resolution(width, height, detail_policy=detail_policy)
@@ -352,9 +356,7 @@ class PixelCommandAPI:
     #   引数: [x: 左上の横座標, y: 左上の縦座標, width: 領域幅, height: 領域高さ]
     #   戻り値: [分割されたセル数]
     # }
-    def split_region(
-        self, x: object, y: object, width: object, height: object
-    ) -> int:
+    def split_region(self, x: object, y: object, width: object, height: object) -> int:
         px, py, region_width, region_height = self._region(x, y, width, height)
         # 共有APIでセルごとに確定せず、バックエンドの一括更新へ委譲する。
         return self.canvas.split_region(px, py, region_width, region_height)
@@ -365,14 +367,10 @@ class PixelCommandAPI:
     #   引数: [x: 横座標, y: 縦座標, detail_policy: 折りたたみ時の細部保持・破棄方針]
     #   戻り値: [セルが変化した場合はTrue、それ以外はFalse]
     # }
-    def collapse(
-        self, x: object, y: object, detail_policy: DetailPolicy = "preserve"
-    ) -> bool:
+    def collapse(self, x: object, y: object, detail_policy: DetailPolicy = "preserve") -> bool:
         px, py = self._point(x, y)
         PixelCanvas._validate_detail_policy(detail_policy)
-        return self.canvas.collapse_cell(
-            px, py, discard_detail=detail_policy == "discard"
-        )
+        return self.canvas.collapse_cell(px, py, discard_detail=detail_policy == "discard")
 
     # {
     #   責務: [paint: 親画素または指定した子画素に色を描く]
@@ -384,13 +382,20 @@ class PixelCommandAPI:
     #   戻り値: [画素が変化した場合はTrue、それ以外はFalse]
     # }
     def paint(
-        self, x: object, y: object, color: Sequence[int], *,
+        self,
+        x: object,
+        y: object,
+        color: Sequence[int],
+        *,
         child: Sequence[object] | None = None,
         detail_policy: DetailPolicy = "preserve",
     ) -> bool:
         px, py = self._point(x, y)
         return self.canvas.paint(
-            px, py, self._color(color), child=self._child(child),
+            px,
+            py,
+            self._color(color),
+            child=self._child(child),
             detail_policy=detail_policy,
         )
 
@@ -404,13 +409,20 @@ class PixelCommandAPI:
     #   戻り値: [画素が変化した場合はTrue、それ以外はFalse]
     # }
     def erase(
-        self, x: object, y: object, *,
+        self,
+        x: object,
+        y: object,
+        *,
         child: Sequence[object] | None = None,
         detail_policy: DetailPolicy = "preserve",
     ) -> bool:
         px, py = self._point(x, y)
         return self.canvas.paint(
-            px, py, (0, 0, 0, 0), erase=True, child=self._child(child),
+            px,
+            py,
+            (0, 0, 0, 0),
+            erase=True,
+            child=self._child(child),
             detail_policy=detail_policy,
         )
 
@@ -421,13 +433,15 @@ class PixelCommandAPI:
     #   戻り値: [変更された画素数]
     # }
     def fill(
-        self, x: object, y: object, color: Sequence[int], *,
+        self,
+        x: object,
+        y: object,
+        color: Sequence[int],
+        *,
         detail_policy: DetailPolicy = "preserve",
     ) -> int:
         px, py = self._point(x, y)
-        return self.canvas.fill(
-            px, py, self._color(color), detail_policy=detail_policy
-        )
+        return self.canvas.fill(px, py, self._color(color), detail_policy=detail_policy)
 
     # {
     #   責務: [sample: 指定位置の色を作品または特定レイヤーから取得する]
@@ -439,7 +453,10 @@ class PixelCommandAPI:
     #   戻り値: [取得したRGBA色]
     # }
     def sample(
-        self, x: object, y: object, *,
+        self,
+        x: object,
+        y: object,
+        *,
         child: Sequence[object] | None = None,
         layer: str | None = None,
     ) -> Color:
@@ -459,28 +476,21 @@ class PixelCommandAPI:
     #   引数: [x: 左上の横座標, y: 左上の縦座標, width: 領域幅, height: 領域高さ]
     #   戻り値: [細部を破棄したセル数]
     # }
-    def discard_detail(
-        self, x: object, y: object, width: object = 1, height: object = 1
-    ) -> int:
+    def discard_detail(self, x: object, y: object, width: object = 1, height: object = 1) -> int:
         region = self._region(x, y, width, height)
         return self.canvas.discard_detail(*region)
 
     # {
-    #   責務: [import_image: 画像ファイルをアクティブな作品へ読み込む]
+    #   責務: [import_image: 画像ファイルを通常のレイヤーとして作品へ追加する]
     #   処理: [
-    #     1: レイヤー付き作品ならアクティブレイヤーを対象にする
-    #     2: 単一作品なら自身を対象にして画像を読み込む
+    #     1: レイヤー付き作品なら最上層へ画像のレイヤーを追加する（既存のレイヤー・解像度・選択は変えない）,
+    #     2: 単一作品なら自身の画素へ読み込む
     #   ]
     #   引数: [source: 読み込む画像ファイルのパス]
     #   戻り値: [読込成功時はTrue。失敗時はバックエンド例外を送出する]
     # }
     def import_image(self, source: str | Path) -> bool:
-        target = (
-            self.canvas.active
-            if isinstance(self.canvas, LayeredPixelCanvas)
-            else self.canvas
-        )
-        target.import_image(source)
+        self.canvas.import_image(source)
         return True
 
     # {
@@ -573,32 +583,30 @@ class PixelCommandAPI:
         for name, layer in entries:
             cells = layer.detail_cells()
             expanded = sum(bool(cell["expanded"]) for cell in cells)
-            layers.append({
-                "name": name,
-                "visible": (
-                    self.canvas.layer_visibility.get(name, True)
-                    if isinstance(self.canvas, LayeredPixelCanvas)
-                    else True
-                ),
-                "retained_detail_cells": len(cells),
-                "expanded_cells": expanded,
-                "collapsed_detail_cells": len(cells) - expanded,
-                "detail_cells": cells,
-                "retained_resolution": list(layer.retained_resolution),
-                "retained_patch_count": layer.retained_patch_count,
-            })
+            layers.append(
+                {
+                    "name": name,
+                    "visible": (
+                        self.canvas.layer_visibility.get(name, True)
+                        if isinstance(self.canvas, LayeredPixelCanvas)
+                        else True
+                    ),
+                    "retained_detail_cells": len(cells),
+                    "expanded_cells": expanded,
+                    "collapsed_detail_cells": len(cells) - expanded,
+                    "detail_cells": cells,
+                    "retained_resolution": list(layer.retained_resolution),
+                    "retained_patch_count": layer.retained_patch_count,
+                }
+            )
         return {
             "schema_version": 1,
-            "project_type": (
-                "layered" if isinstance(self.canvas, LayeredPixelCanvas) else "flat"
-            ),
+            "project_type": ("layered" if isinstance(self.canvas, LayeredPixelCanvas) else "flat"),
             "resolution": list(self.canvas.resolution),
             "native_resolution": list(self.canvas.native_resolution),
             "retained_resolution": list(self.canvas.retained_resolution),
             "active_layer": (
-                self.canvas.active_layer
-                if isinstance(self.canvas, LayeredPixelCanvas)
-                else None
+                self.canvas.active_layer if isinstance(self.canvas, LayeredPixelCanvas) else None
             ),
             "has_detail": self.canvas.has_detail,
             "has_refinements": self.canvas.has_refinements,
@@ -616,7 +624,10 @@ class PixelCommandAPI:
     #   戻り値: [作品状態と採色結果を含むJSON互換辞書]
     # }
     def inspect_sample(
-        self, x: object, y: object, *,
+        self,
+        x: object,
+        y: object,
+        *,
         child: Sequence[object] | None = None,
         layer: str | None = None,
     ) -> dict[str, Any]:
@@ -631,14 +642,16 @@ class PixelCommandAPI:
             sample_canvas = self.canvas
         px, py = self._point_for(sample_canvas, x, y)
         layer_name = (
-            layer if layer is not None
+            layer
+            if layer is not None
             else self.canvas.active_layer
             if isinstance(self.canvas, LayeredPixelCanvas)
             else None
         )
         color = self.sample(px, py, child=child, layer=layer)
         report["sample"] = {
-            "x": px, "y": py,
+            "x": px,
+            "y": py,
             "child": list(child) if child is not None else None,
             "layer": layer_name,
             "rgba": list(color),
@@ -665,12 +678,13 @@ class PixelCommandAPI:
     #   戻り値: [なし。出力失敗時は例外を送出する]
     # }
     def export_png(
-        self, path: str | Path, export_size: int | None = None, *,
+        self,
+        path: str | Path,
+        export_size: int | None = None,
+        *,
         output_resolution: tuple[int, int] | None = None,
     ) -> None:
-        self.canvas.save_png(
-            path, export_size, output_resolution=output_resolution
-        )
+        self.canvas.save_png(path, export_size, output_resolution=output_resolution)
 
     # {
     #   責務: [execute: 名前で指定された操作を自動化向けに実行する]

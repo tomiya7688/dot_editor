@@ -55,6 +55,7 @@ description: Hyper Dot Editorのドット絵プロジェクトを、画面を使
 | `layer visibility on\|off [--layer NAME]` | 表示・非表示。 |
 | `layer list` | 下の層から順に一覧する。 |
 | `export render -o PATH [--size N \| --resolution W H]` | 見えている層を重ねてPNGにする。 |
+| `import image -i PATH` | PNGを、拡大せず縦横比を保って縮小し中央に置き、通常のレイヤーとして最上位へ追加する（解像度・既存のレイヤー・選択は変わらない。透明部分は下の絵を消さない）。壊れた画像は`invalid_image`、PNG以外・非対応は`unsupported_image`、上限超えは`resource_limit`で、作品は変わらない。 |
 | `status` | 解像度・選択中の層・層の一覧をまとめて見る。 |
 | `batch apply --file PATH` | JSONに書いた複数の編集（`pixel.paint`など）を順に適用し、全部成功したときだけ1回保存する。1件でも失敗したら何も保存せず、`details.failed_index`で場所を返す。 |
 

@@ -17,7 +17,7 @@ pub struct CommandDoc {
 }
 
 /// すべてのコマンドの日本語説明。コマンドとの過不足はテストで検査する。
-pub static DOCS: [CommandDoc; 23] = [
+pub static DOCS: [CommandDoc; 24] = [
     CommandDoc {
         id: "project.new",
         summary_ja: "新しい空のプロジェクトを作る。既存のファイルは--forceなしでは置き換えない",
@@ -145,6 +145,12 @@ pub static DOCS: [CommandDoc; 23] = [
         example_ja: "64x64のPNGに書き出す",
     },
     CommandDoc {
+        id: "import.image",
+        summary_ja: "PNG画像を、縦横比を保って縮小し（拡大しない）中央に置き、通常のレイヤーとして最上位へ追加する。解像度・既存のレイヤー・選択は変わらない",
+        example: &["import", "image", "-i", "character.png"],
+        example_ja: "character.pngをレイヤーとして追加する",
+    },
+    CommandDoc {
         id: "status",
         summary_ja: "解像度・選択中の層・層の一覧とrevisionをまとめて見る",
         example: &["status"],
@@ -225,6 +231,10 @@ pub fn option_ja(name: &str) -> Option<(&'static str, &'static str)> {
         "--output" => (
             "path",
             "書き出すファイル（必須。.png・.bmp・.jpg/.jpeg・.gifで形式を選ぶ。それ以外はPNG）",
+        ),
+        "--input" => (
+            "path",
+            "取り込むPNGファイル（必須。拡張子ではなく内容で判定する）",
         ),
         "--file" => ("path", "編集の一覧を書いたJSONファイル（必須）"),
         _ => return None,

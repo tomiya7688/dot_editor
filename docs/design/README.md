@@ -21,7 +21,7 @@
 | #32 #33 | 別名、SKILL.md、リリースバイナリのE2E | [別名・SKILL.md・E2E](cli-alias-skill-e2e.md) | 実装済み |
 | #38 | 3 OSの単体実行ファイル配布 | [配布の設計](release-distribution.md) | 一部実装（3 OSのビルド・アーカイブ・展開後E2Eまで。署名・公開・サイズ測定は未実装） |
 | #63 | 同時編集の保護（revisionと排他保存） | [保存安全性](cli-concurrency.md) | 一部実装（revision・ロック・置換禁止の新規作成・unsafe_path） |
-| #148 #152 | Rust版CLIのPNG読込（復号器と`import image`） | [PNG読込](cli-import-image.md) | 設計案（未実装） |
+| #148 #152 | Rust版CLIのPNG読込（復号器と`import image`） | [PNG読込](cli-import-image.md) | IM1・IM2 実装済み |
 | #64 | 順序付きの原子的バッチ編集 | [バッチAPI](cli-batch.md) | 実装済み（B1〜B5。メモリは未測定） |
 | #66 | コマンド表の自動生成と同梱 | [コマンド表の同梱](command-reference-delivery.md)、[スキーマ](catalog-schema-v1.json) | 実装済み（Rust表・Python表・Windows ZIP・wheel/sdist・Rustアーカイブへ同梱。署名後の最終配布物の照合のみ#55待ち） |
 | — | 3実装（Python・Rust・Godot）の機能対等、Rust版GUI | [機能対等とRust版GUI](gui-parity.md) | 設計案（Rust版GUIの第1段階は`rust/crates/hyper-dot-gui/`に実装済み） |
@@ -55,7 +55,7 @@
 | --- | --- | --- | --- |
 | #67 | [軽量GUI](lightweight-gui.md) | #115 GUI-A、#116 GUI-B、#117 GUI-C、#129 GUI-D、#113 起動確認 | #113・#115・#116・#117・#129は完了 |
 | #63 | [保存安全性](cli-concurrency.md) | #118 障害注入検証（C4）、#119 3 OSの実機検証（C5） | #118は大半が完了（残りは保存の段階を指定したkill等、安全な注入手段が要る項目）。#119は未実装 |
-| #148 | [PNG読込](cli-import-image.md) | #152 IM1 復号器、#148 IM2 `import image` | 未実装（設計案） |
+| #148 | [PNG読込](cli-import-image.md) | #152 IM1 復号器、#148 IM2 `import image` | 実装済み |
 | #69 | [描画AI設計書](../dot-editor-ai/設計書.md) | #120〜#127、#130、#131（P5-01〜P5-10） | 未実装・保留（P4。本体v1の完了前に学習の実装を始めない。別リポジトリへの移管時にURLを対応づける） |
 
 ## 履歴

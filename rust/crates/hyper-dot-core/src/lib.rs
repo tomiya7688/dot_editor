@@ -13,6 +13,7 @@ mod field_patch;
 mod flood_region;
 pub mod image_codec_error;
 mod image_export;
+pub mod image_fit;
 pub mod image_import;
 pub mod layer_error;
 pub mod layered_canvas;

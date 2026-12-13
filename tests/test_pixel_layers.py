@@ -101,14 +101,21 @@ else:
     raise AssertionError("non-boolean layer visibility must be rejected")
 
 # 旧形式で可視状態が省略されたレイヤーは、既定で表示される。
-legacy_visibility = LayeredPixelCanvas.from_source({
-    "canvas_size": 2,
-    "active_layer": "背景",
-    "layers": [{"name": "背景", "source": {
+legacy_visibility = LayeredPixelCanvas.from_source(
+    {
         "canvas_size": 2,
-        "pixels": [[None, None], [None, None]],
-    }}],
-})
+        "active_layer": "背景",
+        "layers": [
+            {
+                "name": "背景",
+                "source": {
+                    "canvas_size": 2,
+                    "pixels": [[None, None], [None, None]],
+                },
+            }
+        ],
+    }
+)
 assert legacy_visibility.is_layer_visible("背景")
 
 # 保存したレイヤー合成をPNGへ出力し、寸法と子画素の色を確認する。
@@ -184,6 +191,7 @@ def expect_invalid(source):
         return
     raise AssertionError("invalid layered project must be rejected")
 
+
 # 次の入力群で重複名・空名・不正な選択先・レイヤー間の寸法不整合を拒否する。
 base_layer = {
     "canvas_size": 2,
@@ -241,5 +249,36 @@ expect_invalid(
         "layers": [{"name": "背景", "source": base_layer}],
     }
 )
+
+# 画像の取込は、通常のレイヤーを最上層へ追加する（既存の層・解像度・選択は変えず、透明は透明のまま）。
+imported = LayeredPixelCanvas(4)
+imported.paint(0, 0, (1, 2, 3, 255))
+imported.add_layer("上")
+imported.select_layer("背景")
+before_import = imported.to_source()
+picture = Image.new("RGBA", (2, 2))
+picture.putpixel((0, 0), (9, 9, 9, 255))
+assert imported.import_image(picture) == "画像"
+assert list(imported.layers) == ["背景", "上", "画像"]
+assert imported.resolution == (4, 4) and imported.active_layer == "背景"
+assert imported.layers["背景"].sample(0, 0) == (1, 2, 3, 255)
+assert imported.layers["画像"].sample(1, 1) == (9, 9, 9, 255)
+assert imported.layers["画像"].sample(2, 1)[3] == 0
+assert imported.is_layer_visible("画像")
+assert imported.import_image(picture) == "画像2"
+imported.undo()
+imported.undo()
+assert imported.to_source() == before_import
+# 壊れた画像は作品を変えない。
+with TemporaryDirectory() as broken_folder:
+    broken = Path(broken_folder) / "broken.png"
+    broken.write_bytes(b"not a png")
+    try:
+        imported.import_image(broken)
+    except Exception:
+        pass
+    else:
+        raise AssertionError("broken image must fail")
+assert imported.to_source() == before_import
 
 print("layer backend ok")

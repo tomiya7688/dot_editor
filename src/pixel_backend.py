@@ -8,8 +8,17 @@ from typing import Any, Literal
 from PIL import Image
 
 from resolution_field import (
-    MAX_DIMENSION, MAX_PIXELS, ResolutionField, Box, cell_box, intersection,
-    resolution, encoded_color, decoded_color, image_source, source_image,
+    MAX_DIMENSION,
+    MAX_PIXELS,
+    ResolutionField,
+    Box,
+    cell_box,
+    intersection,
+    resolution,
+    encoded_color,
+    decoded_color,
+    image_source,
+    source_image,
 )
 
 Color = tuple[int, int, int, int]
@@ -228,7 +237,7 @@ class PixelCanvas:
     # }
     def _snapshot(self) -> None:
         self._history.append(self._state())
-        del self._history[:-self.HISTORY_LIMIT]
+        del self._history[: -self.HISTORY_LIMIT]
         self._future.clear()
 
     # {
@@ -251,8 +260,11 @@ class PixelCanvas:
     # }
     @property
     def _expanded_cells(self) -> set[tuple[int, int]]:
-        return {(x, y) for (w, h, x, y), (_, expanded) in self._splits.items()
-                if (w, h) == self.resolution and expanded}
+        return {
+            (x, y)
+            for (w, h, x, y), (_, expanded) in self._splits.items()
+            if (w, h) == self.resolution and expanded
+        }
 
     # {
     #   責務: [_refined_cells: 現在の解像度に属する分割画素の子色を構成する]
@@ -262,9 +274,14 @@ class PixelCanvas:
     # }
     @property
     def _refined_cells(self) -> RefinedCells:
-        return {(x, y): [[self._field.sample(*self._center(self._box(x, y, (cx, cy))))
-                          for cx in range(2)] for cy in range(2)]
-                for w, h, x, y in self._splits if (w, h) == self.resolution}
+        return {
+            (x, y): [
+                [self._field.sample(*self._center(self._box(x, y, (cx, cy)))) for cx in range(2)]
+                for cy in range(2)
+            ]
+            for w, h, x, y in self._splits
+            if (w, h) == self.resolution
+        }
 
     # {
     #   責務: [has_refinements: 現在の解像度に展開済みの細分画素があるか調べる]
@@ -285,9 +302,15 @@ class PixelCanvas:
     @property
     def has_detail(self) -> bool:
         rw, rh = self._field.retained_resolution
-        return bool(self._splits) or rw > self.width or rh > self.height or any(
-            (v * (self.width if i % 2 == 0 else self.height)).denominator != 1
-            for tile in self._field.tiles for i, v in enumerate(tile.clip)
+        return (
+            bool(self._splits)
+            or rw > self.width
+            or rh > self.height
+            or any(
+                (v * (self.width if i % 2 == 0 else self.height)).denominator != 1
+                for tile in self._field.tiles
+                for i, v in enumerate(tile.clip)
+            )
         )
 
     # {
@@ -317,9 +340,11 @@ class PixelCanvas:
     #   戻り値: [細部セルの座標・展開状態を持つ辞書のリスト]
     # }
     def detail_cells(self) -> list[dict[str, Any]]:
-        return [{"x": x, "y": y, "expanded": expanded}
-                for (w, h, x, y), (_, expanded) in sorted(self._splits.items())
-                if (w, h) == self.resolution]
+        return [
+            {"x": x, "y": y, "expanded": expanded}
+            for (w, h, x, y), (_, expanded) in sorted(self._splits.items())
+            if (w, h) == self.resolution
+        ]
 
     # {
     #   責務: [native_resolution: 分割状態を含む自然な出力解像度を返す]
@@ -373,8 +398,11 @@ class PixelCanvas:
             if overlap == split_box:
                 return True
             center = self._center(split_box)
-            if (box[0] <= center[0] < box[2] and box[1] <= center[1] < box[3]
-                    and base != self._field.sample(*center)):
+            if (
+                box[0] <= center[0] < box[2]
+                and box[1] <= center[1] < box[3]
+                and base != self._field.sample(*center)
+            ):
                 return True
         return False
 
@@ -505,8 +533,13 @@ class PixelCanvas:
     #   戻り値: [編集後の空間フィールドと分割状態]
     # }
     def _edited(
-        self, field: ResolutionField, splits: dict[SplitKey, SplitState],
-        x: int, y: int, replacement: Color, child: ChildCoordinate | None,
+        self,
+        field: ResolutionField,
+        splits: dict[SplitKey, SplitState],
+        x: int,
+        y: int,
+        replacement: Color,
+        child: ChildCoordinate | None,
         policy: DetailPolicy,
     ) -> tuple[ResolutionField, dict[SplitKey, SplitState]]:
         box = self._box(x, y, child)
@@ -528,7 +561,10 @@ class PixelCanvas:
                     continue
                 center = self._center(self._key_box(split_key))
                 if box[0] <= center[0] < box[2] and box[1] <= center[1] < box[3]:
-                    splits[split_key] = (tuple(max(0, min(255, v + d)) for v, d in zip(base, delta)), expanded)
+                    splits[split_key] = (
+                        tuple(max(0, min(255, v + d)) for v, d in zip(base, delta)),
+                        expanded,
+                    )
         else:
             field = field.replace(box, replacement)
             if policy == "discard":
@@ -557,8 +593,15 @@ class PixelCanvas:
     #   引数: [x: 横座標, y: 縦座標, color: 描画色, erase: 透明色で消すか, child: 任意の子座標, detail_policy: 細部方針]
     #   戻り値: [画素が変化した場合はTrue、それ以外はFalse]
     # }
-    def paint(self, x: int, y: int, color: tuple[int, ...], erase: bool = False,
-              child: ChildCoordinate | None = None, detail_policy: DetailPolicy = "preserve") -> bool:
+    def paint(
+        self,
+        x: int,
+        y: int,
+        color: tuple[int, ...],
+        erase: bool = False,
+        child: ChildCoordinate | None = None,
+        detail_policy: DetailPolicy = "preserve",
+    ) -> bool:
         # Validate every option before building a replacement model state.
         policy = self._validate_detail_policy(detail_policy)
         replacement = (0, 0, 0, 0) if erase else self._normalize_color(color)
@@ -569,10 +612,16 @@ class PixelCanvas:
             if not self.is_split(x, y):
                 raise ValueError("child painting requires a split cell")
         current = self.sample(x, y, child)
-        has_detail = self.has_detail_at(x, y) if child is None else self._field.has_detail(self._box(x, y, child))
+        has_detail = (
+            self.has_detail_at(x, y)
+            if child is None
+            else self._field.has_detail(self._box(x, y, child))
+        )
         if current == replacement and not (policy == "discard" and has_detail):
             return False
-        field, splits = self._edited(self._field, dict(self._splits), x, y, replacement, child, policy)
+        field, splits = self._edited(
+            self._field, dict(self._splits), x, y, replacement, child, policy
+        )
         self._commit(field, splits)
         return True
 
@@ -604,8 +653,14 @@ class PixelCanvas:
     #   引数: [x: 起点の横座標, y: 起点の縦座標, color: 置換色, erase: 透明色で消すか, detail_policy: 細部方針]
     #   戻り値: [変更した論理画素数]
     # }
-    def fill(self, x: int, y: int, color: tuple[int, ...], erase: bool = False,
-             detail_policy: DetailPolicy = "preserve") -> int:
+    def fill(
+        self,
+        x: int,
+        y: int,
+        color: tuple[int, ...],
+        erase: bool = False,
+        detail_policy: DetailPolicy = "preserve",
+    ) -> int:
         policy = self._validate_detail_policy(detail_policy)
         replacement = (0, 0, 0, 0) if erase else self._normalize_color(color)
         if not self._in_bounds(x, y):
@@ -649,13 +704,17 @@ class PixelCanvas:
     #   戻り値: [細部を破棄した画素数]
     # }
     def discard_detail(self, x: int, y: int, width: int = 1, height: int = 1) -> int:
-        if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0):
+        if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
             raise ValueError("detail discard region must have positive integer width and height")
         if not self._in_bounds(x, y) or x + width > self.width or y + height > self.height:
             raise IndexError("detail discard region must fit inside the canvas")
         # Snapshot target colors before changing any overlapping retained detail.
-        targets = [(px, py, self.sample(px, py)) for py in range(y, y + height)
-                   for px in range(x, x + width) if self.has_detail_at(px, py)]
+        targets = [
+            (px, py, self.sample(px, py))
+            for py in range(y, y + height)
+            for px in range(x, x + width)
+            if self.has_detail_at(px, py)
+        ]
         if not targets:
             return 0
         # Prepare every replacement locally, then create only one undo entry.
@@ -666,24 +725,39 @@ class PixelCanvas:
         return len(targets)
 
     # {
-    #   責務: [import_image: 画像ファイルまたは画像オブジェクトを作品へ読み込む]
-    #   処理: [RGBAへ変換し、最近傍縮小で収めて中央配置した結果を履歴付きで確定する]
-    #   引数: [source: 読み込む画像オブジェクトまたはファイルパス]
-    #   戻り値: [なし。作品画像が置き換わる]
+    #   責務: [fit_image: 画像を指定解像度へ縮小・中央配置で合わせたRGBA画像にする]
+    #   処理: [
+    #     1: 画像ファイルまたは画像オブジェクトをRGBAへ変換する,
+    #     2: 拡大せず縦横比を保って最近傍で縮小し、透明なキャンバスの中央へ置く
+    #   ]
+    #   引数: [source: 画像オブジェクトまたはファイルパス, size: 合わせ先の横幅と縦幅]
+    #   戻り値: [指定解像度のRGBA画像]
     # }
-    def import_image(self, source: str | Path | Image.Image) -> None:
+    @staticmethod
+    def fit_image(source: str | Path | Image.Image, size: tuple[int, int]) -> Image.Image:
         # Convert both accepted input forms before fitting them to the canvas.
         if isinstance(source, Image.Image):
             loaded = source.convert("RGBA")
         else:
             with Image.open(source) as opened:
                 loaded = opened.convert("RGBA")
+        width, height = size
         # Preserve aspect ratio, avoid enlarging small images, and center the result.
-        ratio = min(1.0, self.width / loaded.width, self.height / loaded.height)
+        ratio = min(1.0, width / loaded.width, height / loaded.height)
         target = max(1, round(loaded.width * ratio)), max(1, round(loaded.height * ratio))
-        fitted = Image.new("RGBA", self.resolution)
+        fitted = Image.new("RGBA", size)
         resized = loaded.resize(target, Image.Resampling.NEAREST)
-        fitted.paste(resized, ((self.width - target[0]) // 2, (self.height - target[1]) // 2))
+        fitted.paste(resized, ((width - target[0]) // 2, (height - target[1]) // 2))
+        return fitted
+
+    # {
+    #   責務: [import_image: 画像ファイルまたは画像オブジェクトをこの1枚の画素へ読み込む]
+    #   処理: [fit_imageで合わせた結果で画素を置き換え、履歴付きで確定する（レイヤーを足す操作はLayeredPixelCanvas.import_image）]
+    #   引数: [source: 読み込む画像オブジェクトまたはファイルパス]
+    #   戻り値: [なし。このキャンバスの画像が置き換わる]
+    # }
+    def import_image(self, source: str | Path | Image.Image) -> None:
+        fitted = self.fit_image(source, self.resolution)
         self._commit(ResolutionField.from_image(fitted), {})
 
     # {
@@ -696,8 +770,9 @@ class PixelCanvas:
     #   引数: [width: 新しい横幅, height: 新しい縦幅, detail_policy: 細部の保持・破棄方針]
     #   戻り値: [解像度または細部状態が変化した場合はTrue]
     # }
-    def set_resolution(self, width: int, height: int | None = None,
-                       detail_policy: DetailPolicy = "preserve") -> bool:
+    def set_resolution(
+        self, width: int, height: int | None = None, detail_policy: DetailPolicy = "preserve"
+    ) -> bool:
         target = resolution(width, height)
         policy = self._validate_detail_policy(detail_policy)
         if target == self.resolution and policy == "preserve":
@@ -721,8 +796,9 @@ class PixelCanvas:
     #   引数: [target: 新しい横幅, height: 新しい縦幅, detail_policy: 細部の保持・破棄方針]
     #   戻り値: [解像度が変化した場合はTrue、それ以外はFalse]
     # }
-    def resize(self, target: int, height: int | None = None,
-               detail_policy: DetailPolicy = "preserve") -> bool:
+    def resize(
+        self, target: int, height: int | None = None, detail_policy: DetailPolicy = "preserve"
+    ) -> bool:
         """Compatibility alias: resolution changes now preserve detail by default."""
         return self.set_resolution(target, height, detail_policy)
 
@@ -762,7 +838,7 @@ class PixelCanvas:
         if not self._future:
             return False
         self._history.append(self._state())
-        del self._history[:-self.HISTORY_LIMIT]
+        del self._history[: -self.HISTORY_LIMIT]
         self._restore_state(self._future.pop())
         return True
 
@@ -795,7 +871,11 @@ class PixelCanvas:
         output = self._native_image()
         if display_size is None:
             return output
-        target = resolution(*display_size) if isinstance(display_size, tuple) else resolution(display_size)
+        target = (
+            resolution(*display_size)
+            if isinstance(display_size, tuple)
+            else resolution(display_size)
+        )
         return output.resize(target, Image.Resampling.NEAREST)
 
     # {
@@ -818,8 +898,13 @@ class PixelCanvas:
     #   引数: [path: 保存先, export_size: 任意の正方形サイズ, output_resolution: 任意の横幅・縦幅]
     #   戻り値: [なし。保存失敗時は例外になる]
     # }
-    def save_png(self, path: str | Path, export_size: int | None = None,
-                 *, output_resolution: tuple[int, int] | None = None) -> None:
+    def save_png(
+        self,
+        path: str | Path,
+        export_size: int | None = None,
+        *,
+        output_resolution: tuple[int, int] | None = None,
+    ) -> None:
         if export_size is not None and output_resolution is not None:
             raise ValueError("choose export size or output resolution, not both")
         if output_resolution is not None:
@@ -848,12 +933,19 @@ class PixelCanvas:
     def to_source(self) -> dict[str, Any]:
         # Store both a compatibility preview and the retained spatial representation.
         source: dict[str, Any] = {
-            "version": 2, "canvas_size": self.width, "resolution": list(self.resolution),
+            "version": 2,
+            "canvas_size": self.width,
+            "resolution": list(self.resolution),
             "pixels": image_source(self.image),
             "retained_field": self._field.to_source(),
             "retained_splits": [
-                {"resolution": [w, h], "x": x, "y": y,
-                 "base": encoded_color(base), "expanded": expanded}
+                {
+                    "resolution": [w, h],
+                    "x": x,
+                    "y": y,
+                    "base": encoded_color(base),
+                    "expanded": expanded,
+                }
                 for (w, h, x, y), (base, expanded) in sorted(self._splits.items())
             ],
         }
@@ -861,8 +953,12 @@ class PixelCanvas:
         if cells:
             # Emit child colors as an explicit compatibility view for current splits.
             source["refined_cells"] = [
-                {"x": x, "y": y, "expanded": self.is_split(x, y),
-                 "children": [[encoded_color(c) for c in row] for row in children]}
+                {
+                    "x": x,
+                    "y": y,
+                    "expanded": self.is_split(x, y),
+                    "children": [[encoded_color(c) for c in row] for row in children],
+                }
                 for (x, y), children in sorted(cells.items())
             ]
         return source
@@ -908,7 +1004,9 @@ class PixelCanvas:
                 model._splits[model._key(x, y)] = (image.getpixel((x, y)), expanded)
                 for cy in range(2):
                     for cx in range(2):
-                        field = field.replace(model._box(x, y, (cx, cy)), children.getpixel((cx, cy)))
+                        field = field.replace(
+                            model._box(x, y, (cx, cy)), children.getpixel((cx, cy))
+                        )
             model._field = field
             return model
         # Version 2 stores the logical size and retained field separately.
