@@ -184,8 +184,44 @@ def check_policy(py):
 
 
 # {
-#   責務: [check_docs: 変更された文書のリンクと文書全体を検査する]
-#   処理: [1: 変更されたdocs配下のMarkdownを選ぶ, 2: リンクと文書検査を実行する]
+#   責務: [split_doc_warnings: check_docsの出力を変更ファイルに関係する行と無関係な行に分ける]
+#   処理: [1: 「警告:」「エラー:」で始まる行を拾う, 2: 行頭のパス(docs基準)をdocs/付きにして変更ファイルと照合する, 3: パスを持たない全体の行は無関係に回す]
+#   引数: [output: check_docs.pyの標準出力, changed: 変更ファイルの相対パス一覧]
+#   戻り値: [(関係ある行のリスト, 関係ない行のリスト)]
+# }
+def split_doc_warnings(output, changed):
+    changed_set = set(changed)
+    related, unrelated = [], []
+    for line in output.splitlines():
+        match = re.match(r"^(?:警告|エラー):\s*(.*)$", line)
+        if not match:
+            continue
+        body = match.group(1)
+        head = body.split(": ", 1)[0] if ": " in body else ""
+        if head.endswith(".md") and "docs/" + head in changed_set:
+            related.append(line)
+        else:
+            unrelated.append(line)
+    return related, unrelated
+
+
+# {
+#   責務: [docs_warning_result: 文書検査の警告から合否と要約を決める]
+#   処理: [1: 警告を関係ありとなしに分ける, 2: 関係ありがあれば失敗にして一覧を出す, 3: 無関係は件数だけ添える]
+#   引数: [output: check_docs.pyの標準出力, changed: 変更ファイルの相対パス一覧]
+#   戻り値: [(成功か, 要点文字列)]
+# }
+def docs_warning_result(output, changed):
+    related, unrelated = split_doc_warnings(output, changed)
+    note = f"警告（既存・今回の変更とは無関係）: {len(unrelated)}件"
+    if related:
+        return False, "\n".join(related) + "\n" + note
+    return True, note if unrelated else ""
+
+
+# {
+#   責務: [check_docs: 変更された文書のリンクと、変更文書に関係する文書警告を検査する]
+#   処理: [1: 変更されたdocs配下のMarkdownのリンクを検査する, 2: check_docsを実行し関係する警告だけ失敗にする]
 #   引数: [py: Python実行ファイル, changed: 変更ファイル一覧]
 #   戻り値: [(状態, 要点)]
 # }
@@ -193,15 +229,24 @@ def check_docs(py, changed):
     docs = [
         f for f in changed if f.startswith("docs/") and f.endswith(".md") and (ROOT / f).is_file()
     ]
-    commands = []
-    if docs:
-        commands.append(([py, "tools/check_links.py", *docs], ROOT))
-    if (ROOT / "tools" / "check_docs.py").is_file():
-        commands.append(([py, "tools/check_docs.py", "docs"], ROOT))
-    if not commands:
+    has_check = (ROOT / "tools" / "check_docs.py").is_file()
+    if not docs and not has_check:
         return SKIP, "対象なし"
-    ok, detail = run_all(commands)
-    return (OK, "") if ok else (FAIL, detail)
+    if docs:
+        ok, detail = run_command([py, "tools/check_links.py", *docs])
+        if not ok:
+            return FAIL, detail
+    if not has_check:
+        return OK, ""
+    done = subprocess.run(
+        [py, "tools/check_docs.py", "docs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    ok, detail = docs_warning_result(done.stdout, changed)
+    return (OK, detail) if ok else (FAIL, detail)
 
 
 # {

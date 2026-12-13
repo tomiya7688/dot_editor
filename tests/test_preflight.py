@@ -6,7 +6,12 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from preflight import format_check_result, missing_py_modules, parse_py_modules
+from preflight import (
+    docs_warning_result,
+    format_check_result,
+    missing_py_modules,
+    parse_py_modules,
+)
 
 
 # {
@@ -63,6 +68,31 @@ class PreflightTests(unittest.TestCase):
     def test_uncommitted_fails_format(self):
         self.assertIn("未コミット", format_check_result(" M src/a.py\n"))
         self.assertIsNone(format_check_result("\n"))
+
+    # {
+    #   責務: [test_unrelated_doc_warnings_pass: 変更外の警告だけなら成功になることを確認する]
+    #   処理: [1: 変更外の警告と全体の警告を渡す, 2: 成功と件数表示を比べる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_unrelated_doc_warnings_pass(self):
+        output = "警告: 提案.md: 要約なし\n警告: 目次(README.md)がありません\n"
+        ok, detail = docs_warning_result(output, ["docs/他.md", "src/a.py"])
+        self.assertTrue(ok)
+        self.assertIn("2件", detail)
+
+    # {
+    #   責務: [test_related_doc_warning_fails: 変更ファイルの警告があれば失敗になることを確認する]
+    #   処理: [1: 変更ファイルと無関係ファイルの警告を渡す, 2: 失敗と出力内容を比べる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_related_doc_warning_fails(self):
+        output = "警告: 提案.md: 要約なし\n警告: dot-editor-ai/設計書.md: 要約なし\n"
+        ok, detail = docs_warning_result(output, ["docs/dot-editor-ai/設計書.md"])
+        self.assertFalse(ok)
+        self.assertIn("dot-editor-ai/設計書.md", detail)
+        self.assertNotIn("提案.md: 要約なし", detail.split("\n警告（")[0])
 
 
 if __name__ == "__main__":
