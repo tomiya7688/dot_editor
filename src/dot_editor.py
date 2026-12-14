@@ -6,9 +6,11 @@ from tkinter.colorchooser import askcolor
 from PIL import Image, ImageTk
 
 import help_content
+import palette_store
 import recent_files
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
 from default_palette import DEFAULT_PALETTE_COLORS
+from palette_store import PaletteStoreError
 from stroke import StrokeSession
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
@@ -200,6 +202,8 @@ def menu_spec():
 #     split_button、collapse_button、discard_button、tool_status_label: 分割操作とツール状態UI
 #     detail_toggle_button、detail_summary_label、detail_body、detail_panel_open、detail_panel_widgets: 細部・解像度の展開欄
 #     color_button、palette_colors、palette_buttons: 色選択UI
+#     palette_name、palette_file_error、palette_frame、palette_name_label: 現在のパレット名と起動時の読込問題・見本欄
+#     palette_save_button、palette_load_button、palette_delete_button: パレットの保存・読込・削除UI
 #     layer_list、layer_menu_selection、_layer_names、add_layer_button、remove_layer_button: レイヤー一覧と追加・削除UI
 #     move_layer_up_button、move_layer_down_button、layer_visibility_button、rename_layer_button: レイヤー操作UI
 #     resolution_label、size_button、canvas_size_button、upscale_button、halve_button、halve_note_label: 解像度・表示寸法UI
@@ -237,6 +241,13 @@ class PixelEditor:
         self.transaction_changed = False
         self.tool = "brush"
         self.palette_colors = list(DEFAULT_PALETTE_COLORS)
+        # 保存済みパレットの名前（Noneは標準パレット）と、起動時に読めなかった理由（空なら問題なし）。
+        self.palette_name = None
+        self.palette_file_error = ""
+        try:
+            palette_store.load_palettes()
+        except PaletteStoreError as error:
+            self.palette_file_error = error.message
         self.history, self.future = [], []
         self.backend = LayeredPixelCanvas(2)
         self.zoom_factor = 1.0
@@ -564,21 +575,29 @@ class PixelEditor:
         self.tool_status_label.pack(fill="x", padx=8, pady=(2, 6))
         color_group = self.create_toolbar_group(sidebar, "色")
         self.color_button = self.make_toolbar_button(color_group, "色を選ぶ", self.choose_color)
-        palette = tk.Frame(color_group, bg="#101820")
-        palette.pack(padx=6, pady=(0, 6))
+        self.palette_frame = tk.Frame(color_group, bg="#101820")
+        self.palette_frame.pack(padx=6, pady=(0, 6))
         self.palette_buttons = []
-        for index, color in enumerate(self.palette_colors):
-            button = tk.Button(
-                palette,
-                width=2,
-                height=1,
-                bg=self.rgb_to_hex(color),
-                relief="flat",
-                command=lambda color=color: self.set_palette_color(color),
-            )
-            self.register_sidebar_focus_target(button)
-            button.grid(row=index // 4, column=index % 4, padx=1, pady=1)
-            self.palette_buttons.append(button)
+        self.build_palette_buttons()
+        self.palette_name_label = tk.Label(color_group, bg="#101820", fg="#a9c7df", anchor="w")
+        self.palette_name_label.pack(fill="x", padx=8, pady=(0, 2))
+        palette_actions = tk.Frame(color_group, bg="#101820")
+        palette_actions.pack(fill="x", padx=6, pady=(0, 6))
+        self.palette_save_button = self.make_toolbar_button(
+            palette_actions, "保存", self.save_palette_action, False
+        )
+        self.palette_load_button = self.make_toolbar_button(
+            palette_actions, "読込", self.load_palette_menu, False
+        )
+        self.palette_delete_button = self.make_toolbar_button(
+            palette_actions, "削除", self.delete_palette_menu, False
+        )
+        for column, button in enumerate(
+            (self.palette_save_button, self.palette_load_button, self.palette_delete_button)
+        ):
+            button.grid(row=0, column=column, padx=2, pady=2, sticky="ew")
+            palette_actions.grid_columnconfigure(column, weight=1)
+        self.refresh_palette_label()
         layer_group = self.create_toolbar_group(sidebar, "レイヤー")
         self.layer_list = tk.Listbox(
             layer_group,
@@ -1581,6 +1600,197 @@ class PixelEditor:
     def set_palette_color(self, color):
         self.current_color = color
         self.set_tool("brush")
+
+    # {
+    #   責務: [build_palette_buttons: 現在のパレットの色を見本ボタンとして並べ直す]
+    #   処理: [
+    #     1: 既存の見本ボタンを消し、フォーカス対象からも外す
+    #     2: 現在のパレットの色ごとにボタンを作り、押されたら色を選んでブラシへ切り替える
+    #   ]
+    #   引数: [self: 色欄を持つ編集部]
+    #   戻り値: [なし。palette_buttonsを作り直す]
+    # }
+    def build_palette_buttons(self):
+        old_buttons = self.palette_buttons
+        for button in old_buttons:
+            button.destroy()
+        self.sidebar_focus_targets = [
+            target for target in self.sidebar_focus_targets if target not in old_buttons
+        ]
+        self.palette_buttons = []
+        for index, color in enumerate(self.palette_colors):
+            button = tk.Button(
+                self.palette_frame,
+                width=2,
+                height=1,
+                bg=self.rgb_to_hex(color),
+                relief="flat",
+                command=lambda color=color: self.set_palette_color(color),
+            )
+            self.register_sidebar_focus_target(button)
+            button.grid(row=index // 4, column=index % 4, padx=1, pady=1)
+            self.palette_buttons.append(button)
+
+    # {
+    #   責務: [refresh_palette_label: 今使っているパレットの名前と起動時の読込問題を色欄に表示する]
+    #   処理: [名前が無ければ標準と表示し、読めなかった理由があれば標準で動いていることを添える]
+    #   引数: [self: 色欄を持つ編集部]
+    #   戻り値: [なし。palette_name_labelの文字を更新する]
+    # }
+    def refresh_palette_label(self):
+        text = f"パレット: {self.palette_name or '標準'}"
+        if self.palette_file_error:
+            text += "（保存済みを読めないため標準で動作中）"
+        self.palette_name_label.configure(text=text)
+
+    # {
+    #   責務: [apply_palette: 指定したパレットを現在のパレットとして見本ボタンに反映する]
+    #   処理: [名前と色を入れ替え、見本ボタンと表示を作り直す。描画色は変えない]
+    #   引数: [name: パレット名（標準はNone）, colors: RGBの三つ組の並び]
+    #   戻り値: [なし。パレットの状態と表示を更新する]
+    # }
+    def apply_palette(self, name, colors):
+        self.palette_name = name
+        self.palette_colors = list(colors)
+        self.build_palette_buttons()
+        self.refresh_palette_label()
+
+    # {
+    #   責務: [save_palette_action: 現在のパレットに名前を付けて保存する]
+    #   処理: [
+    #     1: 名前を入力させ、現在のパレットに現在の描画色を足した色の並びを作る（上限の64色まで）
+    #     2: 保存し、同名があれば上書きするか確認する。失敗は理由を表示して何も変えない
+    #     3: 保存できたら、そのパレットを現在のパレットにする
+    #   ]
+    #   引数: [self: 編集部]
+    #   戻り値: [なし。キャンセル時は何もしない]
+    # }
+    def save_palette_action(self):
+        entered = self.run_dialog(
+            simpledialog.askstring, "パレットの保存", "パレット名（1〜40文字）"
+        )
+        if entered is None:
+            return
+        name = entered.strip()
+        colors = list(self.palette_colors)
+        current = tuple(self.current_color[:3])
+        if current not in colors and len(colors) < palette_store.MAX_COLORS:
+            colors.append(current)
+        try:
+            palette_store.save_palette(name, colors)
+        except PaletteStoreError as error:
+            if error.reason != "name_exists":
+                self.run_dialog(messagebox.showerror, "パレットを保存できません", error.message)
+                return
+            overwrite = self.run_dialog(
+                messagebox.askyesno,
+                "上書きしますか",
+                f"同じ名前のパレットがあります: {name}\n上書きしますか？",
+                default=messagebox.NO,
+            )
+            if not overwrite:
+                return
+            try:
+                palette_store.save_palette(name, colors, replace=True)
+            except PaletteStoreError as again:
+                self.run_dialog(messagebox.showerror, "パレットを保存できません", again.message)
+                return
+        self.apply_palette(name, colors)
+
+    # {
+    #   責務: [popup_under: 色欄のボタンの真下にメニューを開く]
+    #   処理: [ボタンの画面上の位置を求めてメニューを表示し、終わったら握りを解く]
+    #   引数: [menu: 表示するTkメニュー, widget: 基準にするボタン]
+    #   戻り値: [なし]
+    # }
+    def popup_under(self, menu, widget):
+        try:
+            menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            menu.grab_release()
+
+    # {
+    #   責務: [read_saved_palettes: 保存済みパレットを読み、読めなければ理由を表示して空の一覧にする]
+    #   処理: [パレットファイルを読み、失敗時は理由を出して空の一覧を返す（ファイルは変えない）]
+    #   引数: [self: 編集部]
+    #   戻り値: [SavedPaletteの並び。読めない時は空]
+    # }
+    def read_saved_palettes(self):
+        try:
+            return palette_store.load_palettes()
+        except PaletteStoreError as error:
+            self.run_dialog(
+                messagebox.showerror,
+                "パレットを読めません",
+                f"{error.message}\n保存済みのパレットは使えません。ファイルは変更していません。",
+            )
+            return []
+
+    # {
+    #   責務: [load_palette_menu: 保存済みパレットの一覧から選んで切り替える]
+    #   処理: [標準へ戻す項目と保存済みの名前を並べたメニューを色欄の下に開く]
+    #   引数: [self: 編集部]
+    #   戻り値: [なし。選ばれたパレットを現在のパレットにする]
+    # }
+    def load_palette_menu(self):
+        menu = tk.Menu(self.master, tearoff=0)
+        menu.add_command(
+            label="標準パレットへ戻す",
+            command=lambda: self.apply_palette(None, DEFAULT_PALETTE_COLORS),
+        )
+        for palette in self.read_saved_palettes():
+            menu.add_command(
+                label=palette.name,
+                command=lambda selected=palette: self.apply_palette(selected.name, selected.colors),
+            )
+        self.popup_under(menu, self.palette_load_button)
+
+    # {
+    #   責務: [delete_palette_menu: 保存済みパレットの一覧から消すものを選ぶ]
+    #   処理: [保存済みが無ければ知らせ、あれば名前の一覧のメニューを色欄の下に開く]
+    #   引数: [self: 編集部]
+    #   戻り値: [なし。選ばれた名前の削除は確認のあとに行う]
+    # }
+    def delete_palette_menu(self):
+        saved = self.read_saved_palettes()
+        if not saved:
+            self.run_dialog(messagebox.showinfo, "削除", "削除できる保存済みパレットがありません")
+            return
+        menu = tk.Menu(self.master, tearoff=0)
+        for palette in saved:
+            menu.add_command(
+                label=palette.name,
+                command=lambda name=palette.name: self.delete_palette_action(name),
+            )
+        self.popup_under(menu, self.palette_delete_button)
+
+    # {
+    #   責務: [delete_palette_action: 確認のあと保存済みパレットを1件消す]
+    #   処理: [
+    #     1: 削除してよいか確認する（取り消せないことを示す）
+    #     2: 削除し、今使っていたパレットなら標準パレットへ戻す。失敗は理由を表示する
+    #   ]
+    #   引数: [name: 削除するパレットの名前]
+    #   戻り値: [なし。キャンセル時は何も変えない]
+    # }
+    def delete_palette_action(self, name):
+        confirmed = self.run_dialog(
+            messagebox.askyesno,
+            "パレットの削除",
+            f"パレット「{name}」を削除しますか？\n（元に戻せません）",
+            default=messagebox.NO,
+        )
+        if not confirmed:
+            return
+        try:
+            palette_store.delete_palette(name)
+        except PaletteStoreError as error:
+            self.run_dialog(messagebox.showerror, "パレットを削除できません", error.message)
+            return
+        if self.palette_name == name:
+            self.apply_palette(None, DEFAULT_PALETTE_COLORS)
+        else:
+            self.refresh_palette_label()
 
     # {
     #   責務: [activate_fill: 塗りつぶしツールを選択する]
