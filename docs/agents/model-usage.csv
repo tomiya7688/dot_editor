@@ -9,3 +9,4 @@ date,target,agent,model,task,reason
 2026-12-13,usage-ledger,implementer,haiku,この記録の追記,使用記録の更新
 2026-12-14,G-3,implementer,haiku,Rust GUI resize (upscale/halve/custom) with core upscale,haiku within target; sonnet over target so haiku chosen
 2026-12-14,G-4,implementer,haiku,Python GUI resize field (move to always-visible, add halve),haiku within target (sonnet over target)
+2026-12-14,G-1,implementer,haiku,Gray row and shared palette table (both GUIs),haiku within target; G-5 is blocked by G-2 and G-1 comes first in the design order
