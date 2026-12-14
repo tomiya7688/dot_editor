@@ -261,6 +261,8 @@ G-1の進捗: 実装済み（既定パレットに灰色の6段を後ろへ足�
 
 G-2の進捗: 実装済み（パレットの保存・読込・削除を、設定フォルダの palettes.json と共通形式で両版に入れた。Python版は src/palette_store.py、Rust版は hyper-dot-core の palette_store。見本は shared/palettes_sample.json で両版が読む。作業ブランチで検査中）。
 
+G-5の進捗: Python版を実装済み（共通の表と検査を src/alt_keys.py に置き、Altの押下中だけサイドバーの部品に印を重ね、Alt＋文字で実行する。予約キーと重複は表の検査で拒否する。パレットの見本・レイヤー欄・細部欄は未対応、メニューの項目は既存の下線のまま。Rust版（G-6）は未着手。Windows実機の確認は未実施）。
+
 ## 機能対等の要件（gui-parity.md の R1〜R4）
 
 | 要件 | この設計での扱い |
