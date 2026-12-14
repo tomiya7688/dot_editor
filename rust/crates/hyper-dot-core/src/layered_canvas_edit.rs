@@ -3,7 +3,7 @@
 use crate::canvas::{Canvas, CanvasError, ChildCoordinate};
 use crate::layer_error::LayerError;
 use crate::layered_canvas::LayeredCanvas;
-use crate::raster::{Color, RasterError};
+use crate::raster::{Color, RasterError, check_resolution_limits};
 use crate::resolution::Resolution;
 use crate::resolution_field::DetailPolicy;
 
@@ -272,5 +272,65 @@ impl LayeredCanvas {
         self.layers = candidates;
         self.record(before);
         Ok(true)
+    }
+
+    /// {
+    ///   責務: [resize_within_limits: 上限内なら全レイヤーの論理解像度を細部保持で変更する]
+    ///   処理: [
+    ///     1: 目標の解像度が辺と総画素数の上限内か確認する。超えれば変更せずエラーを返す
+    ///     2: 上限内ならset_resolutionを細部保持で呼ぶ
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///     resolution: 新しい論理解像度
+    ///   ]
+    ///   戻り値: [変更したらtrue、不要ならfalse、上限超過や確保失敗なら状態を変えずエラー]
+    ///   補足: [GUIの任意の大きさ・減らす・増やすから使う。CLIのset_resolutionは従来どおり]
+    /// }
+    pub fn resize_within_limits(&mut self, resolution: Resolution) -> Result<bool, LayerError> {
+        check_resolution_limits(resolution)?;
+        self.set_resolution(resolution, DetailPolicy::Preserve)
+    }
+
+    /// {
+    ///   責務: [upscale: 論理解像度の縦横を2倍にする（Python版のupscaleと同じ規則）]
+    ///   処理: [
+    ///     1: 幅と高さを2倍にする。計算が飽和する場合も上限超過として扱う
+    ///     2: resize_within_limitsへ委譲し、上限超過なら変更しない
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///   ]
+    ///   戻り値: [変更したらtrue、上限超過などは状態を変えずエラー]
+    ///   補足: [上限超過は何もしないのではなくエラーにする。GUIが理由を画面に出すため]
+    /// }
+    pub fn upscale(&mut self) -> Result<bool, LayerError> {
+        let current = self.resolution();
+        let width = current.width().saturating_mul(2);
+        let height = current.height().saturating_mul(2);
+        // 現在の値が正なので2倍も正。飽和しても上限超過として判定される
+        let target = Resolution::new(width, height).expect("doubled resolution is positive");
+        self.resize_within_limits(target)
+    }
+
+    /// {
+    ///   責務: [halve: 論理解像度の縦横を2で割り切り捨てる（最小は1）]
+    ///   処理: [
+    ///     1: 幅と高さを2で割り、1未満になれば1にする
+    ///     2: resize_within_limitsへ委譲する（減らす方向なので上限には達しない）
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の値・状態
+    ///   ]
+    ///   戻り値: [変更したらtrue、1×1のように変化しない時はfalse、失敗なら状態を変えずエラー]
+    ///   補足: [奇数の辺は1画素ずれる。どれだけずれるかは呼び出し側の表示で知らせる]
+    /// }
+    pub fn halve(&mut self) -> Result<bool, LayerError> {
+        let current = self.resolution();
+        let width = (current.width() / 2).max(1);
+        let height = (current.height() / 2).max(1);
+        // 最小1にしているため、0にはならない
+        let target = Resolution::new(width, height).expect("halved resolution is positive");
+        self.resize_within_limits(target)
     }
 }

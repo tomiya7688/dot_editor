@@ -26,6 +26,29 @@ pub const MAX_DIMENSION: u32 = 8192;
 /// }
 pub const MAX_PIXELS: usize = 33_177_600;
 
+/// {
+///   責務: [check_resolution_limits: 解像度が辺と総画素数の上限内かを確認する。バッファは確保しない]
+///   処理: [
+///     1: 幅と高さがMAX_DIMENSION以下か判定し、超えれば寸法エラーを返す
+///     2: 総画素数をu64で求め、MAX_PIXELS以下か判定し、超えれば予算エラーを返す
+///   ]
+///   引数: [
+///     resolution: 確認する論理解像度
+///   ]
+///   戻り値: [上限内なら成功、超過ならRasterError（状態は変わらない）]
+/// }
+pub fn check_resolution_limits(resolution: Resolution) -> Result<(), RasterError> {
+    let width = resolution.width();
+    let height = resolution.height();
+    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(RasterError::DimensionLimitExceeded { width, height });
+    }
+    if u64::from(width) * u64::from(height) > MAX_PIXELS as u64 {
+        return Err(RasterError::PixelBudgetExceeded);
+    }
+    Ok(())
+}
+
 pub type Color = [u8; 4];
 
 const TRANSPARENT: Color = [0, 0, 0, 0];
