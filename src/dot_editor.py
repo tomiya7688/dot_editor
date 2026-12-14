@@ -8,6 +8,7 @@ from PIL import Image, ImageTk
 import help_content
 import palette_store
 import recent_files
+from alt_keys import ALT_KEY_TABLE, validate_alt_key_table
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
 from default_palette import DEFAULT_PALETTE_COLORS
 from palette_store import PaletteStoreError
@@ -269,6 +270,8 @@ class PixelEditor:
         self.bind_focus_region_navigation()
         self.bind_global_shortcuts()
         self.build_menu_bar()
+        self.register_alt_targets()
+        self.bind_alt_access_keys()
         self.initialize_canvas_input()
         # 保存先は未設定(無題)で始める
         self.current_path = None
@@ -867,6 +870,156 @@ class PixelEditor:
     def bind_global_shortcuts(self):
         self.master.bind("<Control-z>", self.handle_undo_shortcut, add="+")
         self.master.bind("<Control-y>", self.handle_redo_shortcut, add="+")
+
+    # {
+    #   責務: [register_alt_targets: 表にあるアクセスキーを、対応するサイドバー部品へ登録する]
+    #   処理: [
+    #     1: メニューバーのアクセスキーと表の規則（予約・重複）を検査する
+    #     2: 表の属性名に対応する部品ごとに、印となるラベルを作る（まだ配置しない）
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。alt_hint_targetsに（属性名、キー、部品、ラベル）を保存する]
+    #   エラー: [表の規則に違反する場合はValueError]
+    # }
+    def register_alt_targets(self):
+        menu_keys = [access for _label, access, _entries in menu_spec()]
+        validate_alt_key_table(ALT_KEY_TABLE, menu_keys)
+        self.alt_hint_targets = []
+        for name, key in ALT_KEY_TABLE:
+            widget = getattr(self, name)
+            # 印は部品の親に作り、place の in_ で部品の上へ重ねる（部品の配置は動かさない）。
+            label = tk.Label(
+                widget.master,
+                text=key.upper(),
+                underline=0,
+                bg="#ffd166",
+                fg="#0b0f14",
+                bd=0,
+                padx=2,
+                pady=0,
+            )
+            self.alt_hint_targets.append((name, key.casefold(), widget, label))
+
+    # {
+    #   責務: [bind_alt_access_keys: Altの押下・解放とAlt＋文字の処理をルートへ登録する]
+    #   処理: [
+    #     1: 押したままの繰り返しを無視するための押下状態を初期化する
+    #     2: 左右のAltの押下と解放をbind_allで見る
+    #     3: Alt＋文字は既存の割当を残すよう追加で登録する
+    #     4: 窓のフォーカスを失った時は印を消す
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。ルートウィンドウへイベントを登録する]
+    # }
+    def bind_alt_access_keys(self):
+        self.alt_held = False
+        self.master.bind_all("<KeyPress-Alt_L>", self.on_alt_press, add="+")
+        self.master.bind_all("<KeyPress-Alt_R>", self.on_alt_press, add="+")
+        self.master.bind_all("<KeyRelease-Alt_L>", self.on_alt_release, add="+")
+        self.master.bind_all("<KeyRelease-Alt_R>", self.on_alt_release, add="+")
+        self.master.bind_all("<Alt-KeyPress>", self.on_alt_letter, add="+")
+        self.master.bind("<FocusOut>", self.cancel_alt_hints, add="+")
+
+    # {
+    #   責務: [on_alt_press: Altの押下で操作できる部品に印を出す]
+    #   処理: [
+    #     1: 押したままの繰り返しは既に押下中なので無視する
+    #     2: 押下状態にして印を出す
+    #   ]
+    #   引数: [_event: Tkの押下イベント（使わない）]
+    #   戻り値: [なし。印の表示を更新する]
+    # }
+    def on_alt_press(self, _event=None):
+        if self.alt_held:
+            return
+        self.alt_held = True
+        self.show_alt_hints()
+
+    # {
+    #   責務: [on_alt_release: Altを離したら印を消す]
+    #   処理: [押下状態を解除し、すべての印を隠す]
+    #   引数: [_event: Tkの解放イベント（使わない）]
+    #   戻り値: [なし。印の表示を更新する]
+    # }
+    def on_alt_release(self, _event=None):
+        self.alt_held = False
+        self.hide_alt_hints()
+
+    # {
+    #   責務: [cancel_alt_hints: フォーカス喪失時にAltの押下状態と印を取り消す]
+    #   処理: [押下状態を解除し、印を隠す（解放の通知が届かない場合に備える）]
+    #   引数: [_event: Tkのフォーカスイベント（使わない）]
+    #   戻り値: [なし。印の表示を更新する]
+    # }
+    def cancel_alt_hints(self, _event=None):
+        self.alt_held = False
+        self.hide_alt_hints()
+
+    # {
+    #   責務: [show_alt_hints: 操作できる部品の上にアクセスキーの印を重ねて表示する]
+    #   処理: [
+    #     1: 別の窓やメニューが操作を受けている時は出さない
+    #     2: 表示中で操作できる部品だけ、右上に印を配置する
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。印のラベルを配置する]
+    # }
+    def show_alt_hints(self):
+        if self.master.grab_current() is not None:
+            return
+        for _name, _key, widget, label in self.alt_hint_targets:
+            if self.is_alt_target_operable(widget):
+                label.place(in_=widget, relx=1.0, x=-2, y=2, anchor="ne")
+                label.lift()
+
+    # {
+    #   責務: [hide_alt_hints: すべてのアクセスキーの印を隠す]
+    #   処理: [存在する印のラベルを配置から外す]
+    #   引数: []
+    #   戻り値: [なし。印を画面から消す]
+    # }
+    def hide_alt_hints(self):
+        for _name, _key, _widget, label in self.alt_hint_targets:
+            if widget_exists(label):
+                label.place_forget()
+
+    # {
+    #   責務: [is_alt_target_operable: 部品が印を出して実行できる状態かを判定する]
+    #   処理: [
+    #     1: 部品が存在し、画面に表示されていることを確かめる（閉じた欄の中は除く）
+    #     2: 使用不可（disabled）でないことを確かめる
+    #   ]
+    #   引数: [widget: 判定するサイドバー部品]
+    #   戻り値: [印を出して実行できれば真]
+    # }
+    @staticmethod
+    def is_alt_target_operable(widget):
+        if not widget_exists(widget) or not widget.winfo_ismapped():
+            return False
+        try:
+            return str(widget.cget("state")) != "disabled"
+        except tk.TclError:
+            return True
+
+    # {
+    #   責務: [on_alt_letter: Alt＋文字で対応する部品を実行する]
+    #   処理: [
+    #     1: Altを押している間で、メニュー・ダイアログが操作中でなければ対象を探す
+    #     2: 一致し操作できる部品を押下し、既定の処理を止める
+    #     3: 一致しなければ既存の処理へ任せる
+    #   ]
+    #   引数: [event: 押された文字キーのTkイベント]
+    #   戻り値: [処理した場合は"break"、それ以外はNone]
+    # }
+    def on_alt_letter(self, event):
+        if not self.alt_held or self.master.grab_current() is not None:
+            return None
+        pressed = str(event.keysym).casefold()
+        for _name, key, widget, _label in self.alt_hint_targets:
+            if key == pressed and self.is_alt_target_operable(widget):
+                widget.invoke()
+                return "break"
+        return None
 
     # {
     #   責務: [is_main_window_widget: ウィジェットが編集ウィンドウ配下か判定する]
