@@ -417,7 +417,7 @@ fn failing_cases_keep_the_project_byte_identical() {
             "cell_not_split",
         ),
         (
-            r#"{"op":"canvas.resolution.set","width":4096,"height":4096}"#,
+            r#"{"op":"canvas.resolution.set","width":8192,"height":8192}"#,
             "resource_limit",
         ),
     ];

@@ -373,7 +373,7 @@ fn failed_imports_keep_project_bytes() {
     let ihdr_crc = crc32(&interlaced[12..29]).to_be_bytes();
     interlaced[29..33].copy_from_slice(&ihdr_crc);
     let mut too_wide = good.clone();
-    too_wide[16..20].copy_from_slice(&4097_u32.to_be_bytes());
+    too_wide[16..20].copy_from_slice(&8193_u32.to_be_bytes());
     let ihdr_crc = crc32(&too_wide[12..29]).to_be_bytes();
     too_wide[29..33].copy_from_slice(&ihdr_crc);
     let cases: [(&str, Vec<u8>, &str); 5] = [

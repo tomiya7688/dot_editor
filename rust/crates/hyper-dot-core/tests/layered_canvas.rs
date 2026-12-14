@@ -278,7 +278,7 @@ fn failed_resolution_change_leaves_every_layer_and_history_intact() {
     document.paint(0, 0, RED, DetailPolicy::Preserve).unwrap();
     document.add_layer("上").unwrap();
     let before = document.clone();
-    let result = document.set_resolution(grid(4096, 4096), DetailPolicy::Discard);
+    let result = document.set_resolution(grid(8192, 8192), DetailPolicy::Discard);
     assert_eq!(
         result,
         Err(LayerError::Canvas(CanvasError::Raster(

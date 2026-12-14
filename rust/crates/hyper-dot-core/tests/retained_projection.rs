@@ -235,7 +235,7 @@ fn rejected_output_allocation_keeps_retained_source() {
     let field = ResolutionField::from_raster(original.clone());
 
     assert_eq!(
-        field.render(resolution(4096, 4096)),
+        field.render(resolution(8192, 8192)),
         Err(RasterError::PixelBudgetExceeded)
     );
     assert_eq!(field.render(resolution(3, 2)), Ok(original));

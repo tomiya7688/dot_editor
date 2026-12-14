@@ -199,9 +199,9 @@ fn corrupt_inputs_never_panic() {
 /// {
 ///   責務: [oversized_header_is_rejected_before_decoding: 上限超えの寸法がヘッダーだけでエラーになることを検証する]
 ///   処理: [
-///     1: 幅5000・高さ1のVP8Lヘッダーだけの入力を作る
+///     1: 幅8193・高さ1のVP8Lヘッダーだけの入力を作る
 ///     2: 辺の上限エラーを確認する
-///     3: 4096x4096（総画素数超過）のヘッダーでも画素数エラーを確認する
+///     3: 8192x8192（総画素数超過）のヘッダーでも画素数エラーを確認する
 ///   ]
 ///   引数: []
 ///   戻り値: [なし、不一致ならテストを失敗させる]
@@ -232,14 +232,14 @@ fn oversized_header_is_rejected_before_decoding() {
         bytes
     }
     assert_eq!(
-        decode_webp(&header(5000, 1)).unwrap_err(),
+        decode_webp(&header(8193, 1)).unwrap_err(),
         ImageCodecError::DimensionLimitExceeded {
-            width: 5000,
+            width: 8193,
             height: 1
         }
     );
     assert_eq!(
-        decode_webp(&header(4096, 4096)).unwrap_err(),
+        decode_webp(&header(8192, 8192)).unwrap_err(),
         ImageCodecError::PixelBudgetExceeded
     );
 }

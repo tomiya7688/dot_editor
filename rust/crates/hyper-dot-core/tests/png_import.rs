@@ -448,7 +448,7 @@ fn broken_inputs_are_rejected_by_kind() {
         ),
         (
             "総画素数が上限超え",
-            ihdr(MAX_PNG_DIMENSION, 1025, 8, 0, 0),
+            ihdr(MAX_PNG_DIMENSION, 4051, 8, 0, 0),
             PngImportError::LimitExceeded(PngLimit::Pixels),
         ),
         (
@@ -473,7 +473,7 @@ fn broken_inputs_are_rejected_by_kind() {
         png(&header, &[], &[0, 0]),
         PngImportError::InvalidHeader,
     ));
-    // 上限ぴったり（4096x1024）は上限超えにならない（データ不足になる）。
+    // 上限ぴったり（8192x1024）は上限超えにならない（データ不足になる）。
     table.push((
         "上限ぴったり",
         png(&ihdr(MAX_PNG_DIMENSION, 1024, 8, 0, 0), &[], &[0, 0]),
@@ -589,7 +589,7 @@ fn broken_inputs_are_rejected_by_kind() {
         decode_png(&huge),
         Err(PngImportError::LimitExceeded(PngLimit::FileBytes))
     );
-    assert_eq!(MAX_PNG_PIXELS, 4_194_304);
+    assert_eq!(MAX_PNG_PIXELS, 33_177_600);
 }
 
 /// {
