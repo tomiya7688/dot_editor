@@ -232,7 +232,7 @@ fn history_is_bounded_to_fifty_states() {
 fn failed_discard_resolution_change_keeps_the_canvas_and_history() {
     let mut canvas = Canvas::new(grid(3, 2)).unwrap();
     assert!(matches!(
-        canvas.set_resolution(grid(5000, 1), DetailPolicy::Discard),
+        canvas.set_resolution(grid(8193, 1), DetailPolicy::Discard),
         Err(CanvasError::Raster(
             RasterError::DimensionLimitExceeded { .. }
         ))

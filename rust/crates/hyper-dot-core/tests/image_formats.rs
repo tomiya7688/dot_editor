@@ -317,8 +317,8 @@ fn truncated_and_corrupt_inputs_fail_without_panicking() {
 /// {
 ///   責務: [oversized_headers_are_refused_before_decoding: 上限を超える寸法のヘッダーが、画素を復号する前に拒否されることを確認する]
 ///   処理: [
-///     1: 幅5000のBMPヘッダーを復号する（DimensionLimitExceeded）
-///     2: 2049×2049のBMPヘッダーを復号する（PixelBudgetExceeded）
+///     1: 幅8193のBMPヘッダーを復号する（DimensionLimitExceeded）
+///     2: 8192×8192のBMPヘッダーを復号する（PixelBudgetExceeded）
 ///   ]
 ///   引数: []
 ///   戻り値: [なし、不一致ならテストを失敗させる]
@@ -326,17 +326,17 @@ fn truncated_and_corrupt_inputs_fail_without_panicking() {
 #[test]
 fn oversized_headers_are_refused_before_decoding() {
     let bmp = build(2, 2, photo_like).to_bmp().unwrap();
-    // 幅が上限4096を超える。画素データが無くても、ヘッダーの検査で失敗する。
-    let too_wide = patch_bmp_size(bmp.clone(), 5000, 1);
+    // 幅が上限8192を超える。画素データが無くても、ヘッダーの検査で失敗する。
+    let too_wide = patch_bmp_size(bmp.clone(), 8193, 1);
     assert_eq!(
         decode_raster(&too_wide),
         Err(ImageCodecError::DimensionLimitExceeded {
-            width: 5000,
+            width: 8193,
             height: 1
         })
     );
-    // 辺は上限内だが、画素数が4194304を超える（2049×2049）。
-    let too_many = patch_bmp_size(bmp, 2049, 2049);
+    // 辺は上限内だが、画素数が33177600を超える（8192×8192）。
+    let too_many = patch_bmp_size(bmp, 8192, 8192);
     assert_eq!(
         decode_raster(&too_many),
         Err(ImageCodecError::PixelBudgetExceeded)
@@ -344,15 +344,15 @@ fn oversized_headers_are_refused_before_decoding() {
 }
 
 /// {
-///   責務: [raster_limits_are_the_import_limits: 取込の辺の上限（4096）ちょうどの画像は受け入れられることを確認する]
+///   責務: [raster_limits_are_the_import_limits: 取込の辺の上限（8192）ちょうどの画像は受け入れられることを確認する]
 ///   処理: [
-///     1: 幅4096・高さ1のBMPを復号する
+///     1: 幅8192・高さ1のBMPを復号する
 ///   ]
 ///   引数: []
 ///   戻り値: [なし、失敗ならテストを失敗させる]
 /// }
 #[test]
 fn raster_limits_are_the_import_limits() {
-    let max_side = build(4096, 1, |_, _| [1, 1, 1, 255]).to_bmp().unwrap();
+    let max_side = build(8192, 1, |_, _| [1, 1, 1, 255]).to_bmp().unwrap();
     assert!(decode_raster(&max_side).is_ok());
 }

@@ -5,8 +5,26 @@ use std::fmt::{Display, Formatter};
 
 use crate::resolution::Resolution;
 
-pub const MAX_DIMENSION: u32 = 4096;
-pub const MAX_PIXELS: usize = 4_194_304;
+/// {
+///   責務: [MAX_DIMENSION: 作品・ラスタの幅と高さの各上限（8192）を固定する]
+///   処理: [
+///     1: 8Kの幅7680・高さ4320を含み、辺の方向に余裕を持たせた値を定数にする
+///   ]
+///   引数: []
+///   戻り値: [辺の上限（画素）]
+///   補足: [総画素数の上限（MAX_PIXELS）と両方で判定する。8192×8192は総数で拒否される]
+/// }
+pub const MAX_DIMENSION: u32 = 8192;
+/// {
+///   責務: [MAX_PIXELS: 作品・ラスタの総画素数の上限（33,177,600 = 7680×4320）を固定する]
+///   処理: [
+///     1: 8K UHDの1枚分を総画素数の上限にする
+///   ]
+///   引数: []
+///   戻り値: [総画素数の上限（画素）]
+///   補足: [辺の上限（MAX_DIMENSION）と両方で判定する。設定では変えられない固定値]
+/// }
+pub const MAX_PIXELS: usize = 33_177_600;
 
 pub type Color = [u8; 4];
 
@@ -477,6 +495,61 @@ mod tests {
     #[test]
     fn rejects_pixel_count_above_the_storage_budget() {
         let resolution = Resolution::new(MAX_DIMENSION, MAX_DIMENSION).unwrap();
+
+        assert_eq!(
+            Raster::new(resolution),
+            Err(RasterError::PixelBudgetExceeded)
+        );
+    }
+
+    /// {
+    ///   責務: [accepts_8k_boundary_resolutions: 8Kの境界内の解像度が作れることを回帰検証する]
+    ///   処理: [
+    ///     1: 8192×4050（総数の上限ちょうど）と7680×4320を作る
+    ///     2: 作成が成功することをassertで確認する
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし、不一致ならテストを失敗させる]
+    /// }
+    #[test]
+    fn accepts_8k_boundary_resolutions() {
+        for (width, height) in [(8192, 4050), (7680, 4320)] {
+            let resolution = Resolution::new(width, height).unwrap();
+            assert!(Raster::new(resolution).is_ok(), "{width}x{height}");
+        }
+    }
+
+    /// {
+    ///   責務: [rejects_8k_square_by_total_pixels: 辺は上限内でも総画素数で8192×8192を拒否することを回帰検証する]
+    ///   処理: [
+    ///     1: 8192×8192の解像度を作る
+    ///     2: 総画素数の超過で拒否されることをassertで確認する
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし、不一致ならテストを失敗させる]
+    /// }
+    #[test]
+    fn rejects_8k_square_by_total_pixels() {
+        let resolution = Resolution::new(8192, 8192).unwrap();
+
+        assert_eq!(
+            Raster::new(resolution),
+            Err(RasterError::PixelBudgetExceeded)
+        );
+    }
+
+    /// {
+    ///   責務: [rejects_just_above_8k_uhd_pixels: 7680×4321を総画素数の超過で拒否することを回帰検証する]
+    ///   処理: [
+    ///     1: 7680×4321の解像度を作る（辺は上限内）
+    ///     2: 総画素数の超過で拒否されることをassertで確認する
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし、不一致ならテストを失敗させる]
+    /// }
+    #[test]
+    fn rejects_just_above_8k_uhd_pixels() {
+        let resolution = Resolution::new(7680, 4321).unwrap();
 
         assert_eq!(
             Raster::new(resolution),

@@ -225,14 +225,14 @@ fn rectangular_child_grid_is_validated_by_both_dimensions_and_pixel_budget() {
     assert_eq!(valid.native_resolution(), Ok(grid(3600, 1000)));
     for (resolution, expected) in [
         (
-            grid(4096, 1),
+            grid(8192, 1),
             CanvasError::Raster(RasterError::DimensionLimitExceeded {
-                width: 8192,
+                width: 16384,
                 height: 2,
             }),
         ),
         (
-            grid(2048, 1025),
+            grid(4096, 4096),
             CanvasError::Raster(RasterError::PixelBudgetExceeded),
         ),
     ] {

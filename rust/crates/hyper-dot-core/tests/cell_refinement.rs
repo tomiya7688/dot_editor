@@ -280,7 +280,7 @@ fn invalid_children_unexpanded_cells_and_unsafe_split_grids_are_rejected() {
     assert!(!canvas.split_cell(4, 0).unwrap());
     assert!(!canvas.collapse_cell(4, 0).unwrap());
 
-    let mut edge = Canvas::new(grid(4096, 1)).unwrap();
+    let mut edge = Canvas::new(grid(8192, 1)).unwrap();
     assert!(matches!(
         edge.split_cell(0, 0),
         Err(CanvasError::Raster(
