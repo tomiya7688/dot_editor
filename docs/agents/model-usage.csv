@@ -7,3 +7,4 @@ date,target,agent,model,task,reason
 2026-12-13,usage-ledger,implementer,haiku,存在しないリンクを削除する（1行修正）,preflight の文書検査を通すための修正
 2026-12-13,usage-ledger,implementer,haiku,要約の目的を補い、順序を直して push する,preflight の文書検査を通すための修正（2回目）
 2026-12-13,usage-ledger,implementer,haiku,この記録の追記,使用記録の更新
+2026-12-14,G-3,implementer,haiku,Rust GUI resize (upscale/halve/custom) with core upscale,haiku within target; sonnet over target so haiku chosen

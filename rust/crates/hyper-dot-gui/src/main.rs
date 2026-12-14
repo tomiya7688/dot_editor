@@ -7,7 +7,7 @@ mod session;
 use std::path::Path;
 
 use eframe::egui::{self, Color32, Sense, Stroke};
-use hyper_dot_core::raster::Color;
+use hyper_dot_core::raster::{Color, MAX_DIMENSION, MAX_PIXELS};
 use hyper_dot_core::resolution::Resolution;
 use session::Session;
 
@@ -21,7 +21,10 @@ const CELL_PIXELS: f32 = 24.0;
 ///   color: 描画に使うRGBA色,
 ///   path: 保存・読込に使うファイルパス,
 ///   png_path: PNG書き出しに使うファイルパス,
-///   message: 画面下部に出す直近の結果または失敗の説明
+///   message: 画面下部に出す直近の結果または失敗の説明,
+///   resize_width: 任意の大きさの幅の入力欄の値,
+///   resize_height: 任意の大きさの高さの入力欄の値,
+///   shown_resolution: 入力欄が映している解像度（変わったら入力欄を合わせ直す）
 ///   ]
 /// }
 struct GuiApp {
@@ -30,6 +33,9 @@ struct GuiApp {
     path: String,
     png_path: String,
     message: String,
+    resize_width: u32,
+    resize_height: u32,
+    shown_resolution: Resolution,
 }
 
 impl GuiApp {
@@ -48,6 +54,9 @@ impl GuiApp {
             path: "art.json".to_owned(),
             png_path: "art.png".to_owned(),
             message: "準備できました".to_owned(),
+            resize_width: resolution.width(),
+            resize_height: resolution.height(),
+            shown_resolution: resolution,
         }
     }
 
@@ -106,6 +115,48 @@ impl GuiApp {
     }
 
     ///  {
+    ///    責務: [follow_resolution: 作品の解像度が変わった時に任意の大きさの入力欄を合わせ直す]
+    ///    処理: [現在の解像度と表示中の解像度が違えば、入力欄を現在の値にする。入力途中の値は変えない]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [なし]
+    /// }
+    fn follow_resolution(&mut self) {
+        let current = self.session.resolution();
+        if current != self.shown_resolution {
+            self.resize_width = current.width();
+            self.resize_height = current.height();
+            self.shown_resolution = current;
+        }
+    }
+
+    ///  {
+    ///    責務: [report_resize: 画素数の操作の結果を画面の説明へ書く]
+    ///    処理: [成功なら大きさの変化を、変更なしなら理由を、失敗なら説明を、messageへ入れる]
+    ///    引数: [verb: 操作名, before: 操作前の解像度, result: 操作の結果, note: 成功時に添える補足（空可）]
+    ///    戻り値: [なし。作品は操作の結果のまま]
+    /// }
+    fn report_resize(
+        &mut self,
+        verb: &str,
+        before: Resolution,
+        result: Result<bool, String>,
+        note: &str,
+    ) {
+        let after = self.session.resolution();
+        self.message = match result {
+            Ok(true) => format!(
+                "{verb}しました: {}×{} → {}×{}{note}",
+                before.width(),
+                before.height(),
+                after.width(),
+                after.height()
+            ),
+            Ok(false) => "変更はありません（すでにその大きさです）".to_owned(),
+            Err(error) => format!("{verb}できません: {error}"),
+        };
+    }
+
+    ///  {
     ///    責務: [apply_at: キャンバス上の画面座標へ描画または消去を適用する]
     ///    処理: [座標を画素へ変換し、範囲内なら対応する編集メソッドを呼ぶ]
     ///    引数: [pos: 画面上の位置, origin: キャンバスの左上, erase: 消去なら真]
@@ -142,6 +193,48 @@ impl GuiApp {
     }
 }
 
+impl GuiApp {
+    ///  {
+    ///    責務: [resolution_bar: 画素数の操作（増やす・減らす・任意の大きさ）の欄を描く]
+    ///    処理: [現在の解像度と上限を表示し、ボタンと数値入力で操作を呼び、結果をmessageへ入れる]
+    ///    引数: [ui: 上部パネルの描画先]
+    ///    戻り値: [なし。操作の失敗は作品を変えず画面に出す]
+    /// }
+    fn resolution_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let before = self.session.resolution();
+            ui.label(format!("画素数: {} × {}", before.width(), before.height()));
+            if ui.button("増やす（2倍）").clicked() {
+                let result = self.session.upscale();
+                self.report_resize("増やす", before, result, "");
+            }
+            if ui.button("減らす（半分）").clicked() {
+                let result = self.session.halve();
+                let note = if before.width() % 2 == 1 || before.height() % 2 == 1 {
+                    "（奇数の辺は切り捨てのため1画素ずれます）"
+                } else {
+                    ""
+                };
+                self.report_resize("減らす", before, result, note);
+            }
+            if before.width() % 2 == 1 || before.height() % 2 == 1 {
+                ui.label("奇数の辺があります（減らすと1画素ずれます）");
+            }
+            ui.separator();
+            ui.label("任意の大きさ: 幅");
+            ui.add(egui::DragValue::new(&mut self.resize_width));
+            ui.label("高さ");
+            ui.add(egui::DragValue::new(&mut self.resize_height));
+            if ui.button("この大きさにする").clicked() {
+                let result = self.session.resize(self.resize_width, self.resize_height);
+                self.report_resize("変更", before, result, "");
+            }
+            ui.separator();
+            ui.label(format!("上限: 辺{MAX_DIMENSION}・総画素数{MAX_PIXELS}"));
+        });
+    }
+}
+
 impl eframe::App for GuiApp {
     ///  {
     ///    責務: [ui: 1フレームぶんの画面を描き、操作を受け付ける]
@@ -150,6 +243,7 @@ impl eframe::App for GuiApp {
     ///    戻り値: [なし]
     /// }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.follow_resolution();
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let undo_clicked = ui
@@ -181,6 +275,7 @@ impl eframe::App for GuiApp {
                     self.export_png();
                 }
             });
+            self.resolution_bar(ui);
         });
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.label(&self.message);

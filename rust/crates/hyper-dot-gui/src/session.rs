@@ -144,6 +144,39 @@ impl Session {
     }
 
     ///  {
+    ///    責務: [upscale: 論理解像度の縦横を2倍にする]
+    ///    処理: [LayeredCanvasの解像度アップへ委譲する。上限超過は変更せず説明を返す]
+    ///    引数: []
+    ///    戻り値: [変更したらOk(true)、不要ならOk(false)。失敗は説明の文字列]
+    /// }
+    pub fn upscale(&mut self) -> Result<bool, String> {
+        self.canvas.upscale().map_err(|error| error.to_string())
+    }
+
+    ///  {
+    ///    責務: [halve: 論理解像度の縦横を2で割り切り捨てる（最小1）]
+    ///    処理: [LayeredCanvasの半分の処理へ委譲する。奇数の辺は1画素ずれる]
+    ///    引数: []
+    ///    戻り値: [変更したらOk(true)、不要ならOk(false)。失敗は説明の文字列]
+    /// }
+    pub fn halve(&mut self) -> Result<bool, String> {
+        self.canvas.halve().map_err(|error| error.to_string())
+    }
+
+    ///  {
+    ///    責務: [resize: 任意の幅と高さの論理解像度へ変える]
+    ///    処理: [幅と高さを正の解像度に検証し、上限内ならLayeredCanvasで細部を保持して変える]
+    ///    引数: [width: 新しい幅, height: 新しい高さ]
+    ///    戻り値: [変更したらOk(true)、不要ならOk(false)。0や上限超過は作品を変えず説明を返す]
+    /// }
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<bool, String> {
+        let resolution = Resolution::new(width, height).map_err(|error| error.to_string())?;
+        self.canvas
+            .resize_within_limits(resolution)
+            .map_err(|error| error.to_string())
+    }
+
+    ///  {
     ///    責務: [can_undo: 取り消せる編集があるかを返す]
     ///    処理: [LayeredCanvasの状態を読む]
     ///    引数: []
