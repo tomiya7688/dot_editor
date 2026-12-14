@@ -19,7 +19,9 @@ from PIL import Image
 from pixel_backend import PixelCanvas
 from pixel_cli import load_project, save_project
 from pixel_layers import LayeredPixelCanvas
-from resolution_field import ResolutionField, cell_box
+import dot_art_png
+import resolution_field
+from resolution_field import ResolutionField, cell_box, resolution
 
 ROOT = Path(__file__).resolve().parents[1] / "src"
 
@@ -452,7 +454,7 @@ class ResolutionTests(unittest.TestCase):
         model.undo()
         before = model.to_source()
         history, future = len(model._history), len(model._future)
-        for dims in ((0, 1), (-1, 1), (True, 2), (3.0, 2), (4097, 1), (4096, 4096)):
+        for dims in ((0, 1), (-1, 1), (True, 2), (3.0, 2), (8193, 1), (8192, 8192)):
             with self.subTest(dims=dims), self.assertRaises(ValueError):
                 model.set_resolution(*dims)
         self.assertEqual(model.to_source(), before)
@@ -470,6 +472,28 @@ class ResolutionTests(unittest.TestCase):
         for dims in ((1, 1), (3, 5), (7, 7), (23, 17), (4096, 1), (1, 4096)):
             with self.subTest(dims=dims):
                 self.assertEqual(PixelCanvas(*dims).resolution, dims)
+
+    # {
+    #   責務: [test_8k_boundary_table_matches_rust: 8K上限の判定表をRust版と同じ値で確認する]
+    #   処理: [
+    #     1: 8192×4050・7680×4320は受理し、8192×8192・7680×4321は総画素数で拒否されることを確認する,
+    #     2: 辺の超過（8193×1）を拒否することを確認する,
+    #     3: Python版の定数がドット絵PNG側と一致することを確認する
+    #   ]
+    #   引数: [self: テスト対象のResolutionTestsケース]
+    #   戻り値: [なし、判定が表と異なればassertionで失敗する]
+    # }
+    def test_8k_boundary_table_matches_rust(self):
+        self.assertEqual(resolution(8192, 4050), (8192, 4050))
+        self.assertEqual(resolution(7680, 4320), (7680, 4320))
+        for dims in ((8192, 8192), (7680, 4321), (8193, 1)):
+            with self.subTest(dims=dims), self.assertRaises(ValueError):
+                resolution(*dims)
+        self.assertEqual(resolution_field.MAX_DIMENSION, 8192)
+        self.assertEqual(resolution_field.MAX_PIXELS, 33_177_600)
+        self.assertEqual(resolution_field.MAX_STORED_PIXELS, 33_177_600)
+        self.assertEqual(dot_art_png.MAX_DIMENSION, resolution_field.MAX_DIMENSION)
+        self.assertEqual(dot_art_png.MAX_PIXELS, resolution_field.MAX_PIXELS)
 
     # {
     #   責務: [test_rgba_roundtrip_including_hidden_transparent_rgb: 透明画素内RGBと部分アルファを含むRGBAデータの往復保持を検証する]
