@@ -231,7 +231,9 @@ def sample_commands(
     commands: list[list[str]] = []
     if backend == "rust":
         head = [str(tool), "--json", "-p", str(project)]
-        commands.append(head + ["project", "new", "--resolution", str(width), str(height), "--force"])
+        commands.append(
+            head + ["project", "new", "--resolution", str(width), str(height), "--force"]
+        )
         commands.append(head + ["pixel", "fill", "0", "0", COLOR_A])
         for index in range(2, layers + 1):
             commands.append(head + ["layer", "add", f"L{index}"])
@@ -239,13 +241,32 @@ def sample_commands(
     elif backend == "python":
         head = [python, str(tool)]
         commands.append(
-            head + ["new", "--resolution", str(width), str(height), "--layered", "--output", str(project)]
+            head
+            + [
+                "new",
+                "--resolution",
+                str(width),
+                str(height),
+                "--layered",
+                "--output",
+                str(project),
+            ]
         )
         commands.append(head + ["edit", "--project", str(project), "--fill", "0", "0", COLOR_A])
         for index in range(2, layers + 1):
             commands.append(
                 head
-                + ["edit", "--project", str(project), "--add-layer", f"L{index}", "--fill", "0", "0", COLOR_A]
+                + [
+                    "edit",
+                    "--project",
+                    str(project),
+                    "--add-layer",
+                    f"L{index}",
+                    "--fill",
+                    "0",
+                    "0",
+                    COLOR_A,
+                ]
             )
     else:
         raise ValueError(f"未知のバックエンドです: {backend}")
@@ -279,7 +300,9 @@ def run_timed(cmd: Sequence[str]) -> tuple[float, int | None]:
         if proc.returncode != 0:
             err.seek(0)
             out.seek(0)
-            tail = (err.read().decode("utf-8", "replace") + out.read().decode("utf-8", "replace"))[-500:]
+            tail = (err.read().decode("utf-8", "replace") + out.read().decode("utf-8", "replace"))[
+                -500:
+            ]
             raise RuntimeError(f"終了値{proc.returncode}: {' '.join(cmd)}\n{tail}")
     return elapsed, peak
 
@@ -378,7 +401,10 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--python-cli", type=Path, default=DEFAULT_PYTHON_CLI, help="Python版 pixel_cli.py のパス"
     )
     parser.add_argument(
-        "--workdir", type=Path, default=None, help="作業用フォルダ（省略すると一時フォルダを使い、終了後に消す）"
+        "--workdir",
+        type=Path,
+        default=None,
+        help="作業用フォルダ（省略すると一時フォルダを使い、終了後に消す）",
     )
     parser.add_argument("--format", choices=("json", "table"), default="json", help="出力の形式")
     args = parser.parse_args(argv)
@@ -532,7 +558,11 @@ def run_measurement(args: argparse.Namespace) -> dict[str, Any]:
         "layers": args.layers,
         "repeat": args.repeat,
         "warmup": args.warmup,
-        "limits": {"max_dimension": MAX_DIMENSION, "max_pixels": MAX_PIXELS, "max_layers": MAX_LAYERS},
+        "limits": {
+            "max_dimension": MAX_DIMENSION,
+            "max_pixels": MAX_PIXELS,
+            "max_layers": MAX_LAYERS,
+        },
         "environment": environment_info(args.rust_binary, args.python_cli),
         "results": results,
     }

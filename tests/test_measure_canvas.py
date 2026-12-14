@@ -196,7 +196,9 @@ class FormatTableTests(unittest.TestCase):
             "output_bytes": None,
             "runs": 1,
         }
-        self.assertIn("| python | 読込 | 1.0 | 1.0〜1.0 | 2.0 | - |", measure_canvas.format_table([row]))
+        self.assertIn(
+            "| python | 読込 | 1.0 | 1.0〜1.0 | 2.0 | - |", measure_canvas.format_table([row])
+        )
 
 
 # {
@@ -233,7 +235,9 @@ class CommandTests(unittest.TestCase):
         project = Path("/w/a.json")
         png = Path("/w/a.png")
         cmd = measure_canvas.cli_command("python", tool, "py", project, "export", output=png)
-        self.assertEqual(cmd, ["py", str(tool), "export", "--project", str(project), "--output", str(png)])
+        self.assertEqual(
+            cmd, ["py", str(tool), "export", "--project", str(project), "--output", str(png)]
+        )
         cmd = measure_canvas.cli_command("python", tool, "py", project, "import", image=png)
         self.assertEqual(cmd[:2], ["py", str(tool)])
         self.assertIn("--import-image", cmd)
@@ -264,7 +268,9 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(len(rust), 2 + 2 * 2)
         self.assertEqual(rust[0][-6:], ["project", "new", "--resolution", "8", "4", "--force"])
         self.assertEqual(sum(1 for cmd in rust if "fill" in cmd), 3)
-        python = measure_canvas.sample_commands("python", Path("pc.py"), "py", Path("s.json"), 8, 4, 3)
+        python = measure_canvas.sample_commands(
+            "python", Path("pc.py"), "py", Path("s.json"), 8, 4, 3
+        )
         # 作成、1層目の塗り、2層目と3層目の追加と塗り。
         self.assertEqual(len(python), 2 + 2)
         self.assertIn("--layered", python[0])
