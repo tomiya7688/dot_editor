@@ -1,0 +1,14 @@
+{
+  "format": "dot-editor-palettes",
+  "version": 1,
+  "palettes": [
+    {
+      "name": "肌色セット",
+      "colors": ["#ffcc99", "#c08060", "#602010"]
+    },
+    {
+      "name": "Gray 3",
+      "colors": ["#000000", "#808080", "#ffffff"]
+    }
+  ]
+}

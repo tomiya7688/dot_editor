@@ -20,6 +20,7 @@ pub mod layered_canvas;
 mod layered_canvas_edit;
 mod layered_canvas_render;
 mod layered_project_json;
+pub mod palette_store;
 mod png_export;
 pub mod png_import;
 pub mod project_json;
