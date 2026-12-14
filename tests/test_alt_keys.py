@@ -17,6 +17,7 @@ from dot_editor import PixelEditor, menu_spec
 # {
 #   責務: [MenuKeysTest: 表の検査とアクセスキーの正規化を単体で確かめる]
 #   処理: [重複・予約・メニュー衝突・不正な文字の拒否を、Tkを使わずに確かめる]
+#   フィールド: [なし。各テストは表と編集画面の状態を直接確かめる]
 #   補足: [検査の入力は実際のメニュー定義を使い、表と画面の定義がずれたら失敗する]
 # }
 class AltKeyTableTest(unittest.TestCase):
@@ -100,6 +101,7 @@ class AltKeyTableTest(unittest.TestCase):
 # {
 #   責務: [AltHintTest: 印の表示・解放・Alt＋文字の実行をTkの窓で確かめる]
 #   処理: [窓を表示して部品を配置し、Altの押下と解放の処理を直接呼んで結果を見る]
+#   フィールド: [root: テスト用の窓, editor: 編集画面]
 #   補足: [Tkが開けない環境では該当テストを飛ばす]
 # }
 class AltHintTest(unittest.TestCase):
