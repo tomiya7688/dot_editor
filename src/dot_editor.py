@@ -8,6 +8,7 @@ from PIL import Image, ImageTk
 import help_content
 import recent_files
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
+from default_palette import DEFAULT_PALETTE_COLORS
 from stroke import StrokeSession
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
@@ -235,16 +236,7 @@ class PixelEditor:
         self.transaction_before = None
         self.transaction_changed = False
         self.tool = "brush"
-        self.palette_colors = [
-            (255, 255, 255),
-            (0, 0, 0),
-            (255, 80, 80),
-            (255, 190, 70),
-            (255, 240, 100),
-            (90, 210, 130),
-            (80, 180, 255),
-            (170, 110, 255),
-        ]
+        self.palette_colors = list(DEFAULT_PALETTE_COLORS)
         self.history, self.future = [], []
         self.backend = LayeredPixelCanvas(2)
         self.zoom_factor = 1.0
