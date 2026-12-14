@@ -4,6 +4,7 @@ All positions are exact rational coordinates in [0, 1]. Changing the output
 resolution never resamples the stored patches. A write builds a new partition;
 old patch records remain usable by undo history.
 """
+
 from __future__ import annotations
 
 from bisect import bisect_left
@@ -102,8 +103,12 @@ def resolution(width: int, height: int | None = None) -> tuple[int, int]:
 #   戻り値: [左・上・右・下の境界。座標と寸法は呼び出し元で検証する]
 # }
 def cell_box(x: int, y: int, width: int, height: int) -> Box:
-    return (Fraction(x, width), Fraction(y, height),
-            Fraction(x + 1, width), Fraction(y + 1, height))
+    return (
+        Fraction(x, width),
+        Fraction(y, height),
+        Fraction(x + 1, width),
+        Fraction(y + 1, height),
+    )
 
 
 # {
@@ -129,8 +134,12 @@ def outside(box: Box, cut: Box) -> list[Box]:
     left, top, right, bottom = box
     x0, y0, x1, y1 = cut
     # 上下の帯を全幅に取り、左右の帯を中央だけに限定して重複を防ぐ。
-    candidates = [(left, top, right, y0), (left, y1, right, bottom),
-                  (left, y0, x0, y1), (x1, y0, right, y1)]
+    candidates = [
+        (left, top, right, y0),
+        (left, y1, right, bottom),
+        (left, y0, x0, y1),
+        (x1, y0, right, y1),
+    ]
     return [b for b in candidates if b[0] < b[2] and b[1] < b[3]]
 
 
@@ -156,10 +165,14 @@ def encoded_color(value: tuple[int, int, int, int]) -> str | None:
 def decoded_color(value: object) -> tuple[int, int, int, int]:
     if value is None:
         return (0, 0, 0, 0)
-    if (not isinstance(value, str) or len(value) not in (7, 9)
-            or value[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in value[1:])):
+    if (
+        not isinstance(value, str)
+        or len(value) not in (7, 9)
+        or value[0] != "#"
+        or any(c not in "0123456789abcdefABCDEF" for c in value[1:])
+    ):
         raise ValueError("pixel colors must use #RRGGBB or #RRGGBBAA")
-    channels = tuple(int(value[i:i + 2], 16) for i in range(1, len(value), 2))
+    channels = tuple(int(value[i : i + 2], 16) for i in range(1, len(value), 2))
     return channels + (255,) if len(channels) == 3 else channels
 
 
@@ -170,8 +183,10 @@ def decoded_color(value: object) -> tuple[int, int, int, int]:
 #   戻り値: [行・列の順に並んだ色文字列またはNoneの2次元配列]
 # }
 def image_source(image: Image.Image) -> list[list[str | None]]:
-    return [[encoded_color(image.getpixel((x, y))) for x in range(image.width)]
-            for y in range(image.height)]
+    return [
+        [encoded_color(image.getpixel((x, y))) for x in range(image.width)]
+        for y in range(image.height)
+    ]
 
 
 # {
@@ -183,8 +198,11 @@ def image_source(image: Image.Image) -> list[list[str | None]]:
 def source_image(pixels: object, width: int, height: int) -> Image.Image:
     # 配列形状と解像度を確認してから画像領域を確保する。
     resolution(width, height)
-    if (not isinstance(pixels, list) or len(pixels) != height
-            or any(not isinstance(row, list) or len(row) != width for row in pixels)):
+    if (
+        not isinstance(pixels, list)
+        or len(pixels) != height
+        or any(not isinstance(row, list) or len(row) != width for row in pixels)
+    ):
         raise ValueError("pixel source dimensions do not match resolution")
     image = Image.new("RGBA", (width, height))
     image.putdata([decoded_color(v) for row in pixels for v in row])
@@ -205,8 +223,8 @@ class ResolutionField:
     #   戻り値: [なし。指定の空間フィールドになる]
     # }
     def __init__(self, tiles: tuple[Tile, ...] | None = None) -> None:
-        self.tiles = tiles if tiles is not None else (
-            Tile(FULL, FULL, Image.new("RGBA", (1, 1)), ZERO),
+        self.tiles = (
+            tiles if tiles is not None else (Tile(FULL, FULL, Image.new("RGBA", (1, 1)), ZERO),)
         )
 
     # {
@@ -237,8 +255,12 @@ class ResolutionField:
         y0 = max(0, floor((clip[1] - extent[1]) / dy))
         x1 = min(image.width, ceil((clip[2] - extent[0]) / dx))
         y1 = min(image.height, ceil((clip[3] - extent[1]) / dy))
-        new_extent = (extent[0] + x0 * dx, extent[1] + y0 * dy,
-                      extent[0] + x1 * dx, extent[1] + y1 * dy)
+        new_extent = (
+            extent[0] + x0 * dx,
+            extent[1] + y0 * dy,
+            extent[0] + x1 * dx,
+            extent[1] + y1 * dy,
+        )
         if (x0, y0, x1, y1) == (0, 0, image.width, image.height):
             cropped = image
         else:
@@ -260,8 +282,7 @@ class ResolutionField:
         # 編集結果の保存量を制限し、履歴へ過大なフィールドを渡さない。
         over_tiles = len(tiles) > MAX_TILES
         over_pixels = (
-            sum(tile.image.width * tile.image.height for tile in tiles)
-            > MAX_STORED_PIXELS
+            sum(tile.image.width * tile.image.height for tile in tiles) > MAX_STORED_PIXELS
         )
         field = ResolutionField(tuple(tiles))
         if not (over_tiles or over_pixels):
@@ -275,11 +296,13 @@ class ResolutionField:
                 dx = (extent[2] - extent[0]) / image.width
                 dy = (extent[3] - extent[1]) / image.height
                 width = lcm(
-                    width, dx.denominator,
+                    width,
+                    dx.denominator,
                     *(value.denominator for value in (clip[0], clip[2], extent[0])),
                 )
                 height = lcm(
-                    height, dy.denominator,
+                    height,
+                    dy.denominator,
                     *(value.denominator for value in (clip[1], clip[3], extent[1])),
                 )
                 if width > MAX_DIMENSION or height > MAX_DIMENSION or width * height > MAX_PIXELS:
@@ -287,7 +310,9 @@ class ResolutionField:
             else:
                 if width * height <= MAX_STORED_PIXELS:
                     return ResolutionField.from_image(field.render(width, height))
-        raise ValueError("retained field exceeds the patch/pixel budget; discard unused detail first")
+        raise ValueError(
+            "retained field exceeds the patch/pixel budget; discard unused detail first"
+        )
 
     # {
     #   責務: [replace: 指定領域の保持細部を単色パッチへ置き換える]
@@ -340,21 +365,16 @@ class ResolutionField:
     # }
     def has_detail(self, box: Box) -> bool:
         # 色の一致ではなく、パッチ境界と元画素の細かさを保持情報として判定する。
-        overlapping = (
-            tile for tile in self.tiles if intersection(tile.clip, box) is not None
-        )
+        overlapping = (tile for tile in self.tiles if intersection(tile.clip, box) is not None)
         first = next(overlapping, None)
         if first is None:
             return False
         # 2件あれば境界の細部があると確定するため、候補全体をリストへ集めない。
         if next(overlapping, None) is not None:
             return True
-        return (
-            (first.extent[2] - first.extent[0]) / first.image.width
-            < box[2] - box[0]
-            or (first.extent[3] - first.extent[1]) / first.image.height
-            < box[3] - box[1]
-        )
+        return (first.extent[2] - first.extent[0]) / first.image.width < box[2] - box[0] or (
+            first.extent[3] - first.extent[1]
+        ) / first.image.height < box[3] - box[1]
 
     # {
     #   責務: [sample_raw: 空間座標に対応する未飽和のRGBA値を取得する]
@@ -410,17 +430,25 @@ class ResolutionField:
             if x0 >= x1 or y0 >= y1:
                 continue
             source_x = [
-                min(tile.image.width - 1, floor(
-                    (Fraction(2 * x + 1, 2 * width) - tile.extent[0])
-                    * tile.image.width / (tile.extent[2] - tile.extent[0])
-                ))
+                min(
+                    tile.image.width - 1,
+                    floor(
+                        (Fraction(2 * x + 1, 2 * width) - tile.extent[0])
+                        * tile.image.width
+                        / (tile.extent[2] - tile.extent[0])
+                    ),
+                )
                 for x in range(x0, x1)
             ]
             source_y = [
-                min(tile.image.height - 1, floor(
-                    (Fraction(2 * y + 1, 2 * height) - tile.extent[1])
-                    * tile.image.height / (tile.extent[3] - tile.extent[1])
-                ))
+                min(
+                    tile.image.height - 1,
+                    floor(
+                        (Fraction(2 * y + 1, 2 * height) - tile.extent[1])
+                        * tile.image.height
+                        / (tile.extent[3] - tile.extent[1])
+                    ),
+                )
                 for y in range(y0, y1)
             ]
             if tile.offset != ZERO:
@@ -476,9 +504,13 @@ class ResolutionField:
             raise ValueError("patch bounds must contain four rational coordinates")
         result = []
         for pair in values:
-            if (not isinstance(pair, list) or len(pair) != 2
-                    or any(type(v) is not int for v in pair)
-                    or not (0 <= pair[0] <= pair[1] <= 16_777_216) or pair[1] == 0):
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or any(type(v) is not int for v in pair)
+                or not (0 <= pair[0] <= pair[1] <= 16_777_216)
+                or pair[1] == 0
+            ):
                 raise ValueError("invalid rational patch coordinate")
             result.append(Fraction(*pair))
         if not (result[0] < result[2] and result[1] < result[3]):
@@ -517,12 +549,15 @@ class ResolutionField:
             if stored_pixels > MAX_STORED_PIXELS:
                 raise ValueError("retained field exceeds the stored-pixel budget")
             offset = entry.get("offset")
-            if (not isinstance(offset, list) or len(offset) != 4
-                    or any(type(v) is not int or abs(v) > 1_000_000 for v in offset)):
+            if (
+                not isinstance(offset, list)
+                or len(offset) != 4
+                or any(type(v) is not int or abs(v) > 1_000_000 for v in offset)
+            ):
                 raise ValueError("invalid retained color offset")
-            tiles.append(Tile(
-                clip, extent, source_image(entry.get("pixels"), width, height), tuple(offset)
-            ))
+            tiles.append(
+                Tile(clip, extent, source_image(entry.get("pixels"), width, height), tuple(offset))
+            )
         # Disjoint clips with total area one partition the entire unit rectangle.
         events = []
         area = Fraction(0)
@@ -542,8 +577,9 @@ class ResolutionField:
                     raise ValueError("invalid retained patch partition")
                 active.pop(index)
             else:
-                if ((index and active[index - 1][1] > y0)
-                        or (index < len(active) and active[index][0] < y1)):
+                if (index and active[index - 1][1] > y0) or (
+                    index < len(active) and active[index][0] < y1
+                ):
                     raise ValueError("retained patches must not overlap")
                 active.insert(index, interval)
         return cls(tuple(tiles))

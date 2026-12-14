@@ -1,5 +1,7 @@
 # 任意解像度と非破壊の保持モデル
 
+> 目的: 任意解像度の公開API、細部の保持と破棄の意味、保持データの上限を決める。最終確認日: 2026-12-14。
+
 ## 公開API
 
 `PixelCanvas(width, height=None)` / `LayeredPixelCanvas(width, height=None)` は正の整数解像度を受け付けます。高さ省略時は正方形です。`SUPPORTED_SIZES` は互換用のプリセット一覧であり、入力の制限ではありません。新規呼び出し元は `resolution`（横・縦のタプル）または `width` / `height` を使ってください。旧 `size` は横幅の互換エイリアスです。
