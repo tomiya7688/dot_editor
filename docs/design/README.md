@@ -27,6 +27,7 @@
 | #64 | 順序付きの原子的バッチ編集 | [バッチAPI](cli-batch.md) | 実装済み（B1〜B5。メモリは未測定） |
 | #66 | コマンド表の自動生成と同梱 | [コマンド表の同梱](command-reference-delivery.md)、[スキーマ](catalog-schema-v1.json) | 実装済み（Rust表・Python表・Windows ZIP・wheel/sdist・Rustアーカイブへ同梱。署名後の最終配布物の照合のみ#55待ち） |
 | — | 3実装（Python・Rust・Godot）の機能対等、Rust版GUI | [機能対等とRust版GUI](gui-parity.md) | 設計案（Rust版GUIの第1段階は`rust/crates/hyper-dot-gui/`に実装済み） |
+| — | GUI操作性（灰色・パレット保存・画素数変更・Altキー） | [GUI操作性](gui-usability.md) | 設計案（実装なし。未決あり） |
 | #162 | 画像形式（作業データ・完成絵形式・GIF/JPEG/BMP/WebP） | [画像形式の対応](image-formats.md) | 設計案（HEICは対象外。未決2件） |
 | #181 | 作品の大きさの上限を8Kまで広げる（辺8192・総画素数33,177,600、合計メモリ上限） | [作品サイズを8Kまで広げる設計](canvas-size-8k.md) | 設計案（実装なし。未決8件） |
 | #26 〜 #30 | GUIのキーボード操作 | [キーボード操作](keyboard-operation.md) | 一部実装（#26〜#29は実装済み。#30のWindows実機確認K1〜K10は未実施） |
