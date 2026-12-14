@@ -2,10 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+mod default_palette;
 mod session;
 
 use std::path::Path;
 
+use default_palette::DEFAULT_PALETTE;
 use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::raster::{Color, MAX_DIMENSION, MAX_PIXELS};
 use hyper_dot_core::resolution::Resolution;
@@ -233,6 +235,24 @@ impl GuiApp {
             ui.label(format!("上限: 辺{MAX_DIMENSION}・総画素数{MAX_PIXELS}"));
         });
     }
+
+    ///  {
+    ///    責務: [palette_swatches: 既定パレットの色を並べ、押された色を描画色にする]
+    ///    処理: [既定パレットの各色を見本ボタンとして描き、押されたらその色を self.color に設定する]
+    ///    引数: [ui: 上部バーの描画先]
+    ///    戻り値: [なし。描画色 self.color を変えることがある]
+    /// }
+    fn palette_swatches(&mut self, ui: &mut egui::Ui) {
+        for [red, green, blue] in DEFAULT_PALETTE {
+            let swatch = Color32::from_rgb(red, green, blue);
+            let button = egui::Button::new("")
+                .fill(swatch)
+                .min_size(egui::vec2(18.0, 18.0));
+            if ui.add(button).clicked() {
+                self.color = swatch;
+            }
+        }
+    }
 }
 
 impl eframe::App for GuiApp {
@@ -261,6 +281,7 @@ impl eframe::App for GuiApp {
                 ui.separator();
                 ui.label("色");
                 ui.color_edit_button_srgba(&mut self.color);
+                self.palette_swatches(ui);
                 ui.separator();
                 ui.text_edit_singleline(&mut self.path);
                 if ui.button("保存").clicked() {
