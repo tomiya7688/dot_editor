@@ -97,6 +97,22 @@ def resolution(width: int, height: int | None = None) -> tuple[int, int]:
 
 
 # {
+#   責務: [halved_resolution: 論理解像度の縦横を半分（切り捨て・最小1）にした寸法を求める]
+#   処理: [
+#     1: 現在の寸法を既存の寸法検証で確認する
+#     2: 縦横をそれぞれ2で割って切り捨て、1未満になる辺は1にする
+#     3: 結果を既存の寸法検証へ通して返す
+#   ]
+#   引数: [width: 現在の横幅, height: 現在の縦幅（省略時は横幅と同じ）]
+#   戻り値: [半分にした(横幅, 縦幅)。入力が不正なら既存の規則どおりValueError]
+#   補足: [LayeredPixelCanvas.upscale（縦横2倍）と対になる規則。奇数の辺は1画素ずれる]
+# }
+def halved_resolution(width: int, height: int | None = None) -> tuple[int, int]:
+    width, height = resolution(width, height)
+    return resolution(max(1, width // 2), max(1, height // 2))
+
+
+# {
 #   責務: [cell_box: 論理画素の座標を単位矩形内の正確な空間領域へ変換する]
 #   処理: [画素の左右端と上下端を解像度で割り、有理数の境界を求める]
 #   引数: [x: 横座標, y: 縦座標, width: 格子の横幅, height: 格子の縦幅]
