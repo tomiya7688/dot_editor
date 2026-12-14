@@ -12,7 +12,7 @@ from stroke import StrokeSession
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
 from pixel_layers import LayeredPixelCanvas
-from resolution_field import resolution
+from resolution_field import halved_resolution, resolution
 
 
 # 選択セルがないと実行しても何も起きないため、無効にするメニュー動作。
@@ -201,7 +201,7 @@ def menu_spec():
 #     color_button、palette_colors、palette_buttons: 色選択UI
 #     layer_list、layer_menu_selection、_layer_names、add_layer_button、remove_layer_button: レイヤー一覧と追加・削除UI
 #     move_layer_up_button、move_layer_down_button、layer_visibility_button、rename_layer_button: レイヤー操作UI
-#     resolution_label、size_button、canvas_size_button、upscale_button: 解像度・表示寸法UI
+#     resolution_label、size_button、canvas_size_button、upscale_button、halve_button、halve_note_label: 解像度・表示寸法UI
 #     zoom_in_button、zoom_out_button: 表示倍率UI
 #     undo_button、redo_button、import_button、save_button、
 #     save_project_button、load_project_button、reset_button: ファイル・履歴操作UI
@@ -618,6 +618,26 @@ class PixelEditor:
         view_group = self.create_toolbar_group(sidebar, "表示")
         self.resolution_label = tk.Label(view_group, bg="#101820", fg="#a9c7df", anchor="w")
         self.resolution_label.pack(fill="x", padx=8)
+        # 画素数の増減は細部欄を開かずに使えるよう、常に見える表示欄へ置く。
+        self.size_button = self.make_toolbar_button(
+            view_group, "論理解像度を変更", self.change_size
+        )
+        self.upscale_button = self.make_toolbar_button(
+            view_group, "解像度アップ", self.upscale_resolution
+        )
+        self.halve_button = self.make_toolbar_button(
+            view_group, "解像度を半分に", self.halve_resolution
+        )
+        self.halve_note_label = tk.Label(
+            view_group,
+            text="縦横を2で割り切り捨て（最小1）。奇数の辺は1画素ずれます",
+            bg="#101820",
+            fg="#a9c7df",
+            anchor="w",
+            justify="left",
+            wraplength=220,
+        )
+        self.halve_note_label.pack(fill="x", padx=8, pady=(0, 2))
         self.zoom_out_button = self.make_toolbar_button(view_group, "ズーム−", self.zoom_out)
         self.zoom_in_button = self.make_toolbar_button(view_group, "ズーム＋", self.zoom_in)
         self.build_detail_panel(sidebar)
@@ -641,7 +661,7 @@ class PixelEditor:
     #   責務: [build_detail_panel: 細部・解像度の展開式まとまりを作る]
     #   処理: [
     #     1: 常に見える見出し行(開閉ボタンと現在の保持/破棄・解像度の要約)を作る
-    #     2: セル分割・折りたたみ・細部破棄・保持/破棄方針・解像度操作を本体欄へ置く
+    #     2: セル分割・折りたたみ・細部破棄・保持/破棄方針・表示サイズ変更を本体欄へ置く（画素数の増減は表示欄へ置く）
     #     3: 既定は閉じた状態にして要約を更新する
     #   ]
     #   引数: [sidebar: 区画を置くサイドバー]
@@ -680,12 +700,8 @@ class PixelEditor:
             )
             self.register_sidebar_focus_target(button)
             button.pack(fill="x")
-        self.size_button = self.make_toolbar_button(body, "論理解像度を変更", self.change_size)
         self.canvas_size_button = self.make_toolbar_button(
             body, "表示サイズを変更", self.change_canvas_size
-        )
-        self.upscale_button = self.make_toolbar_button(
-            body, "解像度アップ", self.upscale_resolution
         )
         # 閉じている間はTab/F6の移動先から外すため、本体欄の部品を記録する。
         self.detail_panel_widgets = list(self.sidebar_focus_targets[start:])
@@ -2660,6 +2676,23 @@ class PixelEditor:
             )
             if changed:
                 self.selected_cell = None
+        except ValueError as error:
+            self.report_error(error)
+
+    # {
+    #   責務: [halve_resolution: 論理解像度の縦横を半分（切り捨て・最小1）にする]
+    #   処理: [
+    #     1: 現在の解像度から半分の寸法を求める（奇数の辺は1画素ずれる）
+    #     2: 現在の保持・破棄方針で既存の解像度変更処理へ渡す
+    #     3: 寸法の検証で失敗した場合は値エラーを利用者へ通知する
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。解像度が変わった場合は編集履歴と表示を更新する]
+    # }
+    def halve_resolution(self):
+        try:
+            width, height = halved_resolution(self.backend.width, self.backend.height)
+            self.resize_logical_canvas(width, height, self.current_detail_policy())
         except ValueError as error:
             self.report_error(error)
 
