@@ -19,8 +19,26 @@ MAX_PALETTE_COLORS = 65_536
 MAX_SCALE = 1024
 MAX_AUTHOR_BYTES = 256
 MAX_CHUNK_BYTES = 2 * 1024 * 1024
-MAX_DIMENSION = 4096
-MAX_PIXELS = 4_194_304
+# {
+#   責務: [MAX_DIMENSION: ドット絵PNGの幅と高さの各上限（8192）を固定する]
+#   処理: [
+#     1: 作品の辺の上限（resolution_field.MAX_DIMENSIONと同じ値）をここでも使う
+#   ]
+#   引数: []
+#   戻り値: [辺の上限（画素）]
+#   補足: [総画素数の上限（MAX_PIXELS）と両方で判定する]
+# }
+MAX_DIMENSION = 8192
+# {
+#   責務: [MAX_PIXELS: ドット絵PNGの総画素数の上限（33,177,600 = 7680×4320）を固定する]
+#   処理: [
+#     1: 作品の総画素数の上限（resolution_field.MAX_PIXELSと同じ値）をここでも使う
+#   ]
+#   引数: []
+#   戻り値: [総画素数の上限（画素）]
+#   補足: [辺の上限（MAX_DIMENSION）と両方で判定する]
+# }
+MAX_PIXELS = 33_177_600
 
 
 # {
