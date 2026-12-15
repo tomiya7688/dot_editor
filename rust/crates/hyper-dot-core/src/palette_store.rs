@@ -108,15 +108,15 @@ impl std::fmt::Display for PaletteStoreError {
 impl std::error::Error for PaletteStoreError {}
 
 /// {
-///   責務: [default_palette_path: パレットファイルの既定の場所を決める]
+///   責務: [config_dir: 利用者単位の設定フォルダ（dot_editor）の場所を決める]
 ///   処理: [
 ///     1: Windowsは%APPDATA%（無ければUSERPROFILEのAppData\Roaming）の下のdot_editorにする
 ///     2: それ以外はHOMEの下の.config/dot_editorにする
 ///   ]
 ///   引数: []
-///   戻り値: [palettes.jsonのパス。ホームの場所が分からなければNone]
+///   戻り値: [設定フォルダのパス。ホームの場所が分からなければNone]
 /// }
-pub fn default_palette_path() -> Option<PathBuf> {
+pub fn config_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         match std::env::var_os("APPDATA") {
             Some(appdata) => PathBuf::from(appdata),
@@ -127,7 +127,17 @@ pub fn default_palette_path() -> Option<PathBuf> {
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(".config")
     };
-    Some(base.join("dot_editor").join(FILE_NAME))
+    Some(base.join("dot_editor"))
+}
+
+/// {
+///   責務: [default_palette_path: パレットファイルの既定の場所を決める]
+///   処理: [設定フォルダの直下のpalettes.jsonにする]
+///   引数: []
+///   戻り値: [palettes.jsonのパス。ホームの場所が分からなければNone]
+/// }
+pub fn default_palette_path() -> Option<PathBuf> {
+    Some(config_dir()?.join(FILE_NAME))
 }
 
 /// {

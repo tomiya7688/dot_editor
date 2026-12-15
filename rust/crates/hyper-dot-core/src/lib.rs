@@ -32,6 +32,7 @@ pub mod resolution;
 pub mod resolution_field;
 mod split_cell;
 mod strict_json;
+pub mod ui_prefs;
 pub mod webp_codec;
 
 pub use image_export::DEFAULT_JPEG_QUALITY;
