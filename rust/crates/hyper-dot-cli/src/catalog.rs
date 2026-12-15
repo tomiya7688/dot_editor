@@ -60,6 +60,14 @@ fn global_options() -> Vec<Value> {
         "同じ作品のロックを待つ最長時間（0〜60000ミリ秒）",
     );
     lock["default"] = json!(5000);
+    let memory = option_entry(
+        "--max-memory-mib",
+        None,
+        1,
+        "integer",
+        false,
+        "この1回の実行だけ使う合計画素数の上限（MiB。128〜16384。未指定なら設定ファイル、なければ4160）",
+    );
     vec![
         option_entry(
             "--project",
@@ -94,6 +102,7 @@ fn global_options() -> Vec<Value> {
             "statusのrevisionと同じときだけ保存する。違えばrevision_conflictで何も保存しない",
         ),
         lock,
+        memory,
         option_entry(
             "--help",
             Some("-h"),
