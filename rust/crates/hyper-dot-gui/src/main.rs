@@ -2,11 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+mod alt_keys;
 mod default_palette;
 mod session;
 
 use std::path::{Path, PathBuf};
 
+use alt_keys::ALT_KEY_TABLE;
 use default_palette::DEFAULT_PALETTE;
 use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::palette_store::{self, PaletteStoreError, SavedPalette};
@@ -16,6 +18,29 @@ use session::Session;
 
 const DEFAULT_SIZE: u32 = 16;
 const CELL_PIXELS: f32 = 24.0;
+
+///  {
+///    責務: [RUST_ALT_TARGETS: Rust版のGUIが実際に持つ部品のうち、アクセスキーの印を出す部品名の一覧]
+///    処理: [ALT_KEY_TABLE の属性名だけを並べる。表にない名前は印が出ず、キーも受け付けない]
+///    フィールド: [各要素はALT_KEY_TABLEの属性名]
+///    副作用: [なし]
+///    エラー: [なし]
+///    補足: [色の見本・PNG以外の欄・寸法の数値欄は表に名前がないため対象外（未決事項）]
+/// }
+const RUST_ALT_TARGETS: &[&str] = &[
+    "undo_button",
+    "redo_button",
+    "color_button",
+    "save_project_button",
+    "load_project_button",
+    "save_button",
+    "upscale_button",
+    "halve_button",
+    "size_button",
+    "palette_save_button",
+    "palette_load_button",
+    "palette_delete_button",
+];
 
 ///  {
 ///    責務: [PaletteConfirm: パレットの上書きや削除の確認待ちを表す]
@@ -51,7 +76,9 @@ enum PaletteConfirm {
 ///   palette_file: パレットの保存先（決められなければNone）,
 ///   palette_name_input: 保存時に入力するパレット名,
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
-///   palette_confirm: 上書きや削除の確認待ち
+///   palette_confirm: 上書きや削除の確認待ち,
+///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
+///   alt_targets: 今のフレームで印を付ける部品の名前と画面上の矩形
 ///   ]
 /// }
 struct GuiApp {
@@ -70,12 +97,14 @@ struct GuiApp {
     palette_name_input: String,
     palette_choice: usize,
     palette_confirm: PaletteConfirm,
+    alt_fired: Option<char>,
+    alt_targets: Vec<(&'static str, egui::Rect)>,
 }
 
 impl GuiApp {
     ///  {
     ///    責務: [new: 既定の大きさの空の作品でGUIを作る]
-    ///    処理: [既定の解像度で作品を作り、初期状態を設定する]
+    ///    処理: [既定の解像度で作品を作り、初期状態を設定する。アクセスキーの表が規則に合うかも起動時に検査し、合わなければ画面に出す]
     ///    引数: []
     ///    戻り値: [GuiApp]
     /// }
@@ -98,7 +127,12 @@ impl GuiApp {
             palette_name_input: String::new(),
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
+            alt_fired: None,
+            alt_targets: Vec::new(),
         };
+        if let Err(error) = alt_keys::validate_alt_key_table(ALT_KEY_TABLE) {
+            app.message = format!("アクセスキーの表が規則に合いません: {error}");
+        }
         if let Err(error) = app.reload_saved_palettes() {
             app.message =
                 format!("保存済みのパレットを読めません（標準パレットで動きます）: {error}");
@@ -385,6 +419,88 @@ impl GuiApp {
 
 impl GuiApp {
     ///  {
+    ///    責務: [begin_alt_frame: 1フレームの最初にAltの印の表示条件を決め、押されたアクセスキーを取り出す]
+    ///    処理: [
+    ///      1: 印の対象の記録を空にし、Altとフォーカス、ポップアップと確認段の有無から表示を決める
+    ///      2: 表示するなら、印が出ている部品のキーをAlt＋文字として1つ取り出して消費する
+    ///    ]
+    ///    引数: [self: 現在の状態, ctx: 描画の文脈]
+    ///    戻り値: [印を出すなら真]
+    ///    エラー: [なし]
+    /// }
+    fn begin_alt_frame(&mut self, ctx: &egui::Context) -> bool {
+        self.alt_targets.clear();
+        self.alt_fired = None;
+        let (alt_down, focused) = ctx.input(|input| (input.modifiers.alt, input.focused));
+        let popup_open = egui::Popup::is_any_open(ctx);
+        let dialog_open = self.palette_confirm != PaletteConfirm::Nothing;
+        let visible = alt_keys::hints_visible(alt_down, focused, popup_open, dialog_open);
+        if visible {
+            let available: Vec<char> = RUST_ALT_TARGETS
+                .iter()
+                .filter_map(|name| alt_keys::alt_key_for(name, ALT_KEY_TABLE))
+                .collect();
+            self.alt_fired = ctx.input_mut(|input| alt_keys::take_alt_key(input, &available));
+        }
+        visible
+    }
+
+    ///  {
+    ///    責務: [alt_hit: 部品のアクセスキーが今のフレームで押されたかを返す]
+    ///    処理: [押されたキーが、表で名前の部品に割り当てられたキーと一致するかを調べる]
+    ///    引数: [self: 現在の状態, name: 表にある部品の属性名]
+    ///    戻り値: [押されていれば真]
+    ///    エラー: [なし]
+    /// }
+    fn alt_hit(&self, name: &str) -> bool {
+        self.alt_fired.is_some() && alt_keys::alt_key_for(name, ALT_KEY_TABLE) == self.alt_fired
+    }
+
+    ///  {
+    ///    責務: [alt_button: 印の対象になるボタンを描き、押下またはAlt＋キーで押されたかを返す]
+    ///    処理: [
+    ///      1: ボタンを描き、押せる時だけ印の位置を記録する
+    ///      2: クリックされたか、そのボタンのアクセスキーが押されたなら真を返す（押せない時は偽）
+    ///    ]
+    ///    引数: [self: 現在の状態, ui: 描画先, name: 表にある部品の属性名, enabled: 押せるか, text: ボタンの文字]
+    ///    戻り値: [押されたら真]
+    ///    エラー: [なし]
+    /// }
+    fn alt_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &'static str,
+        enabled: bool,
+        text: &str,
+    ) -> bool {
+        let response = ui.add_enabled(enabled, egui::Button::new(text));
+        if enabled {
+            self.alt_targets.push((name, response.rect));
+        }
+        enabled && (response.clicked() || self.alt_hit(name))
+    }
+
+    ///  {
+    ///    責務: [draw_alt_hints: 記録した部品の上に、アクセスキーの印を重ねて描く]
+    ///    処理: [前景の層の描画先を作り、記録した各部品の右上に表のキーの印を描く（部品の配置は変えない）]
+    ///    引数: [self: 現在の状態, ctx: 描画の文脈]
+    ///    戻り値: [なし]
+    ///    エラー: [なし]
+    ///    副作用: [描画先へ印を追加する]
+    /// }
+    fn draw_alt_hints(&self, ctx: &egui::Context) {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("alt_hints"),
+        ));
+        for (name, rect) in &self.alt_targets {
+            if let Some(key) = alt_keys::alt_key_for(name, ALT_KEY_TABLE) {
+                alt_keys::draw_hint(&painter, *rect, key);
+            }
+        }
+    }
+
+    ///  {
     ///    責務: [palette_bar: パレットの保存・読込・削除の欄を描く]
     ///    処理: [
     ///      1: 現在のパレット名と保存済みの選択欄を出す
@@ -413,14 +529,14 @@ impl GuiApp {
                         );
                     }
                 });
-            if ui.button("読込").clicked() {
+            if self.alt_button(ui, "palette_load_button", true, "読込") {
                 self.choose_palette();
             }
             ui.add(egui::TextEdit::singleline(&mut self.palette_name_input).desired_width(120.0));
-            if ui.button("保存").clicked() {
+            if self.alt_button(ui, "palette_save_button", true, "保存") {
                 self.save_palette(false);
             }
-            if ui.button("削除").clicked() {
+            if self.alt_button(ui, "palette_delete_button", true, "削除") {
                 self.palette_confirm = PaletteConfirm::Nothing;
                 match self.saved_palettes.get(self.palette_choice.wrapping_sub(1)) {
                     Some(saved) if self.palette_choice > 0 => {
@@ -463,11 +579,11 @@ impl GuiApp {
         ui.horizontal(|ui| {
             let before = self.session.resolution();
             ui.label(format!("画素数: {} × {}", before.width(), before.height()));
-            if ui.button("増やす（2倍）").clicked() {
+            if self.alt_button(ui, "upscale_button", true, "増やす（2倍）") {
                 let result = self.session.upscale();
                 self.report_resize("増やす", before, result, "");
             }
-            if ui.button("減らす（半分）").clicked() {
+            if self.alt_button(ui, "halve_button", true, "減らす（半分）") {
                 let result = self.session.halve();
                 let note = if before.width() % 2 == 1 || before.height() % 2 == 1 {
                     "（奇数の辺は切り捨てのため1画素ずれます）"
@@ -484,7 +600,7 @@ impl GuiApp {
             ui.add(egui::DragValue::new(&mut self.resize_width));
             ui.label("高さ");
             ui.add(egui::DragValue::new(&mut self.resize_height));
-            if ui.button("この大きさにする").clicked() {
+            if self.alt_button(ui, "size_button", true, "この大きさにする") {
                 let result = self.session.resize(self.resize_width, self.resize_height);
                 self.report_resize("変更", before, result, "");
             }
@@ -515,41 +631,49 @@ impl GuiApp {
 impl eframe::App for GuiApp {
     ///  {
     ///    責務: [ui: 1フレームぶんの画面を描き、操作を受け付ける]
-    ///    処理: [上部に操作、中央にキャンバス、下部に結果を描く]
+    ///    処理: [
+    ///      1: Altの押下とアクセスキーの入力を先に処理する（印が出ている時だけ）
+    ///      2: 上部に操作、中央にキャンバス、下部に結果を描く
+    ///      3: 印が出ている時は、対象の部品の上にアクセスキーの印を重ねる
+    ///    ]
     ///    引数: [ui: 画面全体の描画先, _frame: ウィンドウ]
     ///    戻り値: [なし]
     /// }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.follow_resolution();
+        let alt_visible = self.begin_alt_frame(ui.ctx());
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let undo_clicked = ui
-                    .add_enabled(self.session.can_undo(), egui::Button::new("取り消し"))
-                    .clicked();
+                let can_undo = self.session.can_undo();
+                let undo_clicked = self.alt_button(ui, "undo_button", can_undo, "取り消し");
                 if undo_clicked && let Err(error) = self.session.undo() {
                     self.message = format!("取り消せません: {error}");
                 }
-                let redo_clicked = ui
-                    .add_enabled(self.session.can_redo(), egui::Button::new("やり直し"))
-                    .clicked();
+                let can_redo = self.session.can_redo();
+                let redo_clicked = self.alt_button(ui, "redo_button", can_redo, "やり直し");
                 if redo_clicked && let Err(error) = self.session.redo() {
                     self.message = format!("やり直せません: {error}");
                 }
                 ui.separator();
                 ui.label("色");
-                ui.color_edit_button_srgba(&mut self.color);
+                // Alt＋Kは色の選択欄を開く（クリックと同じ。欄のIDはegui の色ボタンと同じ自動IDを使う）
+                if self.alt_hit("color_button") {
+                    egui::Popup::open_id(ui.ctx(), ui.auto_id_with("popup"));
+                }
+                let color_response = ui.color_edit_button_srgba(&mut self.color);
+                self.alt_targets.push(("color_button", color_response.rect));
                 self.palette_swatches(ui);
                 ui.separator();
                 ui.text_edit_singleline(&mut self.path);
-                if ui.button("保存").clicked() {
+                if self.alt_button(ui, "save_project_button", true, "保存") {
                     self.save();
                 }
-                if ui.button("読込").clicked() {
+                if self.alt_button(ui, "load_project_button", true, "読込") {
                     self.load();
                 }
                 ui.separator();
                 ui.text_edit_singleline(&mut self.png_path);
-                if ui.button("PNG書き出し").clicked() {
+                if self.alt_button(ui, "save_button", true, "PNG書き出し") {
                     self.export_png();
                 }
             });
@@ -600,6 +724,10 @@ impl eframe::App for GuiApp {
                 }
             }
         });
+        // 印はすべての部品を描いた後に重ねる（キャンバスは印の対象外）
+        if alt_visible {
+            self.draw_alt_hints(ui.ctx());
+        }
     }
 }
 
@@ -616,4 +744,44 @@ fn main() -> eframe::Result {
         options,
         Box::new(|_cc| Ok(Box::new(GuiApp::new()))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    ///  {
+    ///    責務: [rust_targets_are_in_table: Rust版の印の対象がすべて表の部品名であることを確かめる]
+    ///    処理: [RUST_ALT_TARGETS の各名前が ALT_KEY_TABLE から引けることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [表にない名前があればテストが失敗する]
+    /// }
+    #[test]
+    fn rust_targets_are_in_table() {
+        for name in RUST_ALT_TARGETS {
+            assert!(
+                alt_keys::alt_key_for(name, ALT_KEY_TABLE).is_some(),
+                "{name} は表にありません"
+            );
+        }
+    }
+
+    ///  {
+    ///    責務: [rust_targets_have_no_duplicate_keys: Rust版の印の対象の中でアクセスキーが重ならないことを確かめる]
+    ///    処理: [表から対象の組だけを取り出し、重複の検査結果が空であることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [重複があればテストが失敗する]
+    /// }
+    #[test]
+    fn rust_targets_have_no_duplicate_keys() {
+        let entries: Vec<(&str, &str)> = ALT_KEY_TABLE
+            .iter()
+            .copied()
+            .filter(|(name, _key)| RUST_ALT_TARGETS.contains(name))
+            .collect();
+        assert_eq!(entries.len(), RUST_ALT_TARGETS.len());
+        assert!(alt_keys::find_duplicate_keys(&entries).is_empty());
+    }
 }
