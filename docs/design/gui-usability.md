@@ -265,7 +265,7 @@ G-4の進捗: 実装済み（Python版の論理解像度を変更・解像度ア
 
 G-1の進捗: 実装済み（既定パレットに灰色の6段を後ろへ足して14色にし、色の表を shared/default_palette.json に置いて両版の一致テストを付けた。Rust版GUIに見本ボタン列を追加した。作業ブランチで検査中）。
 
-G-1bの進捗: 色の計算部分（src/color_model.py）を実装。画面のダイアログは未。
+G-1bの進捗: 色の計算部分（src/color_model.py）を実装。Python版のダイアログを実装（src/color_dialog.py。Rust版は未）。
 
 G-2の進捗: 実装済み（パレットの保存・読込・削除を、設定フォルダの palettes.json と共通形式で両版に入れた。Python版は src/palette_store.py、Rust版は hyper-dot-core の palette_store。見本は shared/palettes_sample.json で両版が読む。作業ブランチで検査中）。
 
