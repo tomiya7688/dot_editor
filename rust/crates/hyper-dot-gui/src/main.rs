@@ -14,10 +14,20 @@ use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::palette_store::{self, PaletteStoreError, SavedPalette};
 use hyper_dot_core::raster::{Color, MAX_DIMENSION, MAX_PIXELS};
 use hyper_dot_core::resolution::Resolution;
+use hyper_dot_core::ui_prefs::{self, GroupsOpen};
 use session::Session;
 
 const DEFAULT_SIZE: u32 = 16;
 const CELL_PIXELS: f32 = 24.0;
+
+///  {
+///    責務: [SETTINGS_PANEL_WIDTH: 右側の設定パネルの幅（点）]
+///    処理: [既定の窓（900×640）の中でキャンバスと並べても収まる幅にする]
+///    フィールド: [なし（定数）]
+///    副作用: [なし]
+///    エラー: [なし]
+/// }
+const SETTINGS_PANEL_WIDTH: f32 = 220.0;
 
 ///  {
 ///    責務: [RUST_ALT_TARGETS: Rust版のGUIが実際に持つ部品のうち、アクセスキーの印を出す部品名の一覧]
@@ -77,6 +87,8 @@ enum PaletteConfirm {
 ///   palette_name_input: 保存時に入力するパレット名,
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
 ///   palette_confirm: 上書きや削除の確認待ち,
+///   groups_open: 右側の設定グループの開閉（画面の状態。変わったら画面設定ファイルへ保存する）,
+///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
 ///   alt_targets: 今のフレームで印を付ける部品の名前と画面上の矩形
 ///   ]
@@ -97,6 +109,8 @@ struct GuiApp {
     palette_name_input: String,
     palette_choice: usize,
     palette_confirm: PaletteConfirm,
+    groups_open: GroupsOpen,
+    groups_file: Option<PathBuf>,
     alt_fired: Option<char>,
     alt_targets: Vec<(&'static str, egui::Rect)>,
 }
@@ -111,6 +125,7 @@ impl GuiApp {
     fn new() -> Self {
         let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
         let session = Session::new(resolution).expect("既定の作品は作れる");
+        let groups_file = ui_prefs::default_ui_prefs_path();
         let mut app = Self {
             session,
             color: Color32::from_rgb(20, 20, 20),
@@ -127,6 +142,8 @@ impl GuiApp {
             palette_name_input: String::new(),
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
+            groups_open: initial_groups_open(groups_file.as_deref()),
+            groups_file,
             alt_fired: None,
             alt_targets: Vec::new(),
         };
@@ -511,11 +528,7 @@ impl GuiApp {
     /// }
     fn palette_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let current = self
-                .palette_name
-                .clone()
-                .unwrap_or_else(|| "標準".to_owned());
-            ui.label(format!("パレット: {current}"));
+            ui.label(self.palette_label());
             let selected = self.palette_choice_label();
             egui::ComboBox::from_id_salt("saved_palettes")
                 .selected_text(selected)
@@ -571,14 +584,14 @@ impl GuiApp {
 
     ///  {
     ///    責務: [resolution_bar: 画素数の操作（増やす・減らす・任意の大きさ）の欄を描く]
-    ///    処理: [現在の解像度と上限を表示し、ボタンと数値入力で操作を呼び、結果をmessageへ入れる]
-    ///    引数: [ui: 上部パネルの描画先]
+    ///    処理: [現在の解像度と上限を表示し、ボタンと数値入力で操作を呼び、結果をmessageへ入れる。右側パネルの幅に合わせて折り返す]
+    ///    引数: [ui: 右側の設定パネルの細部・解像度グループの描画先]
     ///    戻り値: [なし。操作の失敗は作品を変えず画面に出す]
     /// }
     fn resolution_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let before = self.session.resolution();
-            ui.label(format!("画素数: {} × {}", before.width(), before.height()));
+            ui.label(self.resolution_label());
             if self.alt_button(ui, "upscale_button", true, "増やす（2倍）") {
                 let result = self.session.upscale();
                 self.report_resize("増やす", before, result, "");
@@ -612,7 +625,7 @@ impl GuiApp {
     ///  {
     ///    責務: [palette_swatches: 現在のパレットの色を並べ、押された色を描画色にする]
     ///    処理: [現在のパレットの各色を見本ボタンとして描き、押されたらその色を self.color に設定する]
-    ///    引数: [ui: 上部バーの描画先]
+    ///    引数: [ui: 右側の設定パネルの色グループの描画先]
     ///    戻り値: [なし。描画色 self.color を変えることがある]
     /// }
     fn palette_swatches(&mut self, ui: &mut egui::Ui) {
@@ -626,6 +639,199 @@ impl GuiApp {
             }
         }
     }
+
+    ///  {
+    ///    責務: [palette_label: 現在のパレット名の表示文字を作る]
+    ///    処理: [保存名があればその名前、無ければ「標準」を「パレット: 」の後ろに付ける]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [表示する1行]
+    ///    エラー: [なし]
+    /// }
+    fn palette_label(&self) -> String {
+        let current = self
+            .palette_name
+            .clone()
+            .unwrap_or_else(|| "標準".to_owned());
+        format!("パレット: {current}")
+    }
+
+    ///  {
+    ///    責務: [resolution_label: 現在の画素数の表示文字を作る]
+    ///    処理: [現在の解像度の幅と高さを「画素数: 幅 × 高さ」の形にする]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [表示する1行]
+    ///    エラー: [なし]
+    /// }
+    fn resolution_label(&self) -> String {
+        let resolution = self.session.resolution();
+        format!("画素数: {} × {}", resolution.width(), resolution.height())
+    }
+
+    ///  {
+    ///    責務: [undo_redo_buttons: 取り消し・やり直しのボタンを描く]
+    ///    処理: [既存の上部バーのボタンと同じ処理で、押されたら履歴を動かし、失敗は画面下部に出す]
+    ///    引数: [ui: 右側の設定パネルの描画先ツールグループ]
+    ///    戻り値: [なし。作品の履歴と結果の文言を変えることがある]
+    ///    エラー: [取り消し・やり直しの失敗は作品を変えず、messageに説明を入れる]
+    /// }
+    fn undo_redo_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let can_undo = self.session.can_undo();
+            let undo_clicked = self.alt_button(ui, "undo_button", can_undo, "取り消し");
+            if undo_clicked && let Err(error) = self.session.undo() {
+                self.message = format!("取り消せません: {error}");
+            }
+            let can_redo = self.session.can_redo();
+            let redo_clicked = self.alt_button(ui, "redo_button", can_redo, "やり直し");
+            if redo_clicked && let Err(error) = self.session.redo() {
+                self.message = format!("やり直せません: {error}");
+            }
+        });
+    }
+
+    ///  {
+    ///    責務: [file_buttons: 作品ファイルとPNGの欄と操作を描く]
+    ///    処理: [作品の保存先の欄と保存・読込、PNGの保存先の欄とPNG書き出しを、上から順に描く]
+    ///    引数: [ui: 右側の設定パネルのファイルグループの描画先]
+    ///    戻り値: [なし。操作の結果はmessageへ入る]
+    ///    エラー: [なし（各操作の失敗はmessageへ入る）]
+    /// }
+    fn file_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.text_edit_singleline(&mut self.path);
+        ui.horizontal_wrapped(|ui| {
+            if self.alt_button(ui, "save_project_button", true, "保存") {
+                self.save();
+            }
+            if self.alt_button(ui, "load_project_button", true, "読込") {
+                self.load();
+            }
+        });
+        ui.text_edit_singleline(&mut self.png_path);
+        if self.alt_button(ui, "save_button", true, "PNG書き出し") {
+            self.export_png();
+        }
+    }
+
+    ///  {
+    ///    責務: [settings_group: 右側の設定パネルの1グループを、折りたたみ部品で描く]
+    ///    処理: [
+    ///      1: 見出しを開閉部品で描き、開いている時だけ中身を描く（開閉は open で強制する）
+    ///      2: 見出しが押されたら開閉を反転し、閉じている時は要約を1行出す
+    ///    ]
+    ///    引数: [
+    ///      ui: 描画先,
+    ///      id: 固定ID（開閉部品の識別に使う）,
+    ///      title: 見出しの表示名,
+    ///      open: 今の開閉（真で開く）,
+    ///      summary: 閉じている時に見出しの下へ出す要約（空なら出さない）,
+    ///      body: 中身を描く関数（開いている時だけ呼ばれる）
+    ///    ]
+    ///    戻り値: [押した後の開閉（真で開く）]
+    ///    エラー: [なし]
+    /// }
+    fn settings_group(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        title: &str,
+        open: bool,
+        summary: &str,
+        body: impl FnOnce(&mut Self, &mut egui::Ui),
+    ) -> bool {
+        let header = egui::CollapsingHeader::new(title)
+            .id_salt(id)
+            .open(Some(open))
+            .show(ui, |ui| body(self, ui));
+        let now_open = open != header.header_response.clicked();
+        if !now_open && !summary.is_empty() {
+            ui.label(summary);
+        }
+        now_open
+    }
+
+    ///  {
+    ///    責務: [settings_groups: 右側の設定パネルの6グループを、Python版と同じ順と既定で並べる]
+    ///    処理: [
+    ///      1: 各グループの要約を現在の表示文字から作る
+    ///      2: 描画ツール・色・レイヤー・表示・ファイル・細部の順に、中身の部品を入れて描く
+    ///      3: 押された開閉を groups_open へ戻す（保存は呼び出し側が行う）
+    ///    ]
+    ///    引数: [self: 現在の状態, ui: 右側の設定パネルの描画先]
+    ///    戻り値: [なし。開閉が変わったら groups_open が変わる]
+    ///    エラー: [なし]
+    /// }
+    fn settings_groups(&mut self, ui: &mut egui::Ui) {
+        let open = self.groups_open;
+        let palette_label = self.palette_label();
+        let resolution_label = self.resolution_label();
+        let summary = |id: &str| group_summary(id, &palette_label, &resolution_label);
+        self.groups_open.tools = self.settings_group(
+            ui,
+            "tools",
+            "描画ツール",
+            open.tools,
+            &summary("tools"),
+            |app, ui| app.undo_redo_buttons(ui),
+        );
+        self.groups_open.color = self.settings_group(
+            ui,
+            "color",
+            "色",
+            open.color,
+            &summary("color"),
+            |app, ui| {
+                ui.horizontal_wrapped(|ui| app.palette_swatches(ui));
+            },
+        );
+        self.groups_open.layer = self.settings_group(
+            ui,
+            "layer",
+            "レイヤー",
+            open.layer,
+            &summary("layer"),
+            |_app, _ui| {},
+        );
+        self.groups_open.view = self.settings_group(
+            ui,
+            "view",
+            "表示",
+            open.view,
+            &summary("view"),
+            |_app, _ui| {},
+        );
+        self.groups_open.file = self.settings_group(
+            ui,
+            "file",
+            "ファイル・編集",
+            open.file,
+            &summary("file"),
+            |app, ui| app.file_buttons(ui),
+        );
+        self.groups_open.detail = self.settings_group(
+            ui,
+            "detail",
+            "細部・解像度",
+            open.detail,
+            &summary("detail"),
+            |app, ui| app.resolution_bar(ui),
+        );
+    }
+
+    ///  {
+    ///    責務: [save_groups_open: 右側の設定グループの開閉を画面設定ファイルへ保存する]
+    ///    処理: [保存先が決まっていれば save_ui_prefs で保存し、失敗は画面下部に出す（既存の設定ファイルは壊さない）]
+    ///    引数: [self: 現在の状態（開閉と保存先を使う）]
+    ///    戻り値: [なし。失敗はmessageへ入る]
+    ///    エラー: [保存できない時は messageに説明を入れ、作品は変えない]
+    /// }
+    fn save_groups_open(&mut self) {
+        let Some(path) = self.groups_file.as_deref() else {
+            return;
+        };
+        if let Err(error) = ui_prefs::save_ui_prefs(path, &self.groups_open) {
+            self.message = format!("表示の設定を保存できません: {error}");
+        }
+    }
 }
 
 impl eframe::App for GuiApp {
@@ -633,7 +839,7 @@ impl eframe::App for GuiApp {
     ///    責務: [ui: 1フレームぶんの画面を描き、操作を受け付ける]
     ///    処理: [
     ///      1: Altの押下とアクセスキーの入力を先に処理する（印が出ている時だけ）
-    ///      2: 上部に操作、中央にキャンバス、下部に結果を描く
+    ///      2: 上部に色とパレット、右側に設定グループ、中央にキャンバス、下部に結果を描く（開閉が変わったら画面設定ファイルへ保存する）
     ///      3: 印が出ている時は、対象の部品の上にアクセスキーの印を重ねる
     ///    ]
     ///    引数: [ui: 画面全体の描画先, _frame: ウィンドウ]
@@ -644,17 +850,6 @@ impl eframe::App for GuiApp {
         let alt_visible = self.begin_alt_frame(ui.ctx());
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let can_undo = self.session.can_undo();
-                let undo_clicked = self.alt_button(ui, "undo_button", can_undo, "取り消し");
-                if undo_clicked && let Err(error) = self.session.undo() {
-                    self.message = format!("取り消せません: {error}");
-                }
-                let can_redo = self.session.can_redo();
-                let redo_clicked = self.alt_button(ui, "redo_button", can_redo, "やり直し");
-                if redo_clicked && let Err(error) = self.session.redo() {
-                    self.message = format!("やり直せません: {error}");
-                }
-                ui.separator();
                 ui.label("色");
                 // Alt＋Kは色の選択欄を開く（クリックと同じ。欄のIDはegui の色ボタンと同じ自動IDを使う）
                 if self.alt_hit("color_button") {
@@ -662,27 +857,23 @@ impl eframe::App for GuiApp {
                 }
                 let color_response = ui.color_edit_button_srgba(&mut self.color);
                 self.alt_targets.push(("color_button", color_response.rect));
-                self.palette_swatches(ui);
-                ui.separator();
-                ui.text_edit_singleline(&mut self.path);
-                if self.alt_button(ui, "save_project_button", true, "保存") {
-                    self.save();
-                }
-                if self.alt_button(ui, "load_project_button", true, "読込") {
-                    self.load();
-                }
-                ui.separator();
-                ui.text_edit_singleline(&mut self.png_path);
-                if self.alt_button(ui, "save_button", true, "PNG書き出し") {
-                    self.export_png();
-                }
             });
-            self.resolution_bar(ui);
             self.palette_bar(ui);
         });
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.label(&self.message);
         });
+        let groups_before = self.groups_open;
+        egui::Panel::right("settings")
+            .default_size(SETTINGS_PANEL_WIDTH)
+            .resizable(false)
+            .show(ui, |ui| {
+                // 高さが足りない時も、スクロールで全グループへ届くようにする
+                egui::ScrollArea::vertical().show(ui, |ui| self.settings_groups(ui));
+            });
+        if self.groups_open != groups_before {
+            self.save_groups_open();
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             let resolution = self.session.resolution();
             let size = egui::vec2(
@@ -729,6 +920,37 @@ impl eframe::App for GuiApp {
             self.draw_alt_hints(ui.ctx());
         }
     }
+}
+
+///  {
+///    責務: [group_summary: 閉じた設定グループの見出しの下に出す要約を、Python版と同じ元の表示文字から作る]
+///    処理: [グループIDで分岐する。色はパレット名、表示と細部は画素数の文字を使う。元の表示が無いグループは空にする]
+///    引数: [
+///      group_id: 固定ID（tools・color・layer・file・view・detail のどれか）,
+///      palette_label: パレット名の表示文字,
+///      resolution_label: 画素数の表示文字
+///    ]
+///    戻り値: [要約の1行（空なら出さない）]
+///    エラー: [なし]
+///    補足: [Python版の細部の要約の保持・破棄の文字は、Rust版にその設定が無いため含めない]
+/// }
+fn group_summary(group_id: &str, palette_label: &str, resolution_label: &str) -> String {
+    match group_id {
+        "color" => palette_label.to_owned(),
+        "view" | "detail" => resolution_label.to_owned(),
+        _ => String::new(),
+    }
+}
+
+///  {
+///    責務: [initial_groups_open: 起動時の右側の設定グループの開閉を、画面設定ファイルから決める]
+///    処理: [保存先が決まっていれば load_ui_prefs で読み、決まらなければ既定の開閉にする（読めない時も既定）]
+///    引数: [path: 画面設定ファイルの場所（決まらなければNone）]
+///    戻り値: [起動時の開閉]
+///    エラー: [なし（読めない・壊れている時は既定の開閉になり、ファイルは書き換えない）]
+/// }
+fn initial_groups_open(path: Option<&Path>) -> GroupsOpen {
+    path.map_or_else(GroupsOpen::default, ui_prefs::load_ui_prefs)
 }
 
 ///  {
@@ -783,5 +1005,57 @@ mod tests {
             .collect();
         assert_eq!(entries.len(), RUST_ALT_TARGETS.len());
         assert!(alt_keys::find_duplicate_keys(&entries).is_empty());
+    }
+
+    ///  {
+    ///    責務: [summary_follows_python_mapping: 要約の文言がグループIDと元の表示文字の対応どおりかを確かめる]
+    ///    処理: [色は パレット名、表示と細部は 画素数、元の表示が無いグループは空、を確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [対応が違えばテストが失敗する]
+    /// }
+    #[test]
+    fn summary_follows_python_mapping() {
+        let palette = "パレット: 標準";
+        let resolution = "画素数: 16 × 16";
+        assert_eq!(group_summary("color", palette, resolution), palette);
+        assert_eq!(group_summary("view", palette, resolution), resolution);
+        assert_eq!(group_summary("detail", palette, resolution), resolution);
+        for id in ["tools", "layer", "file"] {
+            assert_eq!(group_summary(id, palette, resolution), "", "{id}");
+        }
+    }
+
+    ///  {
+    ///    責務: [initial_open_states_follow_saved_file: 起動時の開閉が画面設定ファイルの内容と既定に結びつくことを確かめる]
+    ///    処理: [保存先が無い時と、保存した後の読込、壊れたファイルの時を順に確かめる。一時フォルダは最後に消す]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [結びつきが違えばテストが失敗する]
+    /// }
+    #[test]
+    fn initial_open_states_follow_saved_file() {
+        use std::fs;
+
+        assert_eq!(initial_groups_open(None), GroupsOpen::default());
+        let dir = std::env::temp_dir().join(format!(
+            "hyper-dot-gui-prefs-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        fs::create_dir_all(&dir).expect("テスト用フォルダを作れる");
+        let file = dir.join("ui_prefs.json");
+        assert_eq!(initial_groups_open(Some(&file)), GroupsOpen::default());
+        let saved = GroupsOpen {
+            view: true,
+            detail: false,
+            ..GroupsOpen::default()
+        };
+        ui_prefs::save_ui_prefs(&file, &saved).expect("保存できる");
+        assert_eq!(initial_groups_open(Some(&file)), saved);
+        fs::write(&file, "{broken").expect("壊れた内容を書ける");
+        assert_eq!(initial_groups_open(Some(&file)), GroupsOpen::default());
+        assert_eq!(fs::read_to_string(&file).expect("読める"), "{broken");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
