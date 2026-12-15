@@ -30,6 +30,26 @@ const CELL_PIXELS: f32 = 24.0;
 const SETTINGS_PANEL_WIDTH: f32 = 220.0;
 
 ///  {
+///    責務: [WINDOW_INNER_SIZE: 窓を開く時の内側の大きさ（論理点、幅×高さ）]
+///    処理: [Python版の geometry("1040x740") と同じ値にする]
+///    フィールド: [なし（定数）]
+///    副作用: [なし]
+///    エラー: [なし]
+///    補足: [窓は既定どおり可変（縮小・拡大できる）。src/dot_editor.py と値を揃え、テストで比べる]
+/// }
+const WINDOW_INNER_SIZE: [f32; 2] = [1040.0, 740.0];
+
+///  {
+///    責務: [WINDOW_MIN_INNER_SIZE: 窓の内側の最低の大きさ（論理点、幅×高さ）]
+///    処理: [Python版の minsize(900, 640) と同じ値にする（設計書 gui-usability.md §5）]
+///    フィールド: [なし（定数）]
+///    副作用: [なし]
+///    エラー: [なし]
+///    補足: [これより小さくは縮められない。src/dot_editor.py と値を揃え、テストで比べる]
+/// }
+const WINDOW_MIN_INNER_SIZE: [f32; 2] = [900.0, 640.0];
+
+///  {
 ///    責務: [RUST_ALT_TARGETS: Rust版のGUIが実際に持つ部品のうち、アクセスキーの印を出す部品名の一覧]
 ///    処理: [ALT_KEY_TABLE の属性名だけを並べる。表にない名前は印が出ず、キーも受け付けない]
 ///    フィールド: [各要素はALT_KEY_TABLEの属性名]
@@ -963,7 +983,12 @@ fn initial_groups_open(path: Option<&Path>) -> GroupsOpen {
 ///    戻り値: [終了コード]
 /// }
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions::default();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size(WINDOW_INNER_SIZE)
+            .with_min_inner_size(WINDOW_MIN_INNER_SIZE),
+        ..eframe::NativeOptions::default()
+    };
     eframe::run_native(
         "Hyper Dot",
         options,
@@ -990,6 +1015,58 @@ mod tests {
                 "{name} は表にありません"
             );
         }
+    }
+
+    // Python版の窓の設定（src/dot_editor.py）。窓の初期と最低の大きさを比べるために読む。
+    const PYTHON_APP: &str = include_str!("../../../../src/dot_editor.py");
+
+    ///  {
+    ///    責務: [python_window_sizes: Python版の geometry と minsize の数字を読み出す]
+    ///    処理: [geometry("幅x高さ") と minsize(幅, 高さ) の行から数字を取り、窓の初期と最低の組にする]
+    ///    引数: []
+    ///    戻り値: [(初期の幅と高さ, 最低の幅と高さ) の組]
+    ///    エラー: [行が見つからない・数字が読めない場合はパニックする（テストの失敗として扱う）]
+    /// }
+    fn python_window_sizes() -> ([f32; 2], [f32; 2]) {
+        let geometry_line = PYTHON_APP
+            .lines()
+            .find(|line| line.contains(".geometry(\""))
+            .expect("Python版の geometry の行");
+        let geometry = geometry_line
+            .split_once(".geometry(\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(size, _)| size)
+            .expect("geometry の文字列");
+        let (width, height) = geometry.split_once('x').expect("geometry の幅x高さ");
+        let minsize_line = PYTHON_APP
+            .lines()
+            .find(|line| line.contains(".minsize("))
+            .expect("Python版の minsize の行");
+        let minsize = minsize_line
+            .split_once(".minsize(")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(args, _)| args)
+            .expect("minsize の引数");
+        let (min_width, min_height) = minsize.split_once(',').expect("minsize の幅, 高さ");
+        let parse = |text: &str| text.trim().parse::<f32>().expect("数字");
+        (
+            [parse(width), parse(height)],
+            [parse(min_width), parse(min_height)],
+        )
+    }
+
+    ///  {
+    ///    責務: [window_sizes_match_python: 窓の初期と最低の大きさがPython版と同じかを確かめる]
+    ///    処理: [WINDOW_INNER_SIZE と WINDOW_MIN_INNER_SIZE を python_window_sizes の値と比べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [値が違えばテストが失敗する]
+    /// }
+    #[test]
+    fn window_sizes_match_python() {
+        let (initial, minimum) = python_window_sizes();
+        assert_eq!(WINDOW_INNER_SIZE, initial);
+        assert_eq!(WINDOW_MIN_INNER_SIZE, minimum);
     }
 
     ///  {
