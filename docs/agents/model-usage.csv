@@ -12,3 +12,4 @@ date,target,agent,model,task,reason
 2026-12-14,G-1,implementer,haiku,Gray row and shared palette table (both GUIs),haiku within target; G-5 is blocked by G-2 and G-1 comes first in the design order
 2026-12-14,G-2,implementer,haiku,Palette save/load/delete both GUIs and shared format,haiku within target (sonnet 48% over)
 2026-12-14,G-5,implementer,haiku,Alt-key shared rules and Python GUI hints,haiku within target
+2026-12-15,G-6,implementer,haiku,G-6 Rust GUI Alt keys,haiku within target (shared table and Rust hints)
