@@ -7,6 +7,7 @@
 
 mod alpha_composite;
 pub mod canvas;
+pub mod canvas_limits;
 pub mod dot_art_png;
 mod field_bounds;
 mod field_patch;

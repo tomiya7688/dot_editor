@@ -7,6 +7,7 @@
 use serde_json::{Value, json};
 
 use crate::canvas::Canvas;
+use crate::canvas_limits::DEFAULT_MAX_PIXELS;
 use crate::layered_canvas::{LayerEntry, LayeredCanvas, MAX_LAYERS};
 use crate::project_json::ProjectJsonError;
 use crate::project_json_import::parse_project;
@@ -153,6 +154,23 @@ impl LayeredCanvas {
     ///   戻り値: [履歴のない作品または入力検証エラー]
     /// }
     pub fn from_json(text: &str) -> Result<Self> {
+        Self::from_json_within(text, DEFAULT_MAX_PIXELS)
+    }
+
+    /// {
+    ///   責務: [from_json_within: 作品を読み込み、保持している全レイヤーの合計画素数が上限以内かを確かめる]
+    ///   処理: [
+    ///     1: from_jsonと同じ規則で作品を検証して作る
+    ///     2: 全レイヤーの合計画素数が上限を超えれば、作品を返さずに拒否する
+    ///     3: 上限内なら、その上限を作品に格納する
+    ///   ]
+    ///   引数: [
+    ///     text: 解析対象のJSON文字列,
+    ///     max_pixels: 合計画素数の上限（画素数）
+    ///   ]
+    ///   戻り値: [上限内の履歴のない作品。超えればPixelBudgetExceeded、その他は入力検証エラー]
+    /// }
+    pub fn from_json_within(text: &str, max_pixels: u64) -> Result<Self> {
         let source = parse_project(text)?;
         let version = match source.get("version") {
             None => 1,
@@ -190,6 +208,14 @@ impl LayeredCanvas {
                 .and_then(|name| layers.iter().position(|layer| layer.name == name))
                 .ok_or_else(|| invalid("active_layer must reference an existing layer"))?,
         };
-        Ok(Self::from_entries(layers, active))
+        let document = Self::from_entries(layers, active).with_pixel_budget(max_pixels);
+        let needed_pixels = document.total_pixels();
+        if needed_pixels > max_pixels {
+            return Err(ProjectJsonError::PixelBudgetExceeded {
+                needed_pixels,
+                max_pixels,
+            });
+        }
+        Ok(document)
     }
 }

@@ -3,6 +3,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use hyper_dot_core::canvas_limits::{
+    CanvasLimits, DEFAULT_MAX_PIXELS, default_canvas_limits_path, read_canvas_limits,
+};
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use serde_json::{Value, json};
 
@@ -139,6 +142,47 @@ fn check_revision(
 }
 
 /// {
+///   責務: [pixel_budget: この実行で使う合計画素数の上限を決める]
+///   処理: [
+///     1: --max-memory-mibがあれば、その値を使う（CLI引数が最優先）
+///     2: 無ければ利用者の設定ファイルを読む。ファイルが無ければ既定値にする
+///     3: 設定ファイルが壊れていれば既定に戻さず、invalid_configで失敗する
+///   ]
+///   引数: [options: 共通オプション]
+///   戻り値: [上限の画素数、設定ファイルが壊れていれば実行失敗]
+/// }
+fn pixel_budget(options: &GlobalOptions) -> Result<u64, CliError> {
+    resolve_pixel_budget(options.max_memory, default_canvas_limits_path().as_deref())
+}
+
+/// {
+///   責務: [resolve_pixel_budget: CLI引数・設定ファイル・既定値の順で合計画素数の上限を決める]
+///   処理: [
+///     1: CLI引数があれば、その値を使う
+///     2: 設定ファイルのパスがあれば読む。ファイルが無ければ既定値、壊れていれば失敗する
+///     3: 設定ファイルの場所が決まらなければ既定値を使う
+///   ]
+///   引数: [
+///     cli: --max-memory-mibの値（指定がなければNone）,
+///     config: 設定ファイルのパス（場所が決まらなければNone）
+///   ]
+///   戻り値: [上限の画素数。設定ファイルが壊れていればinvalid_configの失敗]
+/// }
+fn resolve_pixel_budget(cli: Option<CanvasLimits>, config: Option<&Path>) -> Result<u64, CliError> {
+    if let Some(limits) = cli {
+        return Ok(limits.max_pixels());
+    }
+    let Some(path) = config else {
+        return Ok(DEFAULT_MAX_PIXELS);
+    };
+    read_canvas_limits(path)
+        .map(|limits| limits.max_pixels())
+        .map_err(|error| {
+            CliError::failure("invalid_config", format!("{}: {error}", path.display()))
+        })
+}
+
+/// {
 ///   責務: [load_checked: 作品を読み、--if-revisionがあれば一致を確かめる]
 ///   処理: [
 ///     1: スナップショットを読む。ファイルが無く期待があれば競合にする
@@ -151,7 +195,7 @@ fn check_revision(
 ///   戻り値: [作品とrevision、競合や読み込みの失敗はエラー]
 /// }
 fn load_checked(options: &GlobalOptions, path: &str) -> Result<Snapshot, CliError> {
-    match project_file::load_snapshot(Path::new(path)) {
+    match project_file::load_snapshot(Path::new(path), pixel_budget(options)?) {
         Ok(snapshot) => {
             check_revision(options, path, Some(&snapshot.revision))?;
             Ok(snapshot)
@@ -201,7 +245,7 @@ fn read(
     query: fn(&ParsedCommand, &LayeredCanvas) -> Result<Value, CliError>,
 ) -> Result<Outcome, CliError> {
     let path = project_path(options)?;
-    let snapshot = project_file::load_snapshot(Path::new(path))?;
+    let snapshot = project_file::load_snapshot(Path::new(path), pixel_budget(options)?)?;
     let mut result = query(command, &snapshot.canvas)?;
     if matches!(command.spec.operation().as_str(), "status" | "project.info") {
         result = with_revision(result, &snapshot.revision);
@@ -282,7 +326,7 @@ fn export(
     plan: fn(&ParsedCommand, &LayeredCanvas) -> Result<ExportPlan, CliError>,
 ) -> Result<Outcome, CliError> {
     let path = project_path(options)?;
-    let document = project_file::load_snapshot(Path::new(path))?.canvas;
+    let document = project_file::load_snapshot(Path::new(path), pixel_budget(options)?)?.canvas;
     let planned = plan(command, &document)?;
     if project_file::same_target(&planned.path, Path::new(path)) {
         return Err(CliError::failure(
@@ -391,6 +435,7 @@ fn show_catalog(options: &GlobalOptions, words: &[String]) -> Outcome {
         || options.version
         || options.if_revision.is_some()
         || options.lock_timeout_ms != DEFAULT_LOCK_TIMEOUT_MS
+        || options.max_memory.is_some()
         || !words.is_empty();
     if conflicting {
         let error = CliError::usage("--commands-json cannot be combined with other arguments");
@@ -456,5 +501,111 @@ pub fn run(arguments: &[String]) -> Outcome {
     match execute(&options, &command) {
         Ok(outcome) => outcome,
         Err(error) => report::failure(options.json, &command.spec.operation(), &error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// {
+    ///   責務: [temp_config: テスト用の設定ファイルを一意なフォルダに作り、そのパスを返す]
+    ///   処理: [
+    ///     1: OSの一時フォルダの下に、プロセスIDと時刻で名前を決めたフォルダを作る
+    ///     2: 中にcanvas_limits.jsonとして内容を書き、パスを返す
+    ///   ]
+    ///   引数: [
+    ///     label: 名前に入れる目印,
+    ///     text: 書く内容
+    ///   ]
+    ///   戻り値: [作った設定ファイルのパス]
+    /// }
+    fn temp_config(label: &str, text: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "hyper-dot-cli-budget-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("テスト用フォルダを作れる");
+        let path = dir.join("canvas_limits.json");
+        fs::write(&path, text).expect("テストファイルを書ける");
+        path
+    }
+
+    /// {
+    ///   責務: [cli_argument_wins_over_config: CLI引数があれば設定ファイルより優先されることを検証する]
+    ///   処理: [8192 MiBの設定ファイルと128 MiBのCLI引数を与え、128 MiB分の画素数になることを確かめる]
+    ///   引数: []
+    ///   戻り値: [なし、不一致があればassertionで失敗する]
+    /// }
+    #[test]
+    fn cli_argument_wins_over_config() {
+        let path = temp_config(
+            "cli",
+            r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 8192}"#,
+        );
+        let cli = CanvasLimits::new(128).expect("範囲内");
+        assert_eq!(
+            resolve_pixel_budget(Some(cli), Some(&path)).expect("CLI引数が使われる"),
+            128 * 262_144
+        );
+    }
+
+    /// {
+    ///   責務: [config_is_used_without_cli_argument: CLI引数がなければ設定ファイルの値を使うことを検証する]
+    ///   処理: [8192 MiBの設定ファイルだけを与え、8192 MiB分の画素数になることを確かめる]
+    ///   引数: []
+    ///   戻り値: [なし、不一致があればassertionで失敗する]
+    /// }
+    #[test]
+    fn config_is_used_without_cli_argument() {
+        let path = temp_config(
+            "config",
+            r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 8192}"#,
+        );
+        assert_eq!(
+            resolve_pixel_budget(None, Some(&path)).expect("設定の値が使われる"),
+            8192 * 262_144
+        );
+    }
+
+    /// {
+    ///   責務: [default_when_no_file_or_no_location: 設定ファイルが無い・場所が決まらない時は既定値になることを検証する]
+    ///   処理: [存在しないパスと場所なしの2通りで解決し、既定の画素数と一致することを確かめる]
+    ///   引数: []
+    ///   戻り値: [なし、不一致があればassertionで失敗する]
+    /// }
+    #[test]
+    fn default_when_no_file_or_no_location() {
+        let missing =
+            std::env::temp_dir().join("hyper-dot-cli-budget-no-such-dir/canvas_limits.json");
+        assert_eq!(
+            resolve_pixel_budget(None, Some(&missing)).expect("無いのは正常"),
+            DEFAULT_MAX_PIXELS
+        );
+        assert_eq!(
+            resolve_pixel_budget(None, None).expect("場所なしは既定"),
+            DEFAULT_MAX_PIXELS
+        );
+    }
+
+    /// {
+    ///   責務: [broken_config_fails_without_default: 壊れた設定ファイルは既定に戻さず、invalid_configで失敗することを検証する]
+    ///   処理: [範囲外の値の設定ファイルを与え、種別名がinvalid_configのエラーになることを確かめる]
+    ///   引数: []
+    ///   戻り値: [なし、不一致があればassertionで失敗する]
+    /// }
+    #[test]
+    fn broken_config_fails_without_default() {
+        let path = temp_config(
+            "broken",
+            r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 64}"#,
+        );
+        let error = resolve_pixel_budget(None, Some(&path)).expect_err("壊れていれば失敗する");
+        assert_eq!(error.code, "invalid_config");
     }
 }

@@ -5,6 +5,7 @@
 //! so one undo step never leaves layers in different states.
 
 use crate::canvas::{Canvas, CanvasError};
+use crate::canvas_limits::DEFAULT_MAX_PIXELS;
 use crate::layer_error::LayerError;
 use crate::raster::Raster;
 use crate::resolution::Resolution;
@@ -61,6 +62,7 @@ pub(crate) struct DocumentState {
 ///     active: 編集対象レイヤーの位置
 ///     history: 最大50件の編集前の作品状態
 ///     future: Redo用の作品状態
+///     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）
 ///   ]
 /// }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -69,6 +71,7 @@ pub struct LayeredCanvas {
     pub(crate) active: usize,
     history: Vec<DocumentState>,
     future: Vec<DocumentState>,
+    max_pixels: u64,
 }
 
 impl LayeredCanvas {
@@ -94,6 +97,7 @@ impl LayeredCanvas {
             active: 0,
             history: Vec::new(),
             future: Vec::new(),
+            max_pixels: DEFAULT_MAX_PIXELS,
         })
     }
 
@@ -136,7 +140,94 @@ impl LayeredCanvas {
             active,
             history: Vec::new(),
             future: Vec::new(),
+            max_pixels: DEFAULT_MAX_PIXELS,
         }
+    }
+
+    /// {
+    ///   責務: [from_canvas_within: 単一Canvasを、指定した合計画素数の上限のもとで背景1層の作品として包む]
+    ///   処理: [
+    ///     1: Canvasの保持画素数が上限以内かを確かめる（超えれば何も作らず拒否する）
+    ///     2: from_canvasで作品を作り、上限を格納する
+    ///   ]
+    ///   引数: [
+    ///     canvas: 背景にするCanvas,
+    ///     max_pixels: 合計画素数の上限（画素数）
+    ///   ]
+    ///   戻り値: [上限内なら履歴のない作品、超えればPixelBudgetExceeded]
+    /// }
+    pub fn from_canvas_within(canvas: Canvas, max_pixels: u64) -> Result<Self, LayerError> {
+        let needed_pixels = canvas.stored_pixels();
+        if needed_pixels > max_pixels {
+            return Err(LayerError::PixelBudgetExceeded {
+                needed_pixels,
+                max_pixels,
+            });
+        }
+        Ok(Self::from_canvas(canvas).with_pixel_budget(max_pixels))
+    }
+
+    /// {
+    ///   責務: [with_pixel_budget: 作品に合計画素数の上限を格納する（判定はしない）]
+    ///   処理: [上限の値を入れ替えて作品を返す。既存の画素は変えない]
+    ///   引数: [
+    ///     self: 対象の作品,
+    ///     max_pixels: 合計画素数の上限（画素数）
+    ///   ]
+    ///   戻り値: [上限を格納した作品]
+    /// }
+    pub(crate) fn with_pixel_budget(mut self, max_pixels: u64) -> Self {
+        self.max_pixels = max_pixels;
+        self
+    }
+
+    /// {
+    ///   責務: [pixel_budget: 作品の合計画素数の上限（画素数）を返す]
+    ///   処理: [格納している上限をそのまま返す]
+    ///   引数: [self: 対象の作品]
+    ///   戻り値: [上限の画素数]
+    /// }
+    pub fn pixel_budget(&self) -> u64 {
+        self.max_pixels
+    }
+
+    /// {
+    ///   責務: [total_pixels: 保持している全レイヤーの画素数の合計（保持細部を含む）を求める]
+    ///   処理: [
+    ///     1: 各レイヤーのCanvasの保持画素数を取り出す
+    ///     2: 飽和加算で合計する
+    ///   ]
+    ///   引数: [self: 対象の作品]
+    ///   戻り値: [合計の画素数]
+    /// }
+    pub fn total_pixels(&self) -> u64 {
+        self.layers
+            .iter()
+            .map(|layer| layer.canvas.stored_pixels())
+            .fold(0, u64::saturating_add)
+    }
+
+    /// {
+    ///   責務: [check_addition: 追加するレイヤーの画素数を足すと上限を超えるかを判定する]
+    ///   処理: [
+    ///     1: 現在の合計に追加分を飽和加算する
+    ///     2: 上限を超えれば、必要な画素数と上限を入れてPixelBudgetExceededを返す
+    ///   ]
+    ///   引数: [
+    ///     self: 現在の作品,
+    ///     added_pixels: 追加するレイヤーの保持画素数
+    ///   ]
+    ///   戻り値: [上限内なら単位値、超えればPixelBudgetExceeded]
+    /// }
+    fn check_addition(&self, added_pixels: u64) -> Result<(), LayerError> {
+        let needed_pixels = self.total_pixels().saturating_add(added_pixels);
+        if needed_pixels > self.max_pixels {
+            return Err(LayerError::PixelBudgetExceeded {
+                needed_pixels,
+                max_pixels: self.max_pixels,
+            });
+        }
+        Ok(())
     }
 
     /// {
@@ -260,7 +351,8 @@ impl LayeredCanvas {
     ///   責務: [add_layer: 空のレイヤーを最上層へ追加して選択する]
     ///   処理: [
     ///     1: 名前・重複・層数上限を検証する
-    ///     2: 現在解像度の透明Canvasと履歴枠を先に確保する
+    ///     2: 合計画素数が上限を超えないかを確かめる（超えれば確保せず拒否する）
+    ///     3: 現在解像度の透明Canvasと履歴枠を先に確保する
     ///     3: 追加前の状態を記録して最上層を選択する
     ///   ]
     ///   引数: [
@@ -277,7 +369,10 @@ impl LayeredCanvas {
         if self.layers.len() >= MAX_LAYERS {
             return Err(LayerError::TooManyLayers);
         }
-        let canvas = Canvas::new(self.resolution())?;
+        // 確保の前に、追加分の画素数（現在の解像度の1枚分）が上限を超えないか確かめる。
+        let resolution = self.resolution();
+        self.check_addition(u64::from(resolution.width()) * u64::from(resolution.height()))?;
+        let canvas = Canvas::new(resolution)?;
         self.reserve_history_slot()?;
         let before = self.snapshot();
         self.layers.push(LayerEntry {
@@ -315,6 +410,9 @@ impl LayeredCanvas {
         if raster.resolution() != self.resolution() {
             return Err(LayerError::Canvas(CanvasError::InvalidRegionSize));
         }
+        // 取込む画素数が、現在の合計に加えて上限を超えないか確かめる（確保・履歴の前に拒否する）。
+        let resolution = raster.resolution();
+        self.check_addition(u64::from(resolution.width()) * u64::from(resolution.height()))?;
         self.reserve_history_slot()?;
         let before = self.snapshot();
         self.layers.push(LayerEntry {

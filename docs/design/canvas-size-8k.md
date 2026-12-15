@@ -323,6 +323,10 @@ RGBAは1画素4バイトです。
 
 **C3の状態: 完了。** Pythonの `MAX_DIMENSION` を8192、`MAX_PIXELS` を33,177,600（7680×4320）にしました。`src/resolution_field.py` と `src/dot_art_png.py` の定数を変え、`pixel_layers.py` はこの定数を `pixel_backend.py` 経由で読むため変更していません。保持細部の `MAX_STORED_PIXELS` は、U6の推奨どおり33,177,600（8K1枚分）にしました。理由は、8Kの全面を保持細部として持てるようにするためです。判定ロジックは変えていません。`MAX_TILES`（4096）は据え置きです。テストは旧値を前提にした箇所を新しい値へ直し、判定表（8192×4050・7680×4320は通る、8192×8192・7680×4321は総数で拒否）を `tests/test_resolution.py` に追加しました。`scripts/measure_canvas.py` の4096は、C1の現行基準を計測するスクリプトのため変えていません。合計メモリ上限（C4）、取込上限（C7）、JSON上限（C6）は変えていません。
 
+**C4の状態: Rust版は実装済み（残りあり）。** 保持している全レイヤーの画素数の合計（保持細部を含む）の上限を入れました（3.7・U1・U9）。判定の経路は、レイヤーの追加（`add_layer`）、画像の取込（`add_raster_layer`）、作品の読込（`from_json_within`・`from_canvas_within`）です。超える操作は実行前に拒否し、CLIは`resource_limit`、エラーには必要なMiBを示します。Rustには、レイヤーを複製する操作がありません。そのため、複製は対象外です。上限の決め方は、CLI引数`--max-memory-mib`（この1回だけ）> 利用者の設定ファイル`canvas_limits.json`（`palette_store::config_dir()`の`dot_editor`の直下。形式は`{"format":"dot-editor-limits","version":1,"max_memory_mib":4160}`）> 既定の4160 MiBです。設定できるのは128から16384 MiBで、範囲外や壊れた値は既定に戻さず失敗します（CLIは`invalid_config`）。読込は、保存と同じ作りのコア関数（`canvas_limits.rs`）を使います。U6は実装済みです。`MAX_STORED_PIXELS`を33,177,600にし、JSON読込の保持画素の上限（`project_json_import.rs`）も同じ定数にそろえました。GUIは読込だけを判定します。GUIの設定画面は、C5（C4の範囲外）です。
+
+**C4の残り:** (1) 保存は判定しない（3.6のとおり）ため、上限を下げた後の保存は許可のままです。(2) 描画による保持細部の追加は、判定の対象外です（合計の増加は計測されるが拒否しない）。(3) 取り消し履歴の画素数は数えません（U2）。(4) 辺の変更（`resize_within_limits`・`upscale`・`halve`）は判定しません。(5) 8K 1枚のJSONは約332 MBになり、既存の作品ファイルの上限に当たって開けません（U4・C6）。(6) Python版（C5）と、実機での8K作品の確認は未実施です。
+
 ## 10 関連する文書
 
 - 実装したときに直す文書: [CLI契約](../CLI契約.md)（資源上限の表、取込の表、「64 MiB」の記述、設定の引数 `--max-memory-mib`）、[画像形式](image-formats.md)（上限の記述、取込の節）。

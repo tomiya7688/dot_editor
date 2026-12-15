@@ -302,7 +302,7 @@ fn field(value: &Value) -> Result<ResolutionField> {
         }
         let size = shape(&entry["resolution"])?;
         pixel_count += u64::from(size.width()) * u64::from(size.height());
-        if pixel_count > 16_777_216 {
+        if pixel_count > crate::resolution_field::MAX_STORED_PIXELS as u64 {
             return Err(invalid("retained field exceeds its stored pixel budget"));
         }
         let offsets = array(&entry["offset"])?;

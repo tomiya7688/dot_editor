@@ -147,6 +147,7 @@ impl From<LayerError> for CliError {
             LayerError::LastLayer => "last_layer",
             LayerError::HistoryAllocationFailed => "resource_limit",
             LayerError::ExportSmallerThanNative => "invalid_export_size",
+            LayerError::PixelBudgetExceeded { .. } => "resource_limit",
         };
         Self::failure(code, error.to_string())
     }
@@ -228,6 +229,9 @@ impl From<ProjectJsonError> for CliError {
         match error {
             ProjectJsonError::Raster(raster) => Self::from(raster),
             ProjectJsonError::Canvas(canvas) => Self::from(canvas),
+            ProjectJsonError::PixelBudgetExceeded { .. } => {
+                Self::failure("resource_limit", message)
+            }
             _ => Self::failure("invalid_project", message),
         }
     }
