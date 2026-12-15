@@ -140,6 +140,16 @@ impl Canvas {
     }
 
     /// {
+    ///   責務: [stored_pixels: このCanvasが保持する元画素数の合計を求める（保持細部を含む）]
+    ///   処理: [保持フィールドの保持画素数を返す。履歴と分割記録は数えない]
+    ///   引数: [self: 対象のCanvas]
+    ///   戻り値: [保持画素数の合計]
+    /// }
+    pub(crate) fn stored_pixels(&self) -> u64 {
+        self.field.stored_pixels()
+    }
+
+    /// {
     ///   責務: [from_raster: 入力ラスタを保持するCanvasを作る]
     ///   処理: [
     ///     1: ラスタの解像度を取得する

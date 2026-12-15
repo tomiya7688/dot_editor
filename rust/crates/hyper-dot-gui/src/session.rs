@@ -4,6 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use hyper_dot_core::canvas_limits::{
+    DEFAULT_MAX_PIXELS, default_canvas_limits_path, read_canvas_limits,
+};
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::{Color, Raster};
 use hyper_dot_core::resolution::Resolution;
@@ -126,7 +129,8 @@ impl Session {
     /// }
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-        let canvas = LayeredCanvas::from_json(&text).map_err(|error| error.to_string())?;
+        let canvas = LayeredCanvas::from_json_within(&text, pixel_budget()?)
+            .map_err(|error| error.to_string())?;
         Ok(Self {
             canvas,
             path: Some(path.to_path_buf()),
@@ -276,6 +280,21 @@ fn temp_path_for(path: &Path) -> PathBuf {
         Some(dir) if !dir.as_os_str().is_empty() => dir.join(name),
         _ => PathBuf::from(name),
     }
+}
+
+///  {
+///    責務: [pixel_budget: 読込で使う合計画素数の上限を利用者の設定ファイルから決める]
+///    処理: [canvas_limits.jsonを読む。無ければ既定値、壊れていれば既定に戻さず説明の文字列を返す]
+///    引数: []
+///    戻り値: [上限の画素数。設定ファイルが壊れていれば説明の文字列]
+/// }
+fn pixel_budget() -> Result<u64, String> {
+    let Some(path) = default_canvas_limits_path() else {
+        return Ok(DEFAULT_MAX_PIXELS);
+    };
+    read_canvas_limits(&path)
+        .map(|limits| limits.max_pixels())
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 #[cfg(test)]

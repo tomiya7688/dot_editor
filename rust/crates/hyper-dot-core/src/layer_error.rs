@@ -16,7 +16,8 @@ use crate::raster::RasterError;
 ///     TooManyLayers: レイヤー数の上限超過
 ///     LastLayer: 最後の1層を削除しようとした失敗
 ///     HistoryAllocationFailed: 作品履歴の確保失敗
-///     ExportSmallerThanNative: 自然な解像度より小さい書き出しサイズ
+///     ExportSmallerThanNative: 自然な解像度より小さい書き出しサイズ,
+///     PixelBudgetExceeded: 合計画素数の上限超過（操作後の画素数と上限の画素数）
 ///   ]
 /// }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,6 +30,7 @@ pub enum LayerError {
     LastLayer,
     HistoryAllocationFailed,
     ExportSmallerThanNative,
+    PixelBudgetExceeded { needed_pixels: u64, max_pixels: u64 },
 }
 
 impl From<CanvasError> for LayerError {
@@ -89,6 +91,13 @@ impl Display for LayerError {
             Self::ExportSmallerThanNative => {
                 formatter.write_str("export size cannot be smaller than the native canvas size")
             }
+            Self::PixelBudgetExceeded {
+                needed_pixels,
+                max_pixels,
+            } => formatter.write_str(&crate::canvas_limits::budget_exceeded_message(
+                *needed_pixels,
+                *max_pixels,
+            )),
         }
     }
 }

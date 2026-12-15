@@ -61,14 +61,15 @@ pub fn io_failure(action: &str, path: &Path, error: &std::io::Error) -> CliError
 ///   処理: [
 ///     1: 通常のファイルであることと大きさを確認して生バイト列を読む
 ///     2: 同じバイト列からrevisionを求める
-///     3: レイヤー付きか単一Canvasかを判定し、コアの検証つきで読み込む
+///     3: レイヤー付きか単一Canvasかを判定し、合計画素数の上限つきでコアに読み込ませる
 ///   ]
 ///   引数: [
-///     path: プロジェクトファイルのパス
+///     path: プロジェクトファイルのパス,
+///     max_pixels: 合計画素数の上限（画素数）
 ///   ]
-///   戻り値: [作品とrevision、読み込めない・不正な文書は実行失敗]
+///   戻り値: [作品とrevision、読み込めない・不正な文書・上限超えは実行失敗]
 /// }
-pub fn load_snapshot(path: &Path) -> Result<Snapshot, CliError> {
+pub fn load_snapshot(path: &Path, max_pixels: u64) -> Result<Snapshot, CliError> {
     let metadata = fs::metadata(path).map_err(|error| io_failure("read", path, &error))?;
     if !metadata.is_file() {
         return Err(CliError::failure(
@@ -90,9 +91,9 @@ pub fn load_snapshot(path: &Path) -> Result<Snapshot, CliError> {
         CliError::failure("invalid_project", format!("not valid JSON: {error}"))
     })?;
     let canvas = if probe.get("layers").is_some() {
-        LayeredCanvas::from_json(&text)?
+        LayeredCanvas::from_json_within(&text, max_pixels)?
     } else {
-        LayeredCanvas::from_canvas(Canvas::from_json(&text)?)
+        LayeredCanvas::from_canvas_within(Canvas::from_json(&text)?, max_pixels)?
     };
     Ok(Snapshot { canvas, revision })
 }

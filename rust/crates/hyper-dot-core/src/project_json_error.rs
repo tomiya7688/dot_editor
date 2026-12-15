@@ -11,7 +11,8 @@ use crate::raster::RasterError;
 ///     Canvas: 編集状態のエラー
 ///     CoordinateLimitExceeded: 保存形式の有理座標上限
 ///     Json: JSON構文・直列化エラー
-///     Invalid: 不正文書の理由
+///     Invalid: 不正文書の理由,
+///     PixelBudgetExceeded: 合計画素数の上限超過（読込んだ作品の画素数と上限の画素数）
 ///   ]
 /// }
 #[derive(Debug)]
@@ -21,6 +22,7 @@ pub enum ProjectJsonError {
     CoordinateLimitExceeded,
     Json(serde_json::Error),
     Invalid(&'static str),
+    PixelBudgetExceeded { needed_pixels: u64, max_pixels: u64 },
 }
 
 impl From<RasterError> for ProjectJsonError {
@@ -92,6 +94,13 @@ impl Display for ProjectJsonError {
             }
             Self::Json(error) => Display::fmt(error, formatter),
             Self::Invalid(message) => formatter.write_str(message),
+            Self::PixelBudgetExceeded {
+                needed_pixels,
+                max_pixels,
+            } => formatter.write_str(&crate::canvas_limits::budget_exceeded_message(
+                *needed_pixels,
+                *max_pixels,
+            )),
         }
     }
 }
@@ -114,6 +123,7 @@ impl Error for ProjectJsonError {
             Self::Json(error) => Some(error),
             Self::CoordinateLimitExceeded => None,
             Self::Invalid(_) => None,
+            Self::PixelBudgetExceeded { .. } => None,
         }
     }
 }

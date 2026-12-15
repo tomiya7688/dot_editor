@@ -11,7 +11,8 @@ use crate::rational_coordinate::RationalCoordinate as Coordinate;
 use crate::resolution::Resolution;
 
 const MAX_PATCHES: usize = 4096;
-const MAX_STORED_PIXELS: usize = 16_777_216;
+// 保持画素数の上限。8K 1枚分（7680×4320）。JSON読込の上限（project_json_import）と一致させる。
+pub(crate) const MAX_STORED_PIXELS: usize = 33_177_600;
 const MAX_OFFSET: i64 = 1_000_000;
 
 /// {
@@ -193,6 +194,22 @@ impl ResolutionField {
         Self {
             patches: Arc::new(vec![FieldPatch::from_raster(source)]),
         }
+    }
+
+    /// {
+    ///   責務: [stored_pixels: 保持フィールドが持つ元画素数の合計を求める（保持細部を含む）]
+    ///   処理: [
+    ///     1: 各パッチの保持画素数を取り出す
+    ///     2: 飽和加算で合計し、u64で返す
+    ///   ]
+    ///   引数: [self: 対象の保持フィールド]
+    ///   戻り値: [保持画素数の合計]
+    /// }
+    pub(crate) fn stored_pixels(&self) -> u64 {
+        self.patches
+            .iter()
+            .map(|patch| u64::try_from(patch.stored_pixels()).unwrap_or(u64::MAX))
+            .fold(0, u64::saturating_add)
     }
 
     /// {
