@@ -3,12 +3,15 @@
 #![forbid(unsafe_code)]
 
 mod alt_keys;
+mod color_dialog;
+mod color_model;
 mod default_palette;
 mod session;
 
 use std::path::{Path, PathBuf};
 
 use alt_keys::ALT_KEY_TABLE;
+use color_dialog::{ColorDialogState, DialogEvent};
 use default_palette::DEFAULT_PALETTE;
 use eframe::egui::{self, Color32, Sense, Stroke};
 use hyper_dot_core::palette_store::{self, PaletteStoreError, SavedPalette};
@@ -107,6 +110,7 @@ enum PaletteConfirm {
 ///   palette_name_input: 保存時に入力するパレット名,
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
 ///   palette_confirm: 上書きや削除の確認待ち,
+///   color_dialog: 任意の色を選ぶダイアログの状態（開いている間だけSome。閉じるとNone）,
 ///   groups_open: 右側の設定グループの開閉（画面の状態。変わったら画面設定ファイルへ保存する）,
 ///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
@@ -129,6 +133,7 @@ struct GuiApp {
     palette_name_input: String,
     palette_choice: usize,
     palette_confirm: PaletteConfirm,
+    color_dialog: Option<ColorDialogState>,
     groups_open: GroupsOpen,
     groups_file: Option<PathBuf>,
     alt_fired: Option<char>,
@@ -162,6 +167,7 @@ impl GuiApp {
             palette_name_input: String::new(),
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
+            color_dialog: None,
             groups_open: initial_groups_open(groups_file.as_deref()),
             groups_file,
             alt_fired: None,
@@ -472,7 +478,8 @@ impl GuiApp {
         self.alt_fired = None;
         let (alt_down, focused) = ctx.input(|input| (input.modifiers.alt, input.focused));
         let popup_open = egui::Popup::is_any_open(ctx);
-        let dialog_open = self.palette_confirm != PaletteConfirm::Nothing;
+        let dialog_open =
+            self.palette_confirm != PaletteConfirm::Nothing || self.color_dialog.is_some();
         let visible = alt_keys::hints_visible(alt_down, focused, popup_open, dialog_open);
         if visible {
             let available: Vec<char> = drawn_last
@@ -538,6 +545,35 @@ impl GuiApp {
                 alt_keys::draw_hint(&painter, *rect, key);
             }
         }
+    }
+
+    ///  {
+    ///    責務: [open_color_dialog: 任意の色を選ぶダイアログを現在の描画色で開く]
+    ///    処理: [現在の描画色のRGBを初期色にして、ダイアログの状態を作る（透明度は確定の時に元の値を保つ）]
+    ///    引数: []
+    ///    戻り値: [なし]
+    ///    副作用: [color_dialog を Some にする]
+    ///    エラー: [なし]
+    /// }
+    fn open_color_dialog(&mut self) {
+        let [red, green, blue, _alpha] = self.color.to_srgba_unmultiplied();
+        self.color_dialog = Some(ColorDialogState::new([red, green, blue]));
+    }
+
+    ///  {
+    ///    責務: [apply_color_dialog_event: ダイアログが閉じた理由に応じて描画色を決め、ダイアログを閉じる]
+    ///    処理: [確定なら RGB を描画色へ入れ、元の透明度は保つ。キャンセルなら描画色は変えない。どちらも状態を消す]
+    ///    引数: [event: ダイアログが返した閉じる理由]
+    ///    戻り値: [なし]
+    ///    副作用: [描画色を変えることがあり、color_dialog を None にする]
+    ///    エラー: [なし]
+    /// }
+    fn apply_color_dialog_event(&mut self, event: DialogEvent) {
+        if let DialogEvent::Confirmed([red, green, blue]) = event {
+            let [_, _, _, alpha] = self.color.to_srgba_unmultiplied();
+            self.color = Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+        }
+        self.color_dialog = None;
     }
 
     ///  {
@@ -874,11 +910,14 @@ impl eframe::App for GuiApp {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("色");
-                // Alt＋Kは色の選択欄を開く（クリックと同じ。欄のIDはegui の色ボタンと同じ自動IDを使う）
-                if self.alt_hit("color_button") {
-                    egui::Popup::open_id(ui.ctx(), ui.auto_id_with("popup"));
+                // 色の見本を押すか、Alt＋Kで任意の色を選ぶダイアログを開く
+                let swatch = egui::Button::new("")
+                    .fill(self.color)
+                    .min_size(egui::vec2(40.0, 20.0));
+                let color_response = ui.add(swatch).on_hover_text("任意の色を選ぶ");
+                if color_response.clicked() || self.alt_hit("color_button") {
+                    self.open_color_dialog();
                 }
-                let color_response = ui.color_edit_button_srgba(&mut self.color);
                 self.alt_targets.push(("color_button", color_response.rect));
             });
             self.palette_bar(ui);
@@ -929,7 +968,9 @@ impl eframe::App for GuiApp {
                 Stroke::new(1.0, Color32::GRAY),
                 egui::StrokeKind::Inside,
             );
-            if let Some(pos) = response.interact_pointer_pos() {
+            // 色のダイアログを開いている間は、キャンバスへの描画を止める（ダイアログは操作を奪う）
+            let canvas_active = self.color_dialog.is_none();
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| canvas_active) {
                 if response.dragged_by(egui::PointerButton::Primary) || response.clicked() {
                     self.apply_at(pos, rect.min, false);
                 }
@@ -938,6 +979,12 @@ impl eframe::App for GuiApp {
                 }
             }
         });
+        // 任意の色のダイアログは、閉じる理由が出た時だけ描画色へ反映して閉じる
+        if let Some(state) = self.color_dialog.as_mut()
+            && let Some(event) = color_dialog::show(ui.ctx(), state)
+        {
+            self.apply_color_dialog_event(event);
+        }
         // 印はすべての部品を描いた後に重ねる（キャンバスは印の対象外）
         if alt_visible {
             self.draw_alt_hints(ui.ctx());
@@ -1164,6 +1211,7 @@ mod tests {
             palette_name_input: String::new(),
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
+            color_dialog: None,
             groups_open: GroupsOpen::default(),
             groups_file: None,
             alt_fired: None,

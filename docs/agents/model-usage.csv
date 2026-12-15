@@ -21,3 +21,4 @@ date,target,agent,model,task,reason
 2026-12-15,Rust窓サイズ,implementer,haiku,Rust版の窓の初期と最低サイズ,haiku（目標内）
 2026-12-15,G-1b 色の計算,implementer,haiku,Python版の色の計算（RGB・HSV・カラーコード）,haiku（目標内）
 2026-12-15,G-1b Python ダイアログ,implementer,haiku,Python版の色選びダイアログ（4方式と同期）,haiku（目標内）
+2026-12-15,G-1b-rust,implementer,haiku,Rust GUI color dialog with 4 modes (egui),haiku within target (sonnet over target 34% vs 18%)
