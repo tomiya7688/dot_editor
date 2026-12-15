@@ -522,7 +522,7 @@ mod tests {
     ///   ]
     ///   戻り値: [作った設定ファイルのパス]
     /// }
-    fn temp_config(label: &str, text: &str) -> std::path::PathBuf {
+    fn temp_config(label: &str, text: &str) -> (TempDirGuard, std::path::PathBuf) {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
@@ -533,7 +533,32 @@ mod tests {
         fs::create_dir_all(&dir).expect("テスト用フォルダを作れる");
         let path = dir.join("canvas_limits.json");
         fs::write(&path, text).expect("テストファイルを書ける");
-        path
+        (TempDirGuard(dir), path)
+    }
+
+    /// {
+    ///   責務: [TempDirGuard: テストが作った一時フォルダを、終了時（Drop）に消す]
+    ///   処理: [
+    ///     1: Dropでフォルダを再帰的に削除する。消せなくても失敗させない（後始末のみ）
+    ///   ]
+    ///   フィールド: [
+    ///     0: 削除するフォルダのパス
+    ///   ]
+    ///   副作用: [Dropの時にフォルダを削除する]
+    /// }
+    struct TempDirGuard(std::path::PathBuf);
+
+    impl Drop for TempDirGuard {
+        /// {
+        ///   責務: [drop: 一時フォルダを削除する]
+        ///   処理: [1: 再帰的に削除し、失敗は無視する]
+        ///   引数: [なし]
+        ///   戻り値: [なし]
+        ///   副作用: [フォルダを削除する]
+        /// }
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     /// {
@@ -544,7 +569,7 @@ mod tests {
     /// }
     #[test]
     fn cli_argument_wins_over_config() {
-        let path = temp_config(
+        let (_dir, path) = temp_config(
             "cli",
             r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 8192}"#,
         );
@@ -563,7 +588,7 @@ mod tests {
     /// }
     #[test]
     fn config_is_used_without_cli_argument() {
-        let path = temp_config(
+        let (_dir, path) = temp_config(
             "config",
             r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 8192}"#,
         );
@@ -601,7 +626,7 @@ mod tests {
     /// }
     #[test]
     fn broken_config_fails_without_default() {
-        let path = temp_config(
+        let (_dir, path) = temp_config(
             "broken",
             r#"{"format": "dot-editor-limits", "version": 1, "max_memory_mib": 64}"#,
         );
