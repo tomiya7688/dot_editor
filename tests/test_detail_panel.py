@@ -89,6 +89,16 @@ class DetailPanelTests(unittest.TestCase):
         editor.detail_body = Mock()
         editor.detail_toggle_button = Mock()
         editor.detail_summary_label = Mock()
+        # 共通のグループ登録簿も既存の部品と同じMockを指す（開閉の経路を通すため）。
+        editor.sidebar_groups = {
+            "detail": {
+                "title": "細部・解像度",
+                "header": editor.detail_toggle_button,
+                "summary": editor.detail_summary_label,
+                "body": editor.detail_body,
+                "open": False,
+            }
+        }
         editor.detail_policy = FakeVar(policy)
         editor.num_pixels_x = 16
         editor.num_pixels_y = 8
@@ -105,12 +115,12 @@ class DetailPanelTests(unittest.TestCase):
         editor = self.make_editor()
         editor.history = ["履歴"]
         editor.toggle_detail_panel()
-        editor.detail_body.pack.assert_called_once_with(fill="x")
-        editor.detail_toggle_button.configure.assert_called_with(text="細部・解像度を閉じる")
+        editor.detail_body.pack.assert_called_once_with(fill="x", padx=4, pady=(0, 2))
+        editor.detail_toggle_button.configure.assert_called_with(text="▼ 細部・解像度")
         self.assertTrue(editor.detail_panel_open)
         editor.toggle_detail_panel()
         editor.detail_body.pack_forget.assert_called_once()
-        editor.detail_toggle_button.configure.assert_called_with(text="細部・解像度を開く")
+        editor.detail_toggle_button.configure.assert_called_with(text="▶ 細部・解像度")
         self.assertFalse(editor.detail_panel_open)
         self.assertEqual(editor.history, ["履歴"])
 

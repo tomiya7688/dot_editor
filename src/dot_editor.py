@@ -8,11 +8,13 @@ from PIL import Image, ImageTk
 import help_content
 import palette_store
 import recent_files
+import ui_prefs
 from alt_keys import ALT_KEY_TABLE, validate_alt_key_table
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
 from default_palette import DEFAULT_PALETTE_COLORS
 from palette_store import PaletteStoreError
 from stroke import StrokeSession
+from ui_prefs import UiPrefsError
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
 from pixel_layers import LayeredPixelCanvas
@@ -201,6 +203,7 @@ def menu_spec():
 #     menu_bar、editor_menus、layer_select_menu、palette_menu: メニュー部品
 #     tool_buttons、brush_button、fill_button、eraser_button、eyedropper_button: 描画ツールUI
 #     split_button、collapse_button、discard_button、tool_status_label: 分割操作とツール状態UI
+#     sidebar_groups、group_open_states、ui_prefs_error: 右側グループの部品・開閉状態・設定ファイルの読込問題
 #     detail_toggle_button、detail_summary_label、detail_body、detail_panel_open、detail_panel_widgets: 細部・解像度の展開欄
 #     color_button、palette_colors、palette_buttons: 色選択UI
 #     palette_name、palette_file_error、palette_frame、palette_name_label: 現在のパレット名と起動時の読込問題・見本欄
@@ -249,6 +252,13 @@ class PixelEditor:
             palette_store.load_palettes()
         except PaletteStoreError as error:
             self.palette_file_error = error.message
+        # 右側のグループの開閉（固定ID→開いているならTrue）。読めない時は既定の開閉で起動し、ファイルは書き換えない。
+        self.group_open_states = dict(ui_prefs.DEFAULT_GROUPS_OPEN)
+        self.ui_prefs_error = ""
+        try:
+            self.group_open_states = ui_prefs.load_ui_prefs()
+        except UiPrefsError as error:
+            self.ui_prefs_error = error.message
         self.history, self.future = [], []
         self.backend = LayeredPixelCanvas(2)
         self.zoom_factor = 1.0
@@ -556,7 +566,7 @@ class PixelEditor:
         viewport.bind(
             "<Configure>", lambda event: viewport.itemconfigure(window, width=event.width)
         )
-        tool_group = self.create_toolbar_group(sidebar, "描画ツール")
+        tool_group = self.create_toolbar_group(sidebar, "描画ツール", "tools")
         tool_grid = tk.Frame(tool_group, bg="#101820")
         tool_grid.pack(fill="x", padx=6, pady=(0, 6))
         self.tool_buttons = {}
@@ -576,7 +586,7 @@ class PixelEditor:
             setattr(self, attr, button)
         self.tool_status_label = tk.Label(tool_group, bg="#101820", fg="#a9c7df", anchor="w")
         self.tool_status_label.pack(fill="x", padx=8, pady=(2, 6))
-        color_group = self.create_toolbar_group(sidebar, "色")
+        color_group = self.create_toolbar_group(sidebar, "色", "color")
         self.color_button = self.make_toolbar_button(color_group, "色を選ぶ", self.choose_color)
         self.palette_frame = tk.Frame(color_group, bg="#101820")
         self.palette_frame.pack(padx=6, pady=(0, 6))
@@ -601,7 +611,7 @@ class PixelEditor:
             button.grid(row=0, column=column, padx=2, pady=2, sticky="ew")
             palette_actions.grid_columnconfigure(column, weight=1)
         self.refresh_palette_label()
-        layer_group = self.create_toolbar_group(sidebar, "レイヤー")
+        layer_group = self.create_toolbar_group(sidebar, "レイヤー", "layer")
         self.layer_list = tk.Listbox(
             layer_group,
             height=4,
@@ -629,7 +639,7 @@ class PixelEditor:
         self.rename_layer_button = self.make_toolbar_button(
             layer_group, "名称変更", self.rename_layer
         )
-        view_group = self.create_toolbar_group(sidebar, "表示")
+        view_group = self.create_toolbar_group(sidebar, "表示", "view")
         self.resolution_label = tk.Label(view_group, bg="#101820", fg="#a9c7df", anchor="w")
         self.resolution_label.pack(fill="x", padx=8)
         # 画素数の増減は細部欄を開かずに使えるよう、常に見える表示欄へ置く。
@@ -655,7 +665,7 @@ class PixelEditor:
         self.zoom_out_button = self.make_toolbar_button(view_group, "ズーム−", self.zoom_out)
         self.zoom_in_button = self.make_toolbar_button(view_group, "ズーム＋", self.zoom_in)
         self.build_detail_panel(sidebar)
-        file_group = self.create_toolbar_group(sidebar, "ファイル・編集")
+        file_group = self.create_toolbar_group(sidebar, "ファイル・編集", "file")
         buttons = [
             ("undo_button", "元に戻す", self.undo),
             ("redo_button", "やり直す", self.redo),
@@ -670,6 +680,7 @@ class PixelEditor:
         for attr, title, command in buttons:
             setattr(self, attr, self.make_toolbar_button(file_group, title, command))
         self.refresh_tool_state()
+        self.refresh_group_summaries()
 
     # {
     #   責務: [build_detail_panel: 細部・解像度の展開式まとまりを作る]
@@ -682,15 +693,12 @@ class PixelEditor:
     #   戻り値: [なし。detail_toggle_button・detail_summary_label・detail_bodyなどをselfへ登録する]
     # }
     def build_detail_panel(self, sidebar):
-        group = self.create_toolbar_group(sidebar, "細部・解像度")
-        self.detail_toggle_button = self.make_toolbar_button(
-            group, "細部・解像度を開く", self.toggle_detail_panel
-        )
-        self.detail_summary_label = tk.Label(group, bg="#101820", fg="#a9c7df", anchor="w")
-        self.detail_summary_label.pack(fill="x", padx=8, pady=(0, 2))
-        body = tk.Frame(group, bg="#101820")
+        body = self.create_toolbar_group(sidebar, "細部・解像度", "detail")
+        group = self.sidebar_groups["detail"]
+        # 既存の参照名（見出しの開閉ボタン・要約・本体欄）を共通部品の各部へ向ける。
+        self.detail_toggle_button = group["header"]
+        self.detail_summary_label = group["summary"]
         self.detail_body = body
-        self.detail_panel_open = False
         start = len(self.sidebar_focus_targets)
         self.split_button = self.make_toolbar_button(
             body, "選択セルを4分割", self.split_selected_cell
@@ -724,31 +732,153 @@ class PixelEditor:
 
     # {
     #   責務: [toggle_detail_panel: 細部・解像度欄を開閉する]
-    #   処理: [現在の開閉状態を反転して反映する]
+    #   処理: [共通の開閉切替（toggle_group）へ委ねる。保存も共通の処理に任せる]
     #   引数: []
-    #   戻り値: [なし。表示状態だけを変え、作品・履歴・保存内容は変えない]
+    #   戻り値: [なし。表示状態と保存済みの開閉だけを変え、作品・履歴は変えない]
     # }
     def toggle_detail_panel(self):
-        self.set_detail_panel_open(not getattr(self, "detail_panel_open", False))
+        self.toggle_group("detail")
 
     # {
     #   責務: [set_detail_panel_open: 細部・解像度欄の開閉を設定する]
-    #   処理: [
-    #     1: 本体欄を表示または非表示にする
-    #     2: 開閉ボタンの文言と要約を更新する
-    #   ]
+    #   処理: [共通の開閉設定（set_group_open）へ委ねる。保存はしない]
     #   引数: [opened: 開く場合True]
     #   戻り値: [なし。表示状態だけを変える]
     # }
     def set_detail_panel_open(self, opened):
-        self.detail_panel_open = bool(opened)
-        if self.detail_panel_open:
-            self.detail_body.pack(fill="x")
-            self.detail_toggle_button.configure(text="細部・解像度を閉じる")
+        self.set_group_open("detail", opened)
+
+    # {
+    #   責務: [sidebar_group_registry: 右側のグループの部品と開閉状態の登録簿を返す]
+    #   処理: [未作成ならサイドバーのグループ登録簿を空で作って返す]
+    #   引数: []
+    #   戻り値: [グループIDから部品の辞書（title・group・header・summary・body・open）への辞書]
+    # }
+    def sidebar_group_registry(self):
+        if not hasattr(self, "sidebar_groups"):
+            self.sidebar_groups = {}
+        return self.sidebar_groups
+
+    # {
+    #   責務: [group_header_text: 見出しの開閉記号と名前を作る]
+    #   処理: [開いていれば▼、閉じていれば▶を名前の前に付ける]
+    #   引数: [title: グループの表示名, opened: 開いているならTrue]
+    #   戻り値: [見出しの文字列]
+    # }
+    @staticmethod
+    def group_header_text(title, opened):
+        return f"{'▼' if opened else '▶'} {title}"
+
+    # {
+    #   責務: [set_group_open: 右側のグループの中身を開閉し、見出しの記号を合わせる]
+    #   処理: [
+    #     1: 中身の枠をpack（開く）またはpack_forget（閉じる）で入れ替える。窓の大きさは変えない
+    #     2: 見出しの▶・▼と、そのグループの要約を更新する
+    #     3: 細部・解像度なら既存の開閉の状態も合わせる
+    #   ]
+    #   引数: [group_id: グループの固定ID, opened: 開く場合True]
+    #   戻り値: [なし。表示状態だけを変える（保存はtoggle_groupが行う）]
+    # }
+    def set_group_open(self, group_id, opened):
+        group = self.sidebar_group_registry().get(group_id)
+        if group is None:
+            return
+        group["open"] = bool(opened)
+        if group["open"]:
+            group["body"].pack(fill="x", padx=4, pady=(0, 2))
         else:
-            self.detail_body.pack_forget()
-            self.detail_toggle_button.configure(text="細部・解像度を開く")
-        self.refresh_detail_summary()
+            group["body"].pack_forget()
+        group["header"].configure(text=self.group_header_text(group["title"], group["open"]))
+        if group_id == "detail":
+            self.detail_panel_open = group["open"]
+        self.refresh_group_summary(group_id)
+
+    # {
+    #   責務: [toggle_group: 右側のグループを開閉し、利用者の設定ファイルへ保存する]
+    #   処理: [
+    #     1: 現在の開閉を反転して表示へ反映する
+    #     2: 全グループの開閉を画面設定ファイルへ保存する
+    #     3: 保存に失敗したら、表示の変更はそのままで、既存と同じ失敗のダイアログを出す
+    #   ]
+    #   引数: [group_id: グループの固定ID]
+    #   戻り値: [なし。作品・履歴・保存内容は変えない（画面設定ファイルだけを書く）]
+    #   エラー: [保存できない時はダイアログで知らせ、例外は外へ出さない]
+    # }
+    def toggle_group(self, group_id):
+        group = self.sidebar_group_registry().get(group_id)
+        if group is None:
+            return
+        self.set_group_open(group_id, not group["open"])
+        self.save_group_states()
+
+    # {
+    #   責務: [save_group_states: 全グループの開閉を画面設定ファイルへ保存する]
+    #   処理: [登録済みグループの開閉を集め、ui_prefsで検証と原子的な書き込みをする]
+    #   引数: []
+    #   戻り値: [なし。失敗時はダイアログを出し、既存の設定ファイルは変えない]
+    # }
+    def save_group_states(self):
+        states = {
+            group_id: group["open"] for group_id, group in self.sidebar_group_registry().items()
+        }
+        try:
+            ui_prefs.save_ui_prefs(states)
+        except UiPrefsError as error:
+            self.run_dialog(messagebox.showerror, "表示の設定を保存できません", error.message)
+
+    # {
+    #   責務: [group_summary_text: 閉じていても分かる要約を既存の表示欄の文言から作る]
+    #   処理: [グループごとに、既に画面へ出している文言（描画ツール・色・レイヤー・表示・細部）を読む。新しい値は作らない]
+    #   引数: [group_id: グループの固定ID]
+    #   戻り値: [要約の1行。部品がまだ無ければ空文字]
+    # }
+    def group_summary_text(self, group_id):
+        if group_id == "tools":
+            return self.label_text("tool_status_label")
+        if group_id == "color":
+            return self.label_text("palette_name_label")
+        if group_id == "layer":
+            backend = getattr(self, "backend", None)
+            return f"選択: {backend.active_layer}" if backend is not None else ""
+        if group_id == "view":
+            return self.label_text("resolution_label")
+        if group_id == "detail":
+            return self.label_text("detail_summary_label")
+        return ""
+
+    # {
+    #   責務: [label_text: 名前で登録された表示欄の現在の文字を読む]
+    #   処理: [属性が無ければ空文字、あれば文字の設定値を返す]
+    #   引数: [attribute: 表示欄の属性名]
+    #   戻り値: [表示欄の文字列]
+    # }
+    def label_text(self, attribute):
+        label = getattr(self, attribute, None)
+        if label is None:
+            return ""
+        return str(label.cget("text"))
+
+    # {
+    #   責務: [refresh_group_summary: 1つのグループの見出しの要約を更新する]
+    #   処理: [要約の文言を作り、要約欄に設定する。要約欄が無ければ何もしない]
+    #   引数: [group_id: グループの固定ID]
+    #   戻り値: [なし。要約欄の文字だけを変える]
+    # }
+    def refresh_group_summary(self, group_id):
+        group = self.sidebar_group_registry().get(group_id)
+        if group is None:
+            return
+        group["summary"].configure(text=self.group_summary_text(group_id))
+
+    # {
+    #   責務: [refresh_group_summaries: 全グループの見出しの要約を更新する]
+    #   処理: [登録済みの各グループについて refresh_group_summary を呼ぶ]
+    #   引数: []
+    #   戻り値: [なし。要約欄の文字だけを変える]
+    # }
+    def refresh_group_summaries(self):
+        for group_id in list(self.sidebar_group_registry()):
+            self.refresh_group_summary(group_id)
 
     # {
     #   責務: [refresh_detail_summary: 閉じていても分かる細部方針と解像度の要約を更新する]
@@ -777,22 +907,48 @@ class PixelEditor:
     #   戻り値: [移動先にできる場合True]
     # }
     def is_sidebar_target_available(self, widget):
+        # 閉じたグループの中身（どの階層の親でも）は移動先から外す。
+        current = widget
+        while current is not None:
+            for group in self.sidebar_group_registry().values():
+                if current is group["body"] and not group["open"]:
+                    return False
+            current = getattr(current, "master", None)
         if getattr(self, "detail_panel_open", True):
             return True
         return widget not in getattr(self, "detail_panel_widgets", ())
 
     # {
-    #   責務: [create_toolbar_group: 見出し付きのツールバー区画を作成する]
-    #   処理: [指定タイトルのLabelFrameを生成して親へ配置する]
-    #   引数: [parent: 区画の親ウィジェット, title: 区画見出し]
-    #   戻り値: [生成した区画ウィジェット]
+    #   責務: [create_toolbar_group: 見出し付きの折りたたみ可能なツールバー区画を作成する]
+    #   処理: [
+    #     1: 枠と、▶・▼付きの見出しボタン、要約の1行、中身の枠を作る
+    #     2: 保存済みの開閉（既定を含む）を反映し、登録簿に記録する
+    #     3: 中身の枠へ部品を置けるよう返す
+    #   ]
+    #   引数: [parent: 区画の親ウィジェット, title: 区画見出し, group_id: グループの固定ID]
+    #   戻り値: [中身を置く枠のウィジェット（閉じていてもこの枠の子は同じ）]
     # }
-    def create_toolbar_group(self, parent, title):
-        group = tk.LabelFrame(
-            parent, text=title, bg="#101820", fg="#cbd5df", bd=1, relief="solid", padx=2, pady=4
-        )
+    def create_toolbar_group(self, parent, title, group_id):
+        group = tk.Frame(parent, bg="#101820", bd=1, relief="solid", padx=2, pady=4)
         group.pack(fill="x", pady=(0, 8))
-        return group
+        header = self.make_toolbar_button(
+            group, "", lambda gid=group_id: self.toggle_group(gid), use_pack=False
+        )
+        header.pack(fill="x", padx=4, pady=(2, 2))
+        summary = tk.Label(group, bg="#101820", fg="#a9c7df", anchor="w")
+        summary.pack(fill="x", padx=8, pady=(0, 2))
+        body = tk.Frame(group, bg="#101820")
+        self.sidebar_group_registry()[group_id] = {
+            "title": title,
+            "group": group,
+            "header": header,
+            "summary": summary,
+            "body": body,
+            "open": False,
+        }
+        groups_open = getattr(self, "group_open_states", ui_prefs.DEFAULT_GROUPS_OPEN)
+        self.set_group_open(group_id, groups_open.get(group_id, False))
+        return body
 
     # {
     #   責務: [make_toolbar_button: サイドバー用ボタンを作成して配置する]
@@ -1251,6 +1407,7 @@ class PixelEditor:
         label = getattr(self, "tool_status_label", None)
         if label is not None:
             label.configure(text=f"現在: {names[self.tool]}")
+        self.refresh_group_summaries()
 
     # {
     #   責務: [current_detail_policy: 現在選択されている細部処理方針を取得する]
@@ -1356,6 +1513,7 @@ class PixelEditor:
             self.layer_list.insert(tk.END, f"[{marker}] {name}")
         if self.backend.active_layer in names:
             self.layer_list.selection_set(names.index(self.backend.active_layer))
+        self.refresh_group_summaries()
 
     # {
     #   責務: [_finish_edit: 成功した編集をUndo履歴へ確定する]
@@ -1604,6 +1762,7 @@ class PixelEditor:
                 text=f"解像度: {self.num_pixels_x} × {self.num_pixels_y}"
                 f"　表示: {round(self.zoom_factor * 100)}%"
             )
+        self.refresh_group_summaries()
         self.refresh_detail_summary()
         self.refresh_composite()
         self.create_grid()
@@ -1795,6 +1954,7 @@ class PixelEditor:
         if self.palette_file_error:
             text += "（保存済みを読めないため標準で動作中）"
         self.palette_name_label.configure(text=text)
+        self.refresh_group_summaries()
 
     # {
     #   責務: [apply_palette: 指定したパレットを現在のパレットとして見本ボタンに反映する]
