@@ -19,3 +19,4 @@ date,target,agent,model,task,reason
 2026-12-15,Altキーの閉じたグループ修正,implementer,haiku,閉じたグループのAlt+キー消費を直す,haiku（目標内）
 2026-12-15,不具合の扱いの規則,implementer,haiku,手順書に規則を追加,haiku（目標内）
 2026-12-15,Rust窓サイズ,implementer,haiku,Rust版の窓の初期と最低サイズ,haiku（目標内）
+2026-12-15,G-1b 色の計算,implementer,haiku,Python版の色の計算（RGB・HSV・カラーコード）,haiku（目標内）
