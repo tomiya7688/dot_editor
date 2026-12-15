@@ -16,3 +16,4 @@ date,target,agent,model,task,reason
 2026-12-15,G-7 Python,implementer,haiku,Python版の設定グループの開閉と状態保存,haiku（目標内）
 2026-12-15,G-7 Rust core ui_prefs,implementer,haiku,Rust core の ui_prefs.json 保存と読込,haiku（目標内）
 2026-12-15,G-7 Rust panel,implementer,haiku,Rust版の右側の設定パネル（6グループ、既存部品の移動）,haiku（目標内）
+2026-12-15,Altキーの閉じたグループ修正,implementer,haiku,閉じたグループのAlt+キー消費を直す,haiku（目標内）

@@ -90,7 +90,7 @@ enum PaletteConfirm {
 ///   groups_open: 右側の設定グループの開閉（画面の状態。変わったら画面設定ファイルへ保存する）,
 ///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
-///   alt_targets: 今のフレームで印を付ける部品の名前と画面上の矩形
+///   alt_targets: 描画中に積む、今のフレームで描いた部品の名前と画面上の矩形（次のフレームでAlt＋文字の対象にし、印もこの記録で描く）
 ///   ]
 /// }
 struct GuiApp {
@@ -438,24 +438,27 @@ impl GuiApp {
     ///  {
     ///    責務: [begin_alt_frame: 1フレームの最初にAltの印の表示条件を決め、押されたアクセスキーを取り出す]
     ///    処理: [
-    ///      1: 印の対象の記録を空にし、Altとフォーカス、ポップアップと確認段の有無から表示を決める
-    ///      2: 表示するなら、印が出ている部品のキーをAlt＋文字として1つ取り出して消費する
+    ///      1: 前のフレームに実際に描かれた部品の記録を取り出し、今のフレームの記録を空にする
+    ///      2: Altとフォーカス、ポップアップと確認段の有無から表示を決める
+    ///      3: 表示するなら、前のフレームで描かれて印が出ていた部品のキーだけをAlt＋文字として1つ取り出して消費する（閉じたグループの中の部品は描かれないため消費しない）
     ///    ]
     ///    引数: [self: 現在の状態, ctx: 描画の文脈]
     ///    戻り値: [印を出すなら真]
     ///    エラー: [なし]
+    ///    補足: [描かれた部品の記録は各フレームの描画中に積まれ、次のフレームの押下判定に使う。利用者が見ている印と押下の対象が一致する]
     /// }
     fn begin_alt_frame(&mut self, ctx: &egui::Context) -> bool {
-        self.alt_targets.clear();
+        let drawn_last = std::mem::take(&mut self.alt_targets);
         self.alt_fired = None;
         let (alt_down, focused) = ctx.input(|input| (input.modifiers.alt, input.focused));
         let popup_open = egui::Popup::is_any_open(ctx);
         let dialog_open = self.palette_confirm != PaletteConfirm::Nothing;
         let visible = alt_keys::hints_visible(alt_down, focused, popup_open, dialog_open);
         if visible {
-            let available: Vec<char> = RUST_ALT_TARGETS
+            let available: Vec<char> = drawn_last
                 .iter()
-                .filter_map(|name| alt_keys::alt_key_for(name, ALT_KEY_TABLE))
+                .filter(|(name, _rect)| RUST_ALT_TARGETS.contains(name))
+                .filter_map(|(name, _rect)| alt_keys::alt_key_for(name, ALT_KEY_TABLE))
                 .collect();
             self.alt_fired = ctx.input_mut(|input| alt_keys::take_alt_key(input, &available));
         }
@@ -1057,5 +1060,116 @@ mod tests {
         assert_eq!(initial_groups_open(Some(&file)), GroupsOpen::default());
         assert_eq!(fs::read_to_string(&file).expect("読める"), "{broken");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    ///  {
+    ///    責務: [test_app: ファイルを読まず、テスト用の既定の状態のGuiAppを作る]
+    ///    処理: [既定の解像度の作品と空の状態を組み立てる（保存済みパレットや画面設定は読まない）]
+    ///    引数: []
+    ///    戻り値: [テスト用のGuiApp]
+    ///    エラー: [既定の解像度が作れなければパニックする（テストの失敗）]
+    /// }
+    fn test_app() -> GuiApp {
+        let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
+        GuiApp {
+            session: Session::new(resolution).expect("既定の作品は作れる"),
+            color: Color32::from_rgb(20, 20, 20),
+            path: "art.json".to_owned(),
+            png_path: "art.png".to_owned(),
+            message: String::new(),
+            resize_width: resolution.width(),
+            resize_height: resolution.height(),
+            shown_resolution: resolution,
+            palette: DEFAULT_PALETTE.to_vec(),
+            palette_name: None,
+            saved_palettes: Vec::new(),
+            palette_file: None,
+            palette_name_input: String::new(),
+            palette_choice: 0,
+            palette_confirm: PaletteConfirm::Nothing,
+            groups_open: GroupsOpen::default(),
+            groups_file: None,
+            alt_fired: None,
+            alt_targets: Vec::new(),
+        }
+    }
+
+    ///  {
+    ///    責務: [alt_context: 窓がフォーカスを持ち Altを押した状態の文脈に、押下の入力を入れて作る]
+    ///    処理: [既定の文脈を作り、フォーカス・Alt・入力の列を設定する（描画はしない）]
+    ///    引数: [keys: 押されたキーの列（Alt付きの押下として入れる）]
+    ///    戻り値: [入力を持つ描画の文脈]
+    ///    エラー: [なし]
+    /// }
+    fn alt_context(keys: &[egui::Key]) -> egui::Context {
+        let events = keys
+            .iter()
+            .map(|key| egui::Event::Key {
+                key: *key,
+                physical_key: Some(*key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::ALT,
+            })
+            .collect();
+        let ctx = egui::Context::default();
+        ctx.input_mut(|input| {
+            input.focused = true;
+            input.modifiers = egui::Modifiers::ALT;
+            input.events = events;
+        });
+        ctx
+    }
+
+    ///  {
+    ///    責務: [closed_group_key_is_not_consumed: 前のフレームに描かれなかった部品（閉じたグループの中）のAlt＋キーを消費しないことを確かめる]
+    ///    処理: [色ボタンだけが描かれた状態で、Alt＋2（元に戻すの印）を押す。元に戻すは描かれていない部品なので、入力が残ることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [キーが消費されたり実行されたりすれば、テストが失敗する]
+    /// }
+    #[test]
+    fn closed_group_key_is_not_consumed() {
+        let mut app = test_app();
+        app.alt_targets = vec![("color_button", egui::Rect::ZERO)];
+        let ctx = alt_context(&[egui::Key::Num2]);
+        assert!(app.begin_alt_frame(&ctx));
+        assert_eq!(app.alt_fired, None);
+        assert_eq!(ctx.input(|input| input.events.len()), 1);
+    }
+
+    ///  {
+    ///    責務: [open_group_key_still_fires: 描かれた部品のAlt＋キーは従来どおり実行されることを確かめる]
+    ///    処理: [色ボタンが描かれた状態で、Alt＋Kを押す。Kで実行され、入力は取り除かれることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [実行されなければ、テストが失敗する]
+    /// }
+    #[test]
+    fn open_group_key_still_fires() {
+        let mut app = test_app();
+        app.alt_targets = vec![("color_button", egui::Rect::ZERO)];
+        let ctx = alt_context(&[egui::Key::K]);
+        assert!(app.begin_alt_frame(&ctx));
+        assert_eq!(app.alt_fired, Some('k'));
+        assert_eq!(ctx.input(|input| input.events.len()), 0);
+    }
+
+    ///  {
+    ///    責務: [hidden_hints_do_not_consume: 印が出ていない時（確認段の表示中）はキーを消費しないことを確かめる]
+    ///    処理: [確認段を出した状態で、描かれた部品のAlt＋Kを押す。印は出ず、入力が残ることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [キーが消費されれば、テストが失敗する]
+    /// }
+    #[test]
+    fn hidden_hints_do_not_consume() {
+        let mut app = test_app();
+        app.alt_targets = vec![("color_button", egui::Rect::ZERO)];
+        app.palette_confirm = PaletteConfirm::Delete("x".to_owned());
+        let ctx = alt_context(&[egui::Key::K]);
+        assert!(!app.begin_alt_frame(&ctx));
+        assert_eq!(app.alt_fired, None);
+        assert_eq!(ctx.input(|input| input.events.len()), 1);
     }
 }
