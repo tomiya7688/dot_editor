@@ -1,7 +1,6 @@
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
-from tkinter.colorchooser import askcolor
 
 from PIL import Image, ImageTk
 
@@ -11,6 +10,8 @@ import recent_files
 import ui_prefs
 from alt_keys import ALT_KEY_TABLE, validate_alt_key_table
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
+from color_dialog import ask_color
+from color_model import RgbColor
 from default_palette import DEFAULT_PALETTE_COLORS
 from palette_store import PaletteStoreError
 from stroke import StrokeSession
@@ -1884,15 +1885,16 @@ class PixelEditor:
         self.set_zoom(self.zoom_factor / 1.25)
 
     # {
-    #   責務: [choose_color: 色選択ダイアログから現在色を設定する]
-    #   処理: [選択結果がある場合のみ16進色をRGBへ変換して保存する]
+    #   責務: [choose_color: 任意の色のダイアログ（4方式の切替）から現在色を設定する]
+    #   処理: [現在色を初期値にしてダイアログを開き、OKで選んだ色だけを現在色として保存する]
     #   引数: []
     #   戻り値: [なし。キャンセル時は現在色を維持する]
     # }
     def choose_color(self):
-        color = self.run_dialog(askcolor)[1]
-        if color:
-            self.current_color = self.hex_to_rgb(color)
+        initial = RgbColor(*self.current_color[:3])
+        color = self.run_dialog(ask_color, initial)
+        if color is not None:
+            self.current_color = color.as_tuple()
 
     # {
     #   責務: [rgb_to_hex: RGB色をHTML形式の16進表記へ変換する]
