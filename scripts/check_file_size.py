@@ -124,7 +124,9 @@ def main() -> int:
         print("ファイルサイズの検査: 失敗")
         for line in failures:
             print(f"  {line}")
-        print("分割して上限内にするか、基準を下げてください（scripts/check_file_size.py --update）。")
+        print(
+            "分割して上限内にするか、基準を下げてください（scripts/check_file_size.py --update）。"
+        )
         return 1
     print(f"ファイルサイズの検査: 成功（基準つきの超過 {len(new_baseline)}件）")
     return 0
