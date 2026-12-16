@@ -30,6 +30,7 @@
 | — | GUI操作性（灰色・パレット保存・画素数変更・Altキー） | [GUI操作性](gui-usability.md) | 設計案（実装なし。未決あり） |
 | #162 | 画像形式（作業データ・完成絵形式・GIF/JPEG/BMP/WebP） | [画像形式の対応](image-formats.md) | 設計案（HEICは対象外。未決2件） |
 | #181 | 作品の大きさの上限を8Kまで広げる（辺8192・総画素数33,177,600、合計メモリ上限） | [作品サイズを8Kまで広げる設計](canvas-size-8k.md) | 設計案（実装なし。未決8件） |
+| #223 | 8Kの1点描画が遅い。履歴の保存を差分方式にし、履歴のメモリ上限を持つ | [履歴を差分で持つ設計](history-diff.md) | 設計案（実装なし。未決あり） |
 | #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計案 |
 | #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | 設計案 |
 | #198 | タブレット・スマホ版（Android先行、iOS後。Godot版の書き出しを前提） | [タブレット・スマホ版の設計](mobile-version.md) | 設計案 |
