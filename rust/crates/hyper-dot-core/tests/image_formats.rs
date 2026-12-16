@@ -356,3 +356,28 @@ fn raster_limits_are_the_import_limits() {
     let max_side = build(8192, 1, |_, _| [1, 1, 1, 255]).to_bmp().unwrap();
     assert!(decode_raster(&max_side).is_ok());
 }
+
+/// {
+///   責務: [eight_k_bmp_header_passes_the_import_limits: 8K（7680×4320）のBMPヘッダーが寸法の検査を通り、上限で拒否されないことを確認する]
+///   処理: [
+///     1: 2×2のBMPのヘッダーを7680×4320に書き換えて復号する（画素データは作らない）
+///     2: 寸法の上限（辺・総画素数）で拒否されていないことを確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、上限で拒否されたらテストを失敗させる]
+/// }
+#[test]
+fn eight_k_bmp_header_passes_the_import_limits() {
+    let bmp = build(2, 2, photo_like).to_bmp().unwrap();
+    // 画素データは無いので復号は失敗するが、失敗の理由が寸法の上限でないことを確かめる。
+    let eight_k = patch_bmp_size(bmp, 7680, 4320);
+    let result = decode_raster(&eight_k);
+    assert!(
+        !matches!(
+            result,
+            Err(ImageCodecError::DimensionLimitExceeded { .. })
+                | Err(ImageCodecError::PixelBudgetExceeded)
+        ),
+        "8K header was refused by a limit: {result:?}"
+    );
+}

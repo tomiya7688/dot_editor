@@ -74,7 +74,7 @@
 - コア関数（`hyper_dot_core::webp_codec`）: `Raster::to_webp_lossless`、`Raster::to_webp_lossy(quality)`、`decode_webp`、`is_webp`（先頭が`RIFF`+`WEBP`か判定）、`DEFAULT_WEBP_QUALITY`（80）。品質が1から100の外なら`InvalidQuality`です。
 - 書き出しのオプション（`export render`）: 拡張子`.webp`。既定は可逆。`--lossy`で非可逆、`--quality N`（1から100、既定80）で品質。`--quality`は`--lossy`と一緒のときだけ使え、単独・範囲外・数値でない値・`.webp`以外への`--lossy`は使い方の誤り（終了値2）です。既存のPNG・BMP・JPEG・GIFの書き出しは変わりません。
 - 取込（`import image`）: 先頭のシグネチャで判定します（`RIFF`+`WEBP`ならWebP、`BM`・`FF D8 FF`・`GIF87a`/`GIF89a`ならBMP・JPEG・GIFとして`decode_raster`、それ以外はPNGの復号器。どれでもなければ`unsupported_image`。GIFは先頭1フレームだけ、壊れたものは`invalid_image`）。拡張子は見ません。可逆・非可逆の両方とアルファ付きを復号します。
-- 上限: 幅・高さ各8192以下、総画素数33,177,600以下、入力64 MiB以下、復号時の確保64 MiB以下。寸法はヘッダーを読んだ時点（画素の復号前）で検査します。RIFFの宣言した長さに入力が足りない（切り詰め）ときは、復号前に壊れた画像として拒否します。壊れたWebPは`invalid_image`、上限超えは`resource_limit`です。
+- 上限: 幅・高さ各8192以下、総画素数33,177,600以下、入力256 MiB以下、復号時の確保256 MiB以下。寸法はヘッダーを読んだ時点（画素の復号前）で検査します。RIFFの宣言した長さに入力が足りない（切り詰め）ときは、復号前に壊れた画像として拒否します。壊れたWebPは`invalid_image`、上限超えは`resource_limit`です。
 - アルファ付きの非可逆: `image-webp`は、色を非可逆（VP8）、アルファを可逆（ALPHチャンク）で保存します。そのため非可逆でもアルファは完全に保たれ、色だけに誤差が出ます（テストで確認）。完全透明の画素のRGB値は保証しません。
 - アニメーションWebP: 取込は先頭フレームだけを使います（PNG・GIFと同じ扱い）。書き出しは1枚の静止画だけです。
 - 可逆の符号化は、完全透明の画素のRGBも含めて画素が一致します（テストで確認）。ICC・EXIF・XMPは読み書きしません（色管理は対象外）。
