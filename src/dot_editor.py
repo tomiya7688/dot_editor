@@ -42,6 +42,7 @@ from editor_painting import PaintingMixin
 from editor_cursor import CursorMixin
 from editor_layers import LayersMixin
 from editor_canvas import CanvasMixin
+from editor_dialogs import DialogsMixin
 from resolution_field import halved_resolution
 
 
@@ -86,6 +87,7 @@ class PixelEditor(
     CursorMixin,
     LayersMixin,
     CanvasMixin,
+    DialogsMixin,
 ):
     # 版番号と履歴の既定値。__init__を通らない生成（検査用）でも未保存の判定と履歴が動くように、クラスにも置く。
     version_seq = 0
@@ -203,169 +205,6 @@ class PixelEditor(
         self.canvas.bind("<B2-Motion>", self.pan_canvas)
 
     RELEASE_CONFIRM_MS = 30
-
-    # {
-    #   責務: [current_detail_policy: 現在選択されている細部処理方針を取得する]
-    #   処理: [方針変数があれば値を読み、未初期化なら既定のpreserveを返す]
-    #   引数: []
-    #   戻り値: [preserveまたはdiscard]
-    # }
-    def current_detail_policy(self):
-        variable = getattr(self, "detail_policy", None)
-        return variable.get() if variable is not None else "preserve"
-
-    # {
-    #   責務: [commands: 現在の作品バックエンドを操作する共有APIを返す]
-    #   処理: [現在のLayeredPixelCanvasを包むPixelCommandAPIを生成する]
-    #   引数: []
-    #   戻り値: [バックエンドを共有するPixelCommandAPI]
-    # }
-    @property
-    def commands(self):
-        return PixelCommandAPI(self.backend)
-
-    # {
-    #   責務: [pixel_budget: 現在の設定から合計画素数の上限（画素数）を求める]
-    #   処理: [設定されたMiB値を画素数に換算する]
-    #   引数: [self: 現在の画面の状態]
-    #   戻り値: [合計画素数の上限（画素数）]
-    # }
-    def pixel_budget(self):
-        mib = getattr(self, "max_memory_mib", canvas_limits.DEFAULT_MAX_MEMORY_MIB)
-        return canvas_limits.max_pixels_for_mib(mib)
-
-    # {
-    #   責務: [apply_pixel_budget: 作品モデルへ現在の合計画素数の上限を設定する]
-    #   処理: [作品の上限（max_pixels）に現在の設定の画素数を入れ、同じ作品を返す]
-    #   引数: [
-    #     self: 現在の画面の状態,
-    #     backend: 上限を入れる作品モデル（LayeredPixelCanvas）
-    #   ]
-    #   戻り値: [上限を設定した同じ作品モデル]
-    # }
-    def apply_pixel_budget(self, backend):
-        backend.max_pixels = self.pixel_budget()
-        return backend
-
-    # {
-    #   責務: [apply_canvas_limit_text: 入力された上限（MiB）を検証して設定ファイルへ保存し、画面へ反映する]
-    #   処理: [
-    #     1: 入力を128〜16384の整数として検証する（範囲外・数字以外は理由の文を返す）
-    #     2: canvas_limits.json へ保存する（壊れたファイルは上書きせず、理由の文を返す）
-    #     3: 成功したら現在の上限を更新し、開いている作品にも反映する（下げても作品は閉じない）
-    #   ]
-    #   引数: [text: 入力欄の文字の列]
-    #   戻り値: [成功時は空文字、失敗時は利用者に出す理由の文]
-    # }
-    def apply_canvas_limit_text(self, text):
-        try:
-            mib = canvas_limits.parse_mib_text(text)
-            canvas_limits.save_canvas_limits(mib)
-        except CanvasLimitsError as error:
-            return error.message
-        self.max_memory_mib = mib
-        self.canvas_limit_error = ""
-        self.apply_pixel_budget(self.backend)
-        return ""
-
-    # {
-    #   責務: [open_canvas_limit_dialog: 作品の合計画素数の上限（MiB）を変える小さな設定画面を開く]
-    #   処理: [
-    #     1: 現在の値と範囲を示す入力欄を作る（起動時に読めなかった理由があれば赤く示す）
-    #     2: 保存は apply_canvas_limit_text で検証し、失敗したら理由を画面に出して閉じない
-    #     3: キャンセルで何も変えずに閉じる
-    #   ]
-    #   引数: [self: 現在の画面の状態]
-    #   戻り値: [なし。確定時だけ設定ファイルと上限を変える]
-    # }
-    def open_canvas_limit_dialog(self):
-        master = getattr(self, "master", None)
-        if master is None:
-            return
-        window = tk.Toplevel(master)
-        window.title("作品の上限（合計画素数）")
-        window.transient(master)
-        tk.Label(
-            window,
-            text=(
-                f"保持している全レイヤーの合計の上限（MiB）。"
-                f"{canvas_limits.MIN_MAX_MEMORY_MIB}〜{canvas_limits.MAX_MAX_MEMORY_MIB}の整数で入力します"
-                f"（既定 {canvas_limits.DEFAULT_MAX_MEMORY_MIB}）。"
-            ),
-            anchor="w",
-            justify="left",
-            wraplength=360,
-        ).pack(fill="x", padx=12, pady=(12, 4))
-        variable = tk.StringVar(master=window, value=str(self.max_memory_mib))
-        entry = tk.Entry(window, textvariable=variable, width=12)
-        entry.pack(padx=12, pady=4)
-        message = tk.Label(
-            window,
-            text=getattr(self, "canvas_limit_error", ""),
-            fg="#b00020",
-            anchor="w",
-            justify="left",
-            wraplength=360,
-        )
-        message.pack(fill="x", padx=12, pady=4)
-        buttons = tk.Frame(window)
-        buttons.pack(fill="x", padx=12, pady=(4, 12))
-
-        # 保存は検証を通ったときだけ閉じる。失敗した理由は同じ画面に出す。
-        # {
-        #   責務: [save: 入力欄の値を検証して保存し、成功したら設定画面を閉じる]
-        #   処理: [apply_canvas_limit_textへ入力を渡し、理由があれば表示だけ更新して閉じない]
-        #   引数: [event: Enterキーのイベント（ボタンからの呼び出しではNone）]
-        #   戻り値: [なし]
-        # }
-        def save(event=None):
-            reason = self.apply_canvas_limit_text(variable.get())
-            if reason:
-                message.config(text=reason)
-                return
-            window.destroy()
-
-        tk.Button(buttons, text="保存", command=save).pack(side="right")
-        tk.Button(buttons, text="キャンセル", command=window.destroy).pack(
-            side="right", padx=(0, 8)
-        )
-        entry.bind("<Return>", save)
-        entry.focus_set()
-
-    # {
-    #   責務: [run_dialog: ダイアログを親付きで開き、閉じた後にフォーカスを元へ戻す]
-    #   処理: [
-    #     1: 開く前のフォーカス要素を保存し、parentを必ず指定する
-    #     2: ダイアログを実行する
-    #     3: 終了後、保存した要素が使えなければキャンバスへフォーカスを戻す
-    #   ]
-    #   引数: [dialog: ダイアログを開く関数, args: 位置引数, kwargs: キー引数]
-    #   戻り値: [ダイアログの戻り値]
-    # }
-    def run_dialog(self, dialog, *args, **kwargs):
-        self.cancel_stroke()
-        master = getattr(self, "master", None)
-        if master is None:
-            return dialog(*args, **kwargs)
-        try:
-            saved = master.focus_get()
-        except (KeyError, tk.TclError):
-            saved = None
-        kwargs.setdefault("parent", master)
-        try:
-            return dialog(*args, **kwargs)
-        finally:
-            self.restore_focus(saved)
-
-    # {
-    #   責務: [report_error: 操作失敗を利用者へ通知する]
-    #   処理: [メインウィンドウが初期化済みの場合にエラーダイアログを表示する]
-    #   引数: [error: 表示する例外またはエラー内容]
-    #   戻り値: [なし。ウィンドウ未初期化時は何もしない]
-    # }
-    def report_error(self, error):
-        if hasattr(self, "master"):
-            self.run_dialog(messagebox.showerror, "操作できません", str(error), parent=self.master)
 
     # {
     #   責務: [choose_color: 任意の色のダイアログ（4方式の切替）から現在色を設定する]
