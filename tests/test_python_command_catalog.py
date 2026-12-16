@@ -9,7 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from command_catalog import OPTION_JA, SUMMARY_JA, build_catalog, cli_version
+from command_catalog import GLOBAL_OPTIONS, OPTION_JA, SUMMARY_JA, build_catalog, cli_version
 from pixel_cli import build_parser
 from render_command_catalog import render_markdown, validate_catalog
 
@@ -51,17 +51,23 @@ class PythonCatalogTests(unittest.TestCase):
         used = set()
         for command in catalog["commands"]:
             parser = real[command["id"]]
+            # 共通オプション（GLOBAL_OPTIONS）は各コマンドの項目に入れず、global_optionsで検査する。
             expected = {
                 tuple(a.option_strings)
                 for a in parser._actions
-                if a.option_strings and not isinstance(a, argparse._HelpAction)
+                if a.option_strings
+                and not isinstance(a, argparse._HelpAction)
+                and not set(a.option_strings) & set(GLOBAL_OPTIONS)
             }
             listed = {(option["name"], *option["aliases"]) for option in command["options"]}
             self.assertEqual(listed, expected, command["id"])
             used.update(option["name"] for option in command["options"])
             for option in command["options"]:
                 self.assertLessEqual(option["min_values"], option["max_values"] or 10**6)
-        self.assertEqual(used, set(OPTION_JA))
+        self.assertEqual(
+            [option["name"] for option in catalog["global_options"]], list(GLOBAL_OPTIONS)
+        )
+        self.assertEqual(used | set(GLOBAL_OPTIONS), set(OPTION_JA))
 
     # {
     #   責務: [test_catalog_matches_help_and_is_stable: 個別ヘルプと一致し、2回の生成と版が安定していることを検証する]

@@ -60,6 +60,8 @@ rust/target/release/pixel-cli --json -p art.json export render -o art.png
 
 設定ファイルの形式は`{"format":"dot-editor-limits","version":1,"max_memory_mib":4160}`です（整数のMiB）。ファイルが無いときは既定値を使います。読めない・壊れている・範囲外のときは、既定に戻さずに失敗します（種別名`invalid_config`、終了値1）。作品ファイルには上限を持たせません。
 
+Python版（`python -m pixel_cli`、参照実装）も、同じ数字・同じ優先順位・同じ設定ファイル（同じ`dot_editor`フォルダの`canvas_limits.json`）・同じ終了値です。`--max-memory-mib`は作品を読むコマンドで使えます。上限を超える操作は終了値1（種別名`resource_limit`）で、作品は保存しません。GUIの「作品の上限」欄でも同じ設定ファイルを変えられます。
+
 ## コマンド
 
 | コマンド | 種類 | 内容 |

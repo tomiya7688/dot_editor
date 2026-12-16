@@ -9,11 +9,13 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from pixel_cli import build_parser
+from pixel_cli import build_parser, parse_max_memory_mib
 
 PACKAGE_NAME = "hyper-dot-editor"
 ENTRYPOINT = "python -m pixel_cli"
 
+# 全コマンドで同じ定義を持つ共通オプション（Rustのglobal_optionsと同じ扱い）。
+GLOBAL_OPTIONS = ("--max-memory-mib",)
 # 日本語の説明は、argparseにない補助情報としてここ1か所に置く。コマンドや引数との過不足はテストで検査する。
 SUMMARY_JA = {
     "new": "新しいプロジェクトを作る",
@@ -73,6 +75,7 @@ OPTION_JA = {
     "--lossy": "WebPを非可逆で書き出す（.webpのときだけ）",
     "--quality": "非可逆WebPの品質（1から100、既定80。--lossyと一緒のときだけ）",
     "--layer": "このレイヤーを読む（既定は保存済みの選択中の層）",
+    "--max-memory-mib": "この1回の実行だけ使う合計画素数の上限（MiB。128〜16384。未指定なら設定ファイル、なければ4160）",
 }
 EXAMPLES = {
     "new": (["new", "--size", "16", "--output", "art.json"], "16x16の新しいプロジェクトを作る"),
@@ -144,11 +147,22 @@ def option_kind(action: argparse.Action) -> str:
         return "boolean"
     if action.choices:
         return "choice"
-    if action.type is int:
+    if action.type is int or action.type is parse_max_memory_mib:
         return "integer"
     if action.type is Path:
         return "path"
     return "string"
+
+
+# {
+#   責務: [action_name: argparseの引数定義から正式な長いオプション名を取り出す]
+#   処理: [option_stringsのうち最初の「--」で始まる名前を返す。無ければ空文字]
+#   引数: [action: argparseの引数定義]
+#   戻り値: [長いオプション名（無ければ空文字）]
+# }
+def action_name(action: argparse.Action) -> str:
+    longs = [name for name in action.option_strings if name.startswith("--")]
+    return longs[0] if longs else ""
 
 
 # {
@@ -221,7 +235,9 @@ def command_entry(name: str, parser: argparse.ArgumentParser) -> dict[str, Any]:
     options = [
         option_entry(action)
         for action in parser._actions
-        if action.option_strings and not isinstance(action, argparse._HelpAction)
+        if action.option_strings
+        and not isinstance(action, argparse._HelpAction)
+        and action_name(action) not in GLOBAL_OPTIONS
     ]
     example, example_ja = EXAMPLES[name]
     return {
@@ -272,12 +288,21 @@ def build_catalog() -> dict[str, Any]:
             f"option descriptions do not match the parser: {sorted(real_options ^ set(OPTION_JA))}"
         )
     commands = [command_entry(name, sub) for name, sub in subparsers.choices.items()]
+    # 共通オプションは、どのコマンドの解析にも同じ定義で入っているものを1回だけ載せる。
+    global_actions = {
+        action_name(action): action
+        for sub in subparsers.choices.values()
+        for action in sub._actions
+        if action_name(action) in GLOBAL_OPTIONS
+    }
     return {
         "schema_version": 1,
         "cli_implementation": "python",
         "cli_version": cli_version(),
         "entrypoint": ENTRYPOINT,
-        "global_options": [],
+        "global_options": [
+            option_entry(global_actions[name]) for name in GLOBAL_OPTIONS if name in global_actions
+        ],
         "commands": commands,
     }
 

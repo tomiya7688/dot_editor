@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from canvas_limits import DEFAULT_MAX_PIXELS, check_pixel_budget
 from pixel_backend import ChildCoordinate, Color, DetailPolicy, PixelCanvas
 from pixel_layers import LayeredPixelCanvas
 
@@ -17,17 +18,24 @@ Canvas = PixelCanvas | LayeredPixelCanvas
 #   責務: [canvas_from_source: JSON由来の辞書から適切な作品モデルを復元する]
 #   処理: [
 #     1: ルートが辞書であることを検証する
-#     2: layersキーの有無に応じて単一またはレイヤー付きモデルを復元する
+#     2: layersキーの有無に応じて単一またはレイヤー付きモデルを復元する。保持画素数の合計が上限を超えれば拒否する
 #   ]
-#   引数: [source: 読み込んだプロジェクトのルート値]
+#   引数: [
+#     source: 読み込んだプロジェクトのルート値,
+#     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）
+#   ]
 #   戻り値: [復元したPixelCanvasまたはLayeredPixelCanvas]
+#   エラー: [ValueError（不正形式）、PixelBudgetExceeded（合計画素数の上限を超える）]
 # }
-def canvas_from_source(source: object) -> Canvas:
+def canvas_from_source(source: object, *, max_pixels: int = DEFAULT_MAX_PIXELS) -> Canvas:
     if not isinstance(source, dict):
         raise ValueError("project root must be a JSON object")
     if "layers" in source:
-        return LayeredPixelCanvas.from_source(source)
-    return PixelCanvas.from_source(source)
+        return LayeredPixelCanvas.from_source(source, max_pixels=max_pixels)
+    model = PixelCanvas.from_source(source)
+    # 単一作品も保持画素数の合計を上限と比べ、超えれば開く前に拒否する。
+    check_pixel_budget(model.stored_pixels(), max_pixels)
+    return model
 
 
 # {
@@ -88,10 +96,14 @@ def validate_json_depth(source: object) -> None:
 #     2: コンテナ深度を検証し、作品モデルを復元する
 #     3: 読込・解析エラーを文脈付きValueErrorへ変換する
 #   ]
-#   引数: [path: 読み込むJSONプロジェクトのパス]
+#   引数: [
+#     path: 読み込むJSONプロジェクトのパス,
+#     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）
+#   ]
 #   戻り値: [復元したPixelCanvasまたはLayeredPixelCanvas]
+#   エラー: [ValueError（読めない・壊れている）、PixelBudgetExceeded（合計画素数の上限を超える）]
 # }
-def load_project(path: str | Path) -> Canvas:
+def load_project(path: str | Path, *, max_pixels: int = DEFAULT_MAX_PIXELS) -> Canvas:
     target = Path(path)
     try:
         source = json.loads(
@@ -104,7 +116,7 @@ def load_project(path: str | Path) -> Canvas:
         raise ValueError("failed to read project: JSON nesting is too deep") from error
     except (OSError, UnicodeError, ValueError) as error:
         raise ValueError(f"failed to read project: {error}") from error
-    return canvas_from_source(source)
+    return canvas_from_source(source, max_pixels=max_pixels)
 
 
 # {
@@ -157,15 +169,19 @@ class PixelCommandAPI:
     """
 
     # {
-    #   責務: [__init__: 操作対象の作品モデルを保持する]
-    #   処理: [対応するCanvas型だけを受け入れ、それ以外はTypeErrorにする]
-    #   引数: [canvas: 操作対象のPixelCanvasまたはLayeredPixelCanvas]
+    #   責務: [__init__: 操作対象の作品モデルと、単一作品の取込に使う上限を保持する]
+    #   処理: [対応するCanvas型だけを受け入れ、それ以外はTypeErrorにする。上限は単一作品の取込の判定に使う]
+    #   引数: [
+    #     canvas: 操作対象のPixelCanvasまたはLayeredPixelCanvas,
+    #     max_pixels: 合計画素数の上限（画素数）。レイヤー付き作品は作品側の上限を使う
+    #   ]
     #   戻り値: [なし。検証済みモデルをself.canvasへ設定する]
     # }
-    def __init__(self, canvas: Canvas) -> None:
+    def __init__(self, canvas: Canvas, *, max_pixels: int = DEFAULT_MAX_PIXELS) -> None:
         if not isinstance(canvas, (PixelCanvas, LayeredPixelCanvas)):
             raise TypeError("canvas must be PixelCanvas or LayeredPixelCanvas")
         self.canvas = canvas
+        self.max_pixels = max_pixels
 
     # {
     #   責務: [new: 指定解像度の新規作品と共有APIを作成する]
@@ -190,13 +206,18 @@ class PixelCommandAPI:
 
     # {
     #   責務: [load: 保存済みプロジェクトから共有APIを作成する]
-    #   処理: [厳密な読込処理で作品を復元し、clsでラップする]
-    #   引数: [cls: PixelCommandAPI型, path: JSONプロジェクトのパス]
+    #   処理: [厳密な読込処理（合計画素数の上限の判定を含む）で作品を復元し、clsでラップする]
+    #   引数: [
+    #     cls: PixelCommandAPI型,
+    #     path: JSONプロジェクトのパス,
+    #     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）
+    #   ]
     #   戻り値: [読み込んだ作品を操作するPixelCommandAPI]
+    #   エラー: [ValueError（読めない・壊れている）、PixelBudgetExceeded（上限を超える）]
     # }
     @classmethod
-    def load(cls, path: str | Path) -> "PixelCommandAPI":
-        return cls(load_project(path))
+    def load(cls, path: str | Path, *, max_pixels: int = DEFAULT_MAX_PIXELS) -> "PixelCommandAPI":
+        return cls(load_project(path, max_pixels=max_pixels), max_pixels=max_pixels)
 
     # {
     #   責務: [resolution: 作品の論理解像度を公開する]
@@ -484,12 +505,16 @@ class PixelCommandAPI:
     #   責務: [import_image: 画像ファイルを通常のレイヤーとして作品へ追加する]
     #   処理: [
     #     1: レイヤー付き作品なら最上層へ画像のレイヤーを追加する（既存のレイヤー・解像度・選択は変えない）,
-    #     2: 単一作品なら自身の画素へ読み込む
+    #     2: 単一作品なら、画像で置き換える作品の画素数が上限を超えないかを確かめてから自身の画素へ読み込む
     #   ]
     #   引数: [source: 読み込む画像ファイルのパス]
     #   戻り値: [読込成功時はTrue。失敗時はバックエンド例外を送出する]
+    #   エラー: [PixelBudgetExceeded（単一作品の画素数が上限を超える）]
     # }
     def import_image(self, source: str | Path) -> bool:
+        if not isinstance(self.canvas, LayeredPixelCanvas):
+            width, height = self.canvas.resolution
+            check_pixel_budget(width * height, self.max_pixels)
         self.canvas.import_image(source)
         return True
 

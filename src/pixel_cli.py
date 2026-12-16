@@ -9,8 +9,52 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from canvas_limits import (
+    MAX_MAX_MEMORY_MIB,
+    MIN_MAX_MEMORY_MIB,
+    CanvasLimitsError,
+    PixelBudgetExceeded,
+    parse_mib_text,
+    resolve_max_pixels,
+)
 from pixel_backend import UnsupportedImageError, validate_export_options
 from pixel_commands import Canvas, PixelCommandAPI, load_project, save_project
+
+
+# {
+#   責務: [parse_max_memory_mib: --max-memory-mibの値を整数のMiBとして検証する]
+#   処理: [
+#     1: 数字だけの整数であることを確かめ、128〜16384の範囲を確かめる（parse_mib_text）
+#     2: 不正なら使い方の誤りとして説明する
+#   ]
+#   引数: [value: 指定された文字列]
+#   戻り値: [範囲内のMiB値（整数）。不正ならArgumentTypeError（終了値2）]
+# }
+def parse_max_memory_mib(value):
+    try:
+        return parse_mib_text(value)
+    except CanvasLimitsError:
+        raise argparse.ArgumentTypeError(
+            f"--max-memory-mib needs an integer from {MIN_MAX_MEMORY_MIB} to {MAX_MAX_MEMORY_MIB}"
+        ) from None
+
+
+# {
+#   責務: [OnlyOnceAction: 同じオプションを2回指定したら使い方の誤りにする]
+#   フィールド: []
+# }
+class OnlyOnceAction(argparse.Action):
+    # {
+    #   責務: [__call__: 値を保存する。既に値があれば重複指定として拒否する]
+    #   処理: [保存先に既に値があれば、重複指定としてArgumentErrorを送出する。なければ値を保存する]
+    #   引数: [parser: 解析中のパーサー, namespace: 保存先, values: 変換済みの値, option_string: 指定されたオプション名]
+    #   戻り値: [なし。保存先の属性へ値を入れる]
+    #   エラー: [argparse.ArgumentError（重複指定）]
+    # }
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, "was given more than once")
+        setattr(namespace, self.dest, values)
 
 
 # {
@@ -321,6 +365,21 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
         type=int,
         help="lossy WebP quality 1 to 100 (default 80; only with --lossy)",
     )
+    # 合計画素数の上限（この1回の実行だけ）は、作品を読むコマンドに共通で付ける。対話セッション内では使わない。
+    if not session:
+        for sub in subparsers.choices.values():
+            sub.add_argument(
+                "--max-memory-mib",
+                dest="max_memory_mib",
+                type=parse_max_memory_mib,
+                action=OnlyOnceAction,
+                default=None,
+                help=(
+                    "this run only: total pixel budget in MiB "
+                    f"({MIN_MAX_MEMORY_MIB} to {MAX_MAX_MEMORY_MIB}; "
+                    "default: the user's canvas_limits.json, else 4160)"
+                ),
+            )
     return parser
 
 
@@ -456,7 +515,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "export":
             # 形式の指定の誤りは、作品を読む前に使い方の誤り（終了値2）にする。
             validate_export_options(args.output, args.lossy, args.quality)
-        api = PixelCommandAPI.load(args.project)
+        # 上限はCLI引数・設定ファイル・既定の順に決め、作品を読む前に確かめる（設定が壊れていれば終了値1）。
+        max_pixels = resolve_max_pixels(args.max_memory_mib)
+        api = PixelCommandAPI.load(args.project, max_pixels=max_pixels)
         if args.command == "palette":
             return run_palette(api, args.project)
         if args.command == "export":
@@ -484,6 +545,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UnsupportedImageError as error:
         # 出力形式で表せない画像は、使い方の誤りではなく実行失敗（終了値1）にする。
         print(f"error: unsupported_image: {error}", file=sys.stderr)
+        return 1
+    except CanvasLimitsError as error:
+        # 上限の設定ファイルが壊れている・範囲外は、既定に戻さず実行失敗（終了値1）にする。
+        print(f"error: invalid_config: {error.message}", file=sys.stderr)
+        return 1
+    except PixelBudgetExceeded as error:
+        # 合計画素数の上限超えは、作品を変えずに実行失敗（終了値1）にする。
+        print(f"error: resource_limit: {error}", file=sys.stderr)
         return 1
     except (
         ValueError,

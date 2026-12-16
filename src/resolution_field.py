@@ -73,7 +73,7 @@ MAX_TILES = 4096
 #   ]
 #   引数: []
 #   戻り値: [保存画素数の合計上限（画素）]
-#   補足: [設計書のU6の推奨値。合計メモリ上限（C4）への組み込みは未実装のため、現時点では保持細部だけの判定になる]
+#   補足: [設計書のU6の推奨値。保持細部の単独の判定に加え、合計画素数の上限（canvas_limits、C4・C5）にも含める]
 # }
 MAX_STORED_PIXELS = 33_177_600
 
@@ -489,6 +489,41 @@ class ResolutionField:
             max(ceil(tile.image.width / (tile.extent[2] - tile.extent[0])) for tile in self.tiles),
             max(ceil(tile.image.height / (tile.extent[3] - tile.extent[1])) for tile in self.tiles),
         )
+
+    # {
+    #   責務: [stored_pixels: このフィールドが保持している画素数の合計を求める]
+    #   処理: [各パッチの画像の幅と高さの積を合計する（全面透明の既定パッチも1画素として数える）]
+    #   引数: [self: 対象のフィールド]
+    #   戻り値: [保持している画素数の合計]
+    #   補足: [合計画素数の上限（canvas_limits）の判定に使う]
+    # }
+    def stored_pixels(self) -> int:
+        return sum(tile.image.width * tile.image.height for tile in self.tiles)
+
+    # {
+    #   責務: [declared_stored_pixels: 保存用のパッチ配列が宣言する保持画素数を、画像を作る前に求める]
+    #   処理: [
+    #     1: 配列でない場合や寸法が正の整数でないパッチは数えない（後のfrom_sourceで拒否される）
+    #     2: 各パッチの宣言された寸法の積を合計する
+    #   ]
+    #   引数: [entries: 保存用のパッチ辞書の配列（layerの保持細部）]
+    #   戻り値: [宣言された保持画素数の合計]
+    #   補足: [画像を確保する前に上限を確かめるため、from_sourceより前に使う]
+    # }
+    @staticmethod
+    def declared_stored_pixels(entries: object) -> int:
+        if not isinstance(entries, list):
+            return 0
+        total = 0
+        for entry in entries:
+            shape = entry.get("resolution") if isinstance(entry, dict) else None
+            if (
+                isinstance(shape, list)
+                and len(shape) == 2
+                and all(type(value) is int and value > 0 for value in shape)
+            ):
+                total += shape[0] * shape[1]
+        return total
 
     # {
     #   責務: [to_source: 空間フィールドを保存用のパッチ配列へ変換する]
