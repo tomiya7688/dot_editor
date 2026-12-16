@@ -524,6 +524,16 @@ class PixelCanvas:
         return len(self._field.tiles)
 
     # {
+    #   責務: [stored_pixels: この作品が保持している画素数の合計（保持細部を含む）を返す]
+    #   処理: [空間フィールドの保持画素数をそのまま返す]
+    #   引数: [self: 対象の作品]
+    #   戻り値: [保持している画素数の合計]
+    #   補足: [合計画素数の上限（canvas_limits）の判定に使う]
+    # }
+    def stored_pixels(self) -> int:
+        return self._field.stored_pixels()
+
+    # {
     #   責務: [detail_cells: 現在の解像度に属する細部セルを一覧化する]
     #   処理: [分割記録を座標順に並べ、座標と展開状態を辞書へ変換する]
     #   引数: []

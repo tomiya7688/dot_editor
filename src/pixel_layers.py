@@ -5,6 +5,7 @@ from typing import Any
 
 from PIL import Image
 
+from canvas_limits import DEFAULT_MAX_PIXELS, check_pixel_budget
 from pixel_backend import (
     CanvasState,
     ChildCoordinate,
@@ -12,7 +13,7 @@ from pixel_backend import (
     PixelCanvas,
     write_image_file,
 )
-from resolution_field import resolution
+from resolution_field import ResolutionField, resolution
 
 LayerState = tuple[list[tuple[str, CanvasState, bool]], str]
 
@@ -35,16 +36,46 @@ class LayeredPixelCanvas:
 
     # {
     #   責務: [__init__: 背景レイヤーを持つ空の作品を初期化する]
-    #   処理: [指定解像度の背景を作り、表示状態・選択・作品履歴を初期化する]
-    #   引数: [size: 横幅, height: 縦幅。省略時は横幅と同じ]
+    #   処理: [指定解像度の背景を作り、表示状態・選択・作品履歴・合計画素数の上限を初期化する]
+    #   引数: [
+    #     size: 横幅,
+    #     height: 縦幅。省略時は横幅と同じ,
+    #     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）。省略時は既定値
+    #   ]
     #   戻り値: [なし。背景が選択された作品になる]
     # }
-    def __init__(self, size: int = 16, height: int | None = None) -> None:
+    def __init__(
+        self, size: int = 16, height: int | None = None, *, max_pixels: int = DEFAULT_MAX_PIXELS
+    ) -> None:
         self.layers: dict[str, PixelCanvas] = {"背景": PixelCanvas(size, height)}
         self.layer_visibility: dict[str, bool] = {"背景": True}
         self.active_layer = "背景"
         self._history: list[LayerState] = []
         self._future: list[LayerState] = []
+        # 保持している全レイヤーの画素数の合計の上限（画素数）。判定は追加・取込・読込で行う。
+        self.max_pixels = max_pixels
+
+    # {
+    #   責務: [stored_pixels: 保持している全レイヤーの画素数の合計（保持細部を含む）を返す]
+    #   処理: [各レイヤーの保持画素数を足し合わせる]
+    #   引数: [self: 対象の作品]
+    #   戻り値: [合計の画素数]
+    # }
+    def stored_pixels(self) -> int:
+        return sum(layer.stored_pixels() for layer in self.layers.values())
+
+    # {
+    #   責務: [_check_addition: 追加する画素数を足すと合計画素数の上限を超えるかを、確保の前に確かめる]
+    #   処理: [現在の合計に追加分を足し、上限を超えればPixelBudgetExceededを送出する（何も変えない）]
+    #   引数: [
+    #     self: 現在の作品,
+    #     added_pixels: 追加するレイヤーの画素数
+    #   ]
+    #   戻り値: [なし。上限以内なら何もしない]
+    #   エラー: [PixelBudgetExceeded（上限を超える）]
+    # }
+    def _check_addition(self, added_pixels: int) -> None:
+        check_pixel_budget(self.stored_pixels() + added_pixels, self.max_pixels)
 
     # {
     #   責務: [size: 旧API向けに作品の横幅を返す]
@@ -205,9 +236,13 @@ class LayeredPixelCanvas:
 
     # {
     #   責務: [add_layer: 新しい空のレイヤーを最上層へ追加して選択する]
-    #   処理: [名前と層数上限を検証し、現在解像度の層を追加して編集前状態を記録する]
+    #   処理: [
+    #     1: 名前・層数上限を検証し、追加分（現在解像度の1枚分）が合計画素数の上限を超えないかを確かめる,
+    #     2: 現在解像度の層を追加して編集前状態を記録する
+    #   ]
     #   引数: [name: 前後の空白を除いて使用する新レイヤー名]
     #   戻り値: [なし。追加した層が表示・選択される]
+    #   エラー: [ValueError（名前・層数）、PixelBudgetExceeded（合計画素数の上限を超える。何も変えない）]
     # }
     def add_layer(self, name: str) -> None:
         # 空名・重複・上限超過を拒否してからレイヤー構成を変更する。
@@ -218,6 +253,9 @@ class LayeredPixelCanvas:
             raise ValueError(f"layer already exists: {clean}")
         if len(self.layers) >= self.MAX_LAYERS:
             raise ValueError("too many layers")
+        # 確保の前に、追加分（現在解像度の1枚分）を足して上限を超えないか確かめる。
+        width, height = self.resolution
+        self._check_addition(width * height)
         # 全層で解像度を揃え、新しい層を合成順の末尾へ追加する。
         before = self._state()
         self.layers[clean] = PixelCanvas(*self.resolution)
@@ -228,16 +266,21 @@ class LayeredPixelCanvas:
     # {
     #   責務: [import_image: 画像を通常のレイヤーとして最上層へ追加する（選択は変えない）]
     #   処理: [
-    #     1: 層数上限を確認し、画像を作品の解像度へ合わせる（縮小・中央配置・拡大なし）,
-    #     2: 重ならない名前（画像・画像2…）の通常レイヤーを作り、透明部分は透明のまま残す,
-    #     3: 追加前の状態を作品履歴へ記録する。失敗時は作品を変えない
+    #     1: 層数上限と合計画素数の上限（作品の解像度1枚分の追加）を確認する,
+    #     2: 画像を作品の解像度へ合わせる（縮小・中央配置・拡大なし）,
+    #     3: 重ならない名前（画像・画像2…）の通常レイヤーを作り、透明部分は透明のまま残す,
+    #     4: 追加前の状態を作品履歴へ記録する。失敗時は作品を変えない
     #   ]
     #   引数: [source: 読み込む画像オブジェクトまたはファイルパス]
     #   戻り値: [追加したレイヤー名]
+    #   エラー: [ValueError（層数・画像）、PixelBudgetExceeded（合計画素数の上限を超える。画像を読む前に拒否する）]
     # }
     def import_image(self, source: str | Path | Image.Image) -> str:
         if len(self.layers) >= self.MAX_LAYERS:
             raise ValueError("too many layers")
+        # 画像を読む前に、取り込む1枚分が合計画素数の上限を超えないか確かめる。
+        width, height = self.resolution
+        self._check_addition(width * height)
         # 先に画像を読み込み、失敗した場合に作品を変えないようにする。
         fitted = PixelCanvas.fit_image(source, self.resolution)
         name = "画像"
@@ -648,14 +691,21 @@ class LayeredPixelCanvas:
     #   責務: [from_source: version 1または2の辞書からレイヤー付き作品を復元する]
     #   処理: [
     #     1: 形式と層数を検証する,
-    #     2: 各層の名前・可視状態・画素状態を検証し、共通解像度を確認する,
+    #     2: 各層の名前・可視状態・画素状態を検証し、共通解像度を確認する。max_pixelsがあれば、各層の画像を作る前に宣言された画素数で、作ると合計が上限を超える層を拒否する,
     #     3: 作品の寸法と選択名を確認して、履歴の空の作品へ復元する
     #   ]
-    #   引数: [cls: LayeredPixelCanvas型, source: 復元元の作品辞書]
+    #   引数: [
+    #     cls: LayeredPixelCanvas型,
+    #     source: 復元元の作品辞書,
+    #     max_pixels: 合計画素数の上限（省略時は判定しない。作品の読込では必ず渡す）
+    #   ]
     #   戻り値: [復元したLayeredPixelCanvas。不正形式は例外になる]
+    #   エラー: [ValueError（不正形式）、PixelBudgetExceeded（合計画素数の上限を超える）]
     # }
     @classmethod
-    def from_source(cls, source: dict[str, Any]) -> LayeredPixelCanvas:
+    def from_source(
+        cls, source: dict[str, Any], *, max_pixels: int | None = None
+    ) -> LayeredPixelCanvas:
         if not isinstance(source, dict):
             raise ValueError("layered project must be a JSON object")
         version = source.get("version", 1)
@@ -668,6 +718,8 @@ class LayeredPixelCanvas:
         layers: dict[str, PixelCanvas] = {}
         visibility: dict[str, bool] = {}
         expected = None
+        # 復元済みの層の画素数の合計。上限の判定に使う（max_pixelsが無ければ数えない）。
+        stored = 0
         for entry in entries:
             if not isinstance(entry, dict):
                 raise ValueError("invalid layer entry")
@@ -679,11 +731,23 @@ class LayeredPixelCanvas:
             visible = entry.get("visible", True)
             if type(visible) is not bool:
                 raise ValueError("layer visible must be a boolean")
-            layer = PixelCanvas.from_source(entry.get("source"))
+            layer_source = entry.get("source")
+            if max_pixels is not None:
+                # 画像を作る前に、この層を足した合計が上限を超えないか宣言された寸法で確かめる。
+                declared_pixels = (
+                    ResolutionField.declared_stored_pixels(layer_source.get("retained_field"))
+                    if isinstance(layer_source, dict)
+                    else 0
+                )
+                check_pixel_budget(stored + declared_pixels, max_pixels)
+            layer = PixelCanvas.from_source(layer_source)
             if expected is None:
                 expected = layer.resolution
             elif layer.resolution != expected:
                 raise ValueError("all layers must use the same canvas size and resolution")
+            stored += layer.stored_pixels()
+            if max_pixels is not None:
+                check_pixel_budget(stored, max_pixels)
             layers[name] = layer
             visibility[name] = visible
         # ルートの寸法と選択名を各層に照合し、整合した作品だけを返す。
@@ -697,7 +761,7 @@ class LayeredPixelCanvas:
         active = source.get("active_layer", next(iter(layers)))
         if not isinstance(active, str) or active not in layers:
             raise ValueError("active_layer must reference an existing layer")
-        model = cls(*expected)
+        model = cls(*expected, max_pixels=DEFAULT_MAX_PIXELS if max_pixels is None else max_pixels)
         model.layers = layers
         model.layer_visibility = visibility
         model.active_layer = active

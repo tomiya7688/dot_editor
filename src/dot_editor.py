@@ -4,12 +4,14 @@ from tkinter import filedialog, messagebox, simpledialog
 
 from PIL import Image, ImageTk
 
+import canvas_limits
 import help_content
 import palette_store
 import recent_files
 import ui_prefs
 from alt_keys import ALT_KEY_TABLE, validate_alt_key_table
 from canvas_cursor import CanvasCursor, cell_bounds, scroll_offset
+from canvas_limits import CanvasLimitsError
 from color_dialog import ask_color
 from color_model import RgbColor
 from default_palette import DEFAULT_PALETTE_COLORS
@@ -205,6 +207,7 @@ def menu_spec():
 #     tool_buttons、brush_button、fill_button、eraser_button、eyedropper_button: 描画ツールUI
 #     split_button、collapse_button、discard_button、tool_status_label: 分割操作とツール状態UI
 #     sidebar_groups、group_open_states、ui_prefs_error: 右側グループの部品・開閉状態・設定ファイルの読込問題
+#     max_memory_mib、canvas_limit_error: 作品の合計画素数の上限（MiB）と、上限の設定ファイルの読込問題
 #     detail_toggle_button、detail_summary_label、detail_body、detail_panel_open、detail_panel_widgets: 細部・解像度の展開欄
 #     color_button、palette_colors、palette_buttons: 色選択UI
 #     palette_name、palette_file_error、palette_frame、palette_name_label: 現在のパレット名と起動時の読込問題・見本欄
@@ -261,7 +264,14 @@ class PixelEditor:
         except UiPrefsError as error:
             self.ui_prefs_error = error.message
         self.history, self.future = [], []
-        self.backend = LayeredPixelCanvas(2)
+        # 作品の合計画素数の上限（MiB）。読めない時は既定値で起動し、理由を残す（画面設定と同じく設定ファイルは書き換えない）。
+        self.max_memory_mib = canvas_limits.DEFAULT_MAX_MEMORY_MIB
+        self.canvas_limit_error = ""
+        try:
+            self.max_memory_mib = canvas_limits.read_canvas_limits()
+        except CanvasLimitsError as error:
+            self.canvas_limit_error = error.message
+        self.backend = self.apply_pixel_budget(LayeredPixelCanvas(2))
         self.zoom_factor = 1.0
         self.detail_policy = tk.StringVar(master=master, value="preserve")
         self.layer_menu_selection = tk.StringVar(master=master, value=self.backend.active_layer)
@@ -677,6 +687,7 @@ class PixelEditor:
             ("save_project_as_button", "名前を付けて保存", self.save_project_as),
             ("load_project_button", "プロジェクト読込", self.load_project),
             ("reset_button", "作品をリセット", self.reset_canvas),
+            ("canvas_limit_button", "作品の上限", self.open_canvas_limit_dialog),
         ]
         for attr, title, command in buttons:
             setattr(self, attr, self.make_toolbar_button(file_group, title, command))
@@ -1431,6 +1442,114 @@ class PixelEditor:
         return PixelCommandAPI(self.backend)
 
     # {
+    #   責務: [pixel_budget: 現在の設定から合計画素数の上限（画素数）を求める]
+    #   処理: [設定されたMiB値を画素数に換算する]
+    #   引数: [self: 現在の画面の状態]
+    #   戻り値: [合計画素数の上限（画素数）]
+    # }
+    def pixel_budget(self):
+        mib = getattr(self, "max_memory_mib", canvas_limits.DEFAULT_MAX_MEMORY_MIB)
+        return canvas_limits.max_pixels_for_mib(mib)
+
+    # {
+    #   責務: [apply_pixel_budget: 作品モデルへ現在の合計画素数の上限を設定する]
+    #   処理: [作品の上限（max_pixels）に現在の設定の画素数を入れ、同じ作品を返す]
+    #   引数: [
+    #     self: 現在の画面の状態,
+    #     backend: 上限を入れる作品モデル（LayeredPixelCanvas）
+    #   ]
+    #   戻り値: [上限を設定した同じ作品モデル]
+    # }
+    def apply_pixel_budget(self, backend):
+        backend.max_pixels = self.pixel_budget()
+        return backend
+
+    # {
+    #   責務: [apply_canvas_limit_text: 入力された上限（MiB）を検証して設定ファイルへ保存し、画面へ反映する]
+    #   処理: [
+    #     1: 入力を128〜16384の整数として検証する（範囲外・数字以外は理由の文を返す）
+    #     2: canvas_limits.json へ保存する（壊れたファイルは上書きせず、理由の文を返す）
+    #     3: 成功したら現在の上限を更新し、開いている作品にも反映する（下げても作品は閉じない）
+    #   ]
+    #   引数: [text: 入力欄の文字の列]
+    #   戻り値: [成功時は空文字、失敗時は利用者に出す理由の文]
+    # }
+    def apply_canvas_limit_text(self, text):
+        try:
+            mib = canvas_limits.parse_mib_text(text)
+            canvas_limits.save_canvas_limits(mib)
+        except CanvasLimitsError as error:
+            return error.message
+        self.max_memory_mib = mib
+        self.canvas_limit_error = ""
+        self.apply_pixel_budget(self.backend)
+        return ""
+
+    # {
+    #   責務: [open_canvas_limit_dialog: 作品の合計画素数の上限（MiB）を変える小さな設定画面を開く]
+    #   処理: [
+    #     1: 現在の値と範囲を示す入力欄を作る（起動時に読めなかった理由があれば赤く示す）
+    #     2: 保存は apply_canvas_limit_text で検証し、失敗したら理由を画面に出して閉じない
+    #     3: キャンセルで何も変えずに閉じる
+    #   ]
+    #   引数: [self: 現在の画面の状態]
+    #   戻り値: [なし。確定時だけ設定ファイルと上限を変える]
+    # }
+    def open_canvas_limit_dialog(self):
+        master = getattr(self, "master", None)
+        if master is None:
+            return
+        window = tk.Toplevel(master)
+        window.title("作品の上限（合計画素数）")
+        window.transient(master)
+        tk.Label(
+            window,
+            text=(
+                f"保持している全レイヤーの合計の上限（MiB）。"
+                f"{canvas_limits.MIN_MAX_MEMORY_MIB}〜{canvas_limits.MAX_MAX_MEMORY_MIB}の整数で入力します"
+                f"（既定 {canvas_limits.DEFAULT_MAX_MEMORY_MIB}）。"
+            ),
+            anchor="w",
+            justify="left",
+            wraplength=360,
+        ).pack(fill="x", padx=12, pady=(12, 4))
+        variable = tk.StringVar(master=window, value=str(self.max_memory_mib))
+        entry = tk.Entry(window, textvariable=variable, width=12)
+        entry.pack(padx=12, pady=4)
+        message = tk.Label(
+            window,
+            text=getattr(self, "canvas_limit_error", ""),
+            fg="#b00020",
+            anchor="w",
+            justify="left",
+            wraplength=360,
+        )
+        message.pack(fill="x", padx=12, pady=4)
+        buttons = tk.Frame(window)
+        buttons.pack(fill="x", padx=12, pady=(4, 12))
+
+        # 保存は検証を通ったときだけ閉じる。失敗した理由は同じ画面に出す。
+        # {
+        #   責務: [save: 入力欄の値を検証して保存し、成功したら設定画面を閉じる]
+        #   処理: [apply_canvas_limit_textへ入力を渡し、理由があれば表示だけ更新して閉じない]
+        #   引数: [event: Enterキーのイベント（ボタンからの呼び出しではNone）]
+        #   戻り値: [なし]
+        # }
+        def save(event=None):
+            reason = self.apply_canvas_limit_text(variable.get())
+            if reason:
+                message.config(text=reason)
+                return
+            window.destroy()
+
+        tk.Button(buttons, text="保存", command=save).pack(side="right")
+        tk.Button(buttons, text="キャンセル", command=window.destroy).pack(
+            side="right", padx=(0, 8)
+        )
+        entry.bind("<Return>", save)
+        entry.focus_set()
+
+    # {
     #   責務: [run_dialog: ダイアログを親付きで開き、閉じた後にフォーカスを元へ戻す]
     #   処理: [
     #     1: 開く前のフォーカス要素を保存し、parentを必ず指定する
@@ -1793,7 +1912,7 @@ class PixelEditor:
     # }
     def reset_canvas_model(self, size=None, height=None):
         shape = self.backend.resolution if size is None else resolution(size, height)
-        self.backend = PixelCommandAPI.new(*shape, layered=True).canvas
+        self.backend = self.apply_pixel_budget(PixelCommandAPI.new(*shape, layered=True).canvas)
         self.num_pixels_x, self.num_pixels_y = shape
         self.cancel_stroke()
         self.selected_cell = None
@@ -2764,7 +2883,7 @@ class PixelEditor:
     # }
     def restore_snapshot(self, snapshot):
         source, self.num_pixels_x, self.num_pixels_y = snapshot
-        self.backend = LayeredPixelCanvas.from_source(source)
+        self.backend = self.apply_pixel_budget(LayeredPixelCanvas.from_source(source))
         self.selected_cell = None
         self.refresh_layer_list()
         self.update_canvas_size()
@@ -3081,9 +3200,9 @@ class PixelEditor:
     # }
     def open_project_path(self, path):
         try:
-            loaded = PixelCommandAPI.load(Path(path)).canvas
+            loaded = PixelCommandAPI.load(Path(path), max_pixels=self.pixel_budget()).canvas
             if isinstance(loaded, PixelCanvas):
-                layered = LayeredPixelCanvas(*loaded.resolution)
+                layered = self.apply_pixel_budget(LayeredPixelCanvas(*loaded.resolution))
                 layered.layers = {"背景": loaded}
                 loaded = layered
         except (OSError, UnicodeError, ValueError, TypeError, KeyError) as error:
