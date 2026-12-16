@@ -23,7 +23,7 @@ dot-editor = "dot_editor:main"
 [tool.setuptools]
 package-dir = {"" = "src"}
 packages = ["hyper_dot_editor_help"]
-py-modules = ["dot_editor", "alt_keys", "pixel_cli", "pixel_commands", "pixel_backend", "pixel_layers", "resolution_field", "canvas_cursor", "default_palette", "stroke", "command_catalog", "help_content", "recent_files", "dot_art_png", "palette_store", "ui_prefs", "color_model", "color_dialog", "canvas_limits", "editor_definitions", "editor_history", "editor_menu", "editor_panels", "editor_focus"]
+py-modules = ["dot_editor", "alt_keys", "pixel_cli", "pixel_commands", "pixel_backend", "pixel_layers", "resolution_field", "canvas_cursor", "default_palette", "stroke", "command_catalog", "help_content", "recent_files", "dot_art_png", "palette_store", "ui_prefs", "color_model", "color_dialog", "canvas_limits", "editor_definitions", "editor_history", "editor_menu", "editor_panels", "editor_focus", "editor_painting"]
 
 # 生成済みのコマンド表。ビルドの前に scripts/render_command_catalog.py python --out src/hyper_dot_editor_help で作る。
 [tool.setuptools.package-data]
