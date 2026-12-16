@@ -193,8 +193,10 @@ def check_display_resize() -> None:
     assert editor.backend.split_cell(1, 1)
     assert editor.backend.paint(1, 1, (0, 0, 255, 255), child=(1, 0))
     editor.selected_cell = (1, 1)
-    editor.history = [("history",)]
-    editor.future = [("future",)]
+    from dot_editor import HistorySnapshot
+
+    editor.history = [HistorySnapshot(None, 1, 1, 0, 0)]
+    editor.future = [HistorySnapshot(None, 1, 1, 0, 0)]
     editor.create_grid = lambda: None
     editor.update_canvas = lambda: None
     editor.refresh_layer_list = lambda: None
