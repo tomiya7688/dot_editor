@@ -1,8 +1,10 @@
 use hyper_dot_core::DEFAULT_JPEG_QUALITY;
 use hyper_dot_core::image_codec_error::ImageCodecError;
 use hyper_dot_core::image_import::decode_raster;
+use hyper_dot_core::png_import::decode_png;
 use hyper_dot_core::raster::{Color, Raster};
 use hyper_dot_core::resolution::Resolution;
+use hyper_dot_core::webp_codec::{DEFAULT_WEBP_QUALITY, decode_webp, is_webp};
 
 /// {
 ///   責務: [build: 指定した式で各画素を決めたテスト用ラスタを作る]
@@ -380,4 +382,147 @@ fn eight_k_bmp_header_passes_the_import_limits() {
         ),
         "8K header was refused by a limit: {result:?}"
     );
+}
+
+/// {
+///   責務: [solid_eight_k: 全面が同じ色の7680×4320のテスト用ラスタを作る]
+///   処理: [
+///     1: 8K UHDの解像度で透明のラスタを確保する
+///     2: 全画素を同じ色で塗る（単色なので符号化は軽い）
+///   ]
+///   引数: [
+///     color: 全画素の色
+///   ]
+///   戻り値: [8Kのラスタ、失敗ならテストを失敗させる]
+/// }
+fn solid_eight_k(color: Color) -> Raster {
+    let mut raster = Raster::new(Resolution::new(7680, 4320).unwrap()).unwrap();
+    for y in 0..4320 {
+        for x in 0..7680 {
+            raster.paint(x, y, color);
+        }
+    }
+    raster
+}
+
+/// {
+///   責務: [assert_eight_k_size: 復号したラスタの寸法が8K（7680×4320）であることを確認する]
+///   処理: [
+///     1: 復号結果の解像度を7680×4320と比べる
+///   ]
+///   引数: [
+///     decoded: 復号したラスタ
+///   ]
+///   戻り値: [なし、寸法が違えばテストを失敗させる]
+/// }
+fn assert_eight_k_size(decoded: &Raster) {
+    assert_eq!(decoded.resolution(), Resolution::new(7680, 4320).unwrap());
+}
+
+/// {
+///   責務: [eight_k_png_export_keeps_dimensions: 8KのPNGの書き出しと復号で寸法と画素が保たれることを確認する]
+///   処理: [
+///     1: 単色の8K画像をPNGに書き出す
+///     2: 復号して寸法と四隅の画素を確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn eight_k_png_export_keeps_dimensions() {
+    let color = [40, 120, 200, 255];
+    let bytes = solid_eight_k(color).to_png().unwrap();
+    assert_eq!(
+        &bytes[..8],
+        &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
+    );
+    let decoded = decode_png(&bytes).unwrap();
+    assert_eight_k_size(&decoded);
+    assert_eq!(decoded.sample(0, 0).unwrap(), color);
+    assert_eq!(decoded.sample(7679, 4319).unwrap(), color);
+}
+
+/// {
+///   責務: [eight_k_bmp_export_keeps_dimensions: 8KのBMPの書き出しと復号で寸法と画素が保たれることを確認する]
+///   処理: [
+///     1: 単色の8K画像をBMPに書き出す
+///     2: 復号して寸法と四隅の画素を確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn eight_k_bmp_export_keeps_dimensions() {
+    let color = [40, 120, 200, 128];
+    let bytes = solid_eight_k(color).to_bmp().unwrap();
+    assert_eq!(&bytes[..2], b"BM");
+    let decoded = decode_raster(&bytes).unwrap();
+    assert_eight_k_size(&decoded);
+    assert_eq!(decoded.sample(0, 0).unwrap(), color);
+    assert_eq!(decoded.sample(7679, 4319).unwrap(), color);
+}
+
+/// {
+///   責務: [eight_k_jpeg_export_keeps_dimensions: 8KのJPEGの書き出しと復号で寸法が保たれることを確認する]
+///   処理: [
+///     1: 単色の8K画像を既定品質でJPEGに書き出す
+///     2: 復号して寸法を確かめる（非可逆のため色は確かめない）
+///   ]
+///   引数: []
+///   戻り値: [なし、寸法が違えばテストを失敗させる]
+/// }
+#[test]
+fn eight_k_jpeg_export_keeps_dimensions() {
+    let bytes = solid_eight_k([40, 120, 200, 255])
+        .to_jpeg(DEFAULT_JPEG_QUALITY)
+        .unwrap();
+    assert_eq!(&bytes[..2], &[0xFF, 0xD8]);
+    let decoded = decode_raster(&bytes).unwrap();
+    assert_eight_k_size(&decoded);
+}
+
+/// {
+///   責務: [eight_k_gif_export_keeps_dimensions: 8KのGIFの書き出しと復号で寸法と画素が保たれることを確認する]
+///   処理: [
+///     1: 単色（256色以内）の8K画像をGIFに書き出す
+///     2: 復号して寸法と四隅の画素を確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn eight_k_gif_export_keeps_dimensions() {
+    let color = [40, 120, 200, 255];
+    let bytes = solid_eight_k(color).to_gif().unwrap();
+    assert_eq!(&bytes[..6], b"GIF89a");
+    let decoded = decode_raster(&bytes).unwrap();
+    assert_eight_k_size(&decoded);
+    assert_eq!(decoded.sample(0, 0).unwrap(), color);
+    assert_eq!(decoded.sample(7679, 4319).unwrap(), color);
+}
+
+/// {
+///   責務: [eight_k_webp_export_keeps_dimensions: 8KのWebPの可逆・非可逆の書き出しと復号で寸法が保たれることを確認する]
+///   処理: [
+///     1: 単色の8K画像を可逆WebPに書き出し、復号して寸法と四隅の画素を確かめる
+///     2: 同じ画像を既定品質の非可逆WebPに書き出し、復号して寸法を確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn eight_k_webp_export_keeps_dimensions() {
+    let color = [40, 120, 200, 255];
+    let source = solid_eight_k(color);
+
+    let lossless = source.to_webp_lossless().unwrap();
+    assert!(is_webp(&lossless));
+    let decoded = decode_webp(&lossless).unwrap();
+    assert_eight_k_size(&decoded);
+    assert_eq!(decoded.sample(0, 0).unwrap(), color);
+    assert_eq!(decoded.sample(7679, 4319).unwrap(), color);
+
+    let lossy = source.to_webp_lossy(DEFAULT_WEBP_QUALITY).unwrap();
+    assert!(is_webp(&lossy));
+    assert_eight_k_size(&decode_webp(&lossy).unwrap());
 }

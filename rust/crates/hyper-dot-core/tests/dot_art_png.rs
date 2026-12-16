@@ -1,5 +1,6 @@
 use hyper_dot_core::dot_art_png::{
-    DotArtError, DotArtMeta, MAX_PALETTE_COLORS, MAX_SCALE, read_dot_art_png,
+    DOT_ART_CHUNK, DOT_ART_FORMAT_VERSION, DotArtError, DotArtMeta, MAX_CHUNK_BYTES,
+    MAX_PALETTE_COLORS, MAX_SCALE, read_dot_art_png,
 };
 use hyper_dot_core::raster::{Color, Raster};
 use hyper_dot_core::resolution::Resolution;
@@ -312,4 +313,62 @@ fn writer_rejects_out_of_range_meta() {
         Err(DotArtError::InvalidField("author"))
     );
     assert_eq!(MAX_PALETTE_COLORS, 65_536);
+}
+
+/// {
+///   責務: [eight_k_palette_raster: 8K（7680×4320）で上限の65,536色をすべて使うテスト用ラスタを作る]
+///   処理: [
+///     1: 8K UHDの解像度で透明のラスタを確保する
+///     2: 行優先の位置を65,536で割った余りから色を決め、全画素を塗る
+///   ]
+///   引数: []
+///   戻り値: [8Kのラスタ、失敗ならテストを失敗させる]
+/// }
+fn eight_k_palette_raster() -> Raster {
+    let mut raster = Raster::new(Resolution::new(7680, 4320).unwrap()).unwrap();
+    for y in 0..4320u32 {
+        for x in 0..7680u32 {
+            let key = (y * 7680 + x) % 65_536;
+            raster.paint(x, y, [(key & 0xFF) as u8, (key >> 8) as u8, 0x5A, 255]);
+        }
+    }
+    raster
+}
+
+/// {
+///   責務: [eight_k_dot_art_round_trips_within_the_chunk_limit: 8Kのドット絵PNGで、寸法・拡大率・作者・色数が読み戻せ、dtEdが上限内に収まることを確認する]
+///   処理: [
+///     1: 上限の65,536色を使う8K画像を、拡大率4・作者ありで書き出す
+///     2: 読み戻して寸法とdtEdの内容（版・解像度・拡大率・作者・色数）を確かめる
+///     3: dtEdチャンクのデータ長がMAX_CHUNK_BYTES以下であることを確かめる
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致や上限超えならテストを失敗させる]
+/// }
+#[test]
+fn eight_k_dot_art_round_trips_within_the_chunk_limit() {
+    let meta = DotArtMeta {
+        scale: 4,
+        author: Some("test-author".to_string()),
+    };
+    let png = eight_k_palette_raster().to_png_with_dot_art(&meta).unwrap();
+
+    let read = read_dot_art_png(&png).unwrap();
+    assert_eq!((read.width, read.height), (7680, 4320));
+    let info = read.info.expect("dtEd should be present");
+    assert_eq!(info.format_version, DOT_ART_FORMAT_VERSION);
+    assert_eq!(info.resolution, Resolution::new(7680, 4320).unwrap());
+    assert_eq!(info.scale, 4);
+    assert_eq!(info.author.as_deref(), Some("test-author"));
+    assert_eq!(info.palette.len(), MAX_PALETTE_COLORS);
+
+    let dot_art_len = chunks(&png)
+        .iter()
+        .find(|(kind, _)| kind.as_slice() == DOT_ART_CHUNK)
+        .map(|(_, data)| data.len())
+        .expect("dtEd chunk should be written");
+    assert!(
+        dot_art_len <= MAX_CHUNK_BYTES,
+        "dtEd is {dot_art_len} bytes, over the {MAX_CHUNK_BYTES} byte limit"
+    );
 }
