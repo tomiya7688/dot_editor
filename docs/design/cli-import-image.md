@@ -48,7 +48,7 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 | 非対応 | インターレース（Adam7）は`Unsupported`。未知の必須チャンク（先頭が大文字）も`Unsupported`。色管理（gAMA・iCCP・sRGB・cHRM）は読み飛ばし、結果へ反映しない |
 | アニメーションPNG（未決2の決定） | 先頭のIDATだけを使う。acTL・fcTL・fdATは補助チャンクとして読み飛ばす。エラーにはしない |
 | 検証 | 署名、IHDR（長さ13・0でない寸法・色種別と深度の組合せ・圧縮方式0・フィルタ方式0）、全チャンクのCRC32、チャンク長と入力の長さ、zlibヘッダ、Adler-32、IDAT直後の余りの有無、フィルタ種別、展開後の長さの一致（不足・過剰を区別）、パレット索引・tRNSの長さ |
-| 上限 | 幅・高さ 各4096以下、総画素数 4,194,304以下（どちらも作品の上限と同じ）、入力 64 MiB 以下、展開後（フィルタバイト込み）64 MiB 以下。IHDRの段階で検査し、展開は期待の大きさを上限に止める |
+| 上限 | 幅・高さ 各4096以下、総画素数 4,194,304以下（どちらも作品の上限と同じ）、入力 256 MiB 以下、展開後（フィルタバイト込み）256 MiB 以下。IHDRの段階で検査し、展開は期待の大きさを上限に止める |
 | 展開器 | 自前のDEFLATE。ストアド・固定・可変ハフマン。過剰割り当ての符号・窓より前の距離・出力過剰・入力の途中切れは全てエラーで、配列の参照は境界を検査する |
 | エラー種別 | `Signature`・`Crc`・`ChunkLength`・`InvalidHeader`・`ChunkOrder`・`Inflate`・`InvalidFilter`・`InvalidPalette`・`DataTooShort`・`DataTooLong`・`LimitExceeded(Dimension/Pixels/DecodedBytes/FileBytes)`・`Unsupported`。CLIへの対応はIM2で確定（下の表） |
 
@@ -93,6 +93,6 @@ pixel-cli export png --resolution 64 64 -o out.png --project art.json
 1. （決定済み、通常のレイヤーを追加。利用者の決定）取込先は「通常のレイヤーを1つ追加」する。作品の解像度は変えず、既存のレイヤーと選択は残し、追加するレイヤーは背景ではない通常のレイヤーとして最上位へ置く。透明な部分はそのレイヤーの透明として扱う。Rust版とPython版（`LayeredPixelCanvas.import_image`、CLIの`edit --import-image`、GUI）は同じ動きにする。以前の決定（作品全体の置き換え・背景1層）は取り消した。名前は「画像」「画像2」…で重ならないようにする。
 2. （決定済み、IM1）アニメーションPNG（acTL）は先頭のIDATだけを使う。
 3. 自前の復号器は攻撃面になる。依存を足す案（`png` crate）は、供給網の方針（[供給網の設計](supply-chain-security.md)）の審査が要るため採らない。自前の実装は、上限とfuzz風の壊れ入力テストで守る。
-4. （決定済み、単位C）WebP（可逆・非可逆、アルファ付き。アニメーションは先頭フレームだけ）も`import image`で取り込みます。判定は先頭の署名（`RIFF`+`WEBP`）で、WebPは`hyper_dot_core::webp_codec::decode_webp`、それ以外はPNGの復号器です。上限は同じ（辺4096・総画素数4,194,304・入力64 MiB）で、寸法は復号前にヘッダーで検査します。壊れたWebPは`invalid_image`、上限超えは`resource_limit`です。WebPの依存（`image-webp`）の選定は[画像形式の対応](image-formats.md)にあります。Python版の対応は別の単位（未着手）です。
+4. （決定済み、単位C）WebP（可逆・非可逆、アルファ付き。アニメーションは先頭フレームだけ）も`import image`で取り込みます。判定は先頭の署名（`RIFF`+`WEBP`）で、WebPは`hyper_dot_core::webp_codec::decode_webp`、それ以外はPNGの復号器です。上限は同じ（辺4096・総画素数4,194,304・入力256 MiB）で、寸法は復号前にヘッダーで検査します。壊れたWebPは`invalid_image`、上限超えは`resource_limit`です。WebPの依存（`image-webp`）の選定は[画像形式の対応](image-formats.md)にあります。Python版の対応は別の単位（未着手）です。
 5. （決定済み）BMP・JPEG・GIFも`import image`で取り込みます。先頭の署名（`BM`、`FF D8 FF`、`GIF87a`/`GIF89a`）で判定し、`decode_raster`で復号します（WebP判定の後、PNGの前。署名は互いに衝突しません）。GIFはアニメーションの先頭1フレームだけです。上限は同じで、寸法は復号前に検査します。壊れた入力は`invalid_image`、上限超えは`resource_limit`です。
 6. 対象外: アニメーションGIFの全フレーム、インターレース、色管理（ICC、gAMA）、既存のレイヤーへの取込（選択中の層へ上書きする形）、取込先のレイヤー名の指定、`batch apply`の操作としての取込。`image_import.rs`とPNG復号器の統合は将来の課題です。拡張子に関係なく内容で判定し、どの形式でもなければ`unsupported_image`にします。

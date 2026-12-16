@@ -21,10 +21,10 @@ use inflate::{InflateError, inflate};
 pub const MAX_PNG_DIMENSION: u32 = MAX_DIMENSION;
 /// 総画素数の上限（作品の上限と同じ）。
 pub const MAX_PNG_PIXELS: usize = MAX_PIXELS;
-/// 入力ファイルの上限（64 MiB）。
-pub const MAX_PNG_FILE_BYTES: usize = 64 * 1024 * 1024;
-/// 展開後（フィルタ付きの生データ）の上限（64 MiB）。
-pub const MAX_PNG_DECODED_BYTES: usize = 64 * 1024 * 1024;
+/// 入力ファイルの上限（256 MiB）。
+pub const MAX_PNG_FILE_BYTES: usize = 256 * 1024 * 1024;
+/// 展開後（フィルタ付きの生データ）の上限（256 MiB）。
+pub const MAX_PNG_DECODED_BYTES: usize = 256 * 1024 * 1024;
 
 /// {
 ///   責務: [PngLimit: 超過した上限の種類を表す]

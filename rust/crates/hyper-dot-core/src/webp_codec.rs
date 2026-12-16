@@ -16,7 +16,7 @@ use crate::resolution::Resolution;
 pub const DEFAULT_WEBP_QUALITY: u8 = 80;
 
 /// 復号時にデコーダが確保してよい合計バイト数。
-const DECODE_MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+const DECODE_MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 
 /// {
 ///   責務: [is_webp: バイト列の先頭がWebP（RIFF....WEBP）の署名か判定する]

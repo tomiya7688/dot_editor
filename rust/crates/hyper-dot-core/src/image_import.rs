@@ -13,7 +13,7 @@ use crate::raster::{Color, MAX_DIMENSION, MAX_PIXELS, Raster};
 use crate::resolution::Resolution;
 
 /// 復号時に画像ライブラリが確保してよい合計バイト数。RGBA化の作業を含めても余裕がある値。
-const DECODE_ALLOCATION_LIMIT: u64 = 64 * 1024 * 1024;
+const DECODE_ALLOCATION_LIMIT: u64 = 256 * 1024 * 1024;
 
 /// {
 ///   責務: [decode_raster: BMP・JPEG・GIF（先頭1フレーム）のバイト列をRGBAラスタへ復号する]
