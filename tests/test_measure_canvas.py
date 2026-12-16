@@ -332,9 +332,7 @@ class ArgumentTests(unittest.TestCase):
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
     def test_sample_and_operations_options(self) -> None:
-        args = measure_canvas.parse_arguments(
-            ["--sample", "dotart", "--operations", "load, save"]
-        )
+        args = measure_canvas.parse_arguments(["--sample", "dotart", "--operations", "load, save"])
         self.assertEqual(args.sample, "dotart")
         self.assertEqual(args.operations, ("load", "save"))
         with self.assertRaises(SystemExit):
@@ -389,9 +387,7 @@ class SampleFileTests(unittest.TestCase):
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
     def test_dotart_sample_is_half_transparent_with_16_colors(self) -> None:
-        cells = [
-            measure_canvas.sample_cell("dotart", x, y) for y in range(32) for x in range(32)
-        ]
+        cells = [measure_canvas.sample_cell("dotart", x, y) for y in range(32) for x in range(32)]
         transparent = cells.count("null")
         self.assertEqual(transparent * 2, len(cells))
         self.assertLessEqual(len(set(cells) - {"null"}), 16)
