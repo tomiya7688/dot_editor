@@ -2,7 +2,9 @@
 
 行番号は古くなるので書きません。場所は `python scripts/hotspots.py <ファイル> [--grep 語]` で出します（全文を読まない）。1つの作業を始める前に `python scripts/task_brief.py <Issue番号>` で設計書と必読ルールを出します。
 
-## GUI（`src/dot_editor.py`）
+## GUI（`src/dot_editor.py` と `src/editor_*.py`）
+
+分割後の場所: 履歴 `editor_history.py`、メニュー `editor_menu.py`、パネル `editor_panels.py`、フォーカス `editor_focus.py`、描画 `editor_painting.py`、カーソル `editor_cursor.py`、レイヤー `editor_layers.py`、キャンバス `editor_canvas.py`、ダイアログ `editor_dialogs.py`、色 `editor_colors.py`、ヘルプ `editor_help.py`、ファイル `editor_files.py`、作品 `editor_document.py`、定義 `editor_definitions.py`。
 
 | 触りたいこと | 探す名前 |
 | --- | --- |
