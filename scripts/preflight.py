@@ -155,6 +155,17 @@ def check_unittest(py):
 
 
 # {
+#   責務: [check_file_size: 文書とコードの行数の上限を検査する]
+#   処理: [1: scripts/check_file_size.py を実行し、結果を返す]
+#   引数: [py: 実行するPython]
+#   戻り値: [(状態, 要点)]
+# }
+def check_file_size(py):
+    ok, detail = run_command([py, "scripts/check_file_size.py"])
+    return (OK, "") if ok else (FAIL, detail)
+
+
+# {
 #   責務: [check_evaluate: CIのevaluateジョブと同じ評価スクリプトを実行する]
 #   処理: [1: scripts/evaluate.py を実行し、失敗を要点つきで返す]
 #   引数: [py: 実行するPython]
@@ -336,6 +347,7 @@ def main(argv=None):
         ("整形(Python)", lambda: check_format(py, args.base)),
         ("Python単体テスト", lambda: check_unittest(py)),
         ("評価スクリプト", lambda: check_evaluate(py)),
+        ("ファイルサイズ", lambda: check_file_size(py)),
         ("パッケージ定義", check_packaging),
         ("Agent policy", lambda: check_policy(py)),
         ("文書", lambda: check_docs(py, changed)),

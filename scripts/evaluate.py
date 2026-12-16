@@ -26,11 +26,7 @@ CLI = SOURCE / "pixel_cli.py"
 #   戻り値: [なし、構文エラーがあればpy_compileの例外を送出する]
 # }
 def check_compile() -> None:
-    sources = [
-        path
-        for path in SOURCE.glob("*.py")
-        if path.name != "__init__.py"
-    ]
+    sources = [path for path in SOURCE.glob("*.py") if path.name != "__init__.py"]
     sources += list((ROOT / "scripts").glob("*.py"))
     sources += list((ROOT / "tests").glob("*.py"))
     for path in sources:
@@ -134,6 +130,7 @@ def check_layers() -> None:
     restored.select_layer("人物")
     assert restored.is_split(1, 1)
     assert restored.sample(1, 1, (1, 0)) == (0, 0, 255, 255)
+
 
 # {
 #   責務: [check_display_resize: 表示領域変更と論理解像度変更の状態境界を評価する]
@@ -342,9 +339,7 @@ def run_cli(*arguments: str) -> None:
         text=True,
     )
     if result.returncode:
-        raise AssertionError(
-            f"CLI failed: {' '.join(arguments)}\n{result.stdout}\n{result.stderr}"
-        )
+        raise AssertionError(f"CLI failed: {' '.join(arguments)}\n{result.stdout}\n{result.stderr}")
 
 
 # {
@@ -436,7 +431,17 @@ def check_cli() -> None:
         layered_png = root / "layered.png"
         run_cli("new", "--size", "4", "--layered", "--output", str(layered))
         run_cli("edit", "--project", str(layered), "--add-layer", "人物")
-        run_cli("edit", "--project", str(layered), "--select-layer", "人物", "--paint", "1", "1", "#FF0000")
+        run_cli(
+            "edit",
+            "--project",
+            str(layered),
+            "--select-layer",
+            "人物",
+            "--paint",
+            "1",
+            "1",
+            "#FF0000",
+        )
         run_cli("export", "--project", str(layered), "--output", str(layered_png), "--size", "16")
         run_cli("edit", "--project", str(layered), "--upscale")
         layered_source = json.loads(layered.read_text(encoding="utf-8"))
