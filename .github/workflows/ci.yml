@@ -86,7 +86,8 @@ jobs:
   rust-core:
     name: Rust Core
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 8Kのテストを含むため、実行時間の上限を20分にする（通常は約9分かかる）。
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
