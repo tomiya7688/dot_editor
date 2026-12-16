@@ -1,7 +1,8 @@
-"""作品サイズの性能計測の土台（C1）。Rust版 pixel-cli と Python版 pixel_cli.py の保存・読込・書き出し・取込の時間と最大メモリを測る。
+"""作品サイズの性能計測（C1・C6）。Rust版 pixel-cli と Python版 pixel_cli.py の保存・読込・書き出し・取込の時間と最大メモリを測る。
 
 設計: docs/design/canvas-size-8k.md の7（性能の測り方）。標準ライブラリだけを使う。
-見本は各バックエンドのCLIで作る（定数は変えない）。現行の上限を超える大きさは拒否する（8KはC2以降）。
+見本は透明と単色をCLIで作り、ドット絵と多色はJSONを直接書く（CLIでは1画素ずつ塗るため8Kは作れない）。
+上限は8K（辺8192・総画素数33,177,600）に揃えてある。
 """
 
 from __future__ import annotations
@@ -23,12 +24,22 @@ from typing import Any, Sequence
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RUST_BINARY = ROOT / "rust" / "target" / "release" / "pixel-cli"
 DEFAULT_PYTHON_CLI = ROOT / "src" / "pixel_cli.py"
-# 現行（C1時点）の上限。C2・C3で定数を変えるときは、この値も同じ作業で揃える。
-MAX_DIMENSION = 4096
-MAX_PIXELS = 4_194_304
+# 上限（C2・C3で8Kに揃えた値）。raster.rs・Python版の MAX_DIMENSION・MAX_PIXELS と同じ値にする。
+MAX_DIMENSION = 8192
+MAX_PIXELS = 33_177_600
 MAX_LAYERS = 256
 COLOR_A = "#336699"
 COLOR_B = "#993366"
+LAYER_NAME = "背景"
+# 見本の種類。solid は C1 の単色（CLIで塗る）、transparent は全面透明（CLIで作る）、
+# dotart と multicolor は作業データ JSON を直接書く（write_sample_json）。
+SAMPLE_KINDS = ("solid", "transparent", "dotart", "multicolor")
+GENERATED_KINDS = ("dotart", "multicolor")
+# ドット絵の見本の色（16色）。16×16の区画ごとに色を決め、区画の半分を透明にする。
+DOT_ART_PALETTE = tuple(
+    f"#{(index * 67) % 256:02X}{(index * 131 + 40) % 256:02X}{(index * 29 + 200) % 256:02X}"
+    for index in range(16)
+)
 OPERATIONS = ("load", "save", "export", "import")
 OPERATION_LABELS = {
     "load": "読込",
@@ -85,13 +96,9 @@ def check_within_limit(
     max_layers: int = MAX_LAYERS,
 ) -> None:
     if width > max_dimension or height > max_dimension:
-        raise ValueError(
-            f"辺は{max_dimension}以下です（現行の上限。8Kの計測はC2以降）: {width}x{height}"
-        )
+        raise ValueError(f"辺は{max_dimension}以下です: {width}x{height}")
     if width * height > max_pixels:
-        raise ValueError(
-            f"総画素数は{max_pixels}以下です（現行の上限。8Kの計測はC2以降）: {width}x{height}"
-        )
+        raise ValueError(f"総画素数は{max_pixels}以下です: {width}x{height}")
     if not 1 <= layers <= max_layers:
         raise ValueError(f"レイヤー数は1から{max_layers}までです: {layers}")
 
@@ -221,23 +228,34 @@ def cli_command(
 #     project: 作る作品ファイル,
 #     width: 幅,
 #     height: 高さ,
-#     layers: レイヤー数
+#     layers: レイヤー数,
+#     color: 各層を塗る色（Noneなら塗らず、全面透明のまま）
 #   ]
 #   戻り値: [順に実行するsubprocessの引数の一覧]
 # }
 def sample_commands(
-    backend: str, tool: Path, python: str, project: Path, width: int, height: int, layers: int
+    backend: str,
+    tool: Path,
+    python: str,
+    project: Path,
+    width: int,
+    height: int,
+    layers: int,
+    color: str | None = COLOR_A,
 ) -> list[list[str]]:
     commands: list[list[str]] = []
+    fill = [] if color is None else [color]
     if backend == "rust":
         head = [str(tool), "--json", "-p", str(project)]
         commands.append(
             head + ["project", "new", "--resolution", str(width), str(height), "--force"]
         )
-        commands.append(head + ["pixel", "fill", "0", "0", COLOR_A])
+        if fill:
+            commands.append(head + ["pixel", "fill", "0", "0", *fill])
         for index in range(2, layers + 1):
             commands.append(head + ["layer", "add", f"L{index}"])
-            commands.append(head + ["pixel", "fill", "0", "0", COLOR_A])
+            if fill:
+                commands.append(head + ["pixel", "fill", "0", "0", *fill])
     elif backend == "python":
         head = [python, str(tool)]
         commands.append(
@@ -252,25 +270,76 @@ def sample_commands(
                 str(project),
             ]
         )
-        commands.append(head + ["edit", "--project", str(project), "--fill", "0", "0", COLOR_A])
+        if fill:
+            commands.append(head + ["edit", "--project", str(project), "--fill", "0", "0", *fill])
         for index in range(2, layers + 1):
-            commands.append(
-                head
-                + [
-                    "edit",
-                    "--project",
-                    str(project),
-                    "--add-layer",
-                    f"L{index}",
-                    "--fill",
-                    "0",
-                    "0",
-                    COLOR_A,
-                ]
-            )
+            layer_command = head + ["edit", "--project", str(project), "--add-layer", f"L{index}"]
+            if fill:
+                layer_command += ["--fill", "0", "0", *fill]
+            commands.append(layer_command)
     else:
         raise ValueError(f"未知のバックエンドです: {backend}")
     return commands
+
+
+# {
+#   責務: [sample_cell: 見本の種類に応じて、画素1つのJSON表記（nullまたは#RRGGBB）を返す]
+#   処理: [
+#     1: ドット絵は16×16の区画ごとに色を決め、市松の半分の区画を透明にする,
+#     2: 多色は位置から決まる不透明の色を返す（ほぼすべて異なる色になる最悪ケース）
+#   ]
+#   引数: [
+#     kind: 見本の種類（dotart または multicolor）,
+#     x: 列（0始まり）,
+#     y: 行（0始まり）
+#   ]
+#   戻り値: [JSON表記の文字列（透明は "null"、色は引用符付きの "#RRGGBB"）]
+# }
+def sample_cell(kind: str, x: int, y: int) -> str:
+    if kind == "dotart":
+        block_x, block_y = x >> 4, y >> 4
+        if (block_x + block_y) % 2 == 0:
+            return "null"
+        return f'"{DOT_ART_PALETTE[(block_x * 5 + block_y * 3) % 16]}"'
+    if kind == "multicolor":
+        return f'"#{x & 255:02X}{y & 255:02X}{((x * 31) ^ (y * 17)) & 255:02X}"'
+    raise ValueError(f"JSONを直接書く見本の種類ではありません: {kind}")
+
+
+# {
+#   責務: [write_sample_json: 1層の作業データ JSON（version 2）を見本として書き出す]
+#   処理: [
+#     1: 画素の配列を1つ作り、層の画素とその層の全面の保持パッチの両方に書く（CLIが新規作成時に書く形と同じ）,
+#     2: レイヤー・解像度・版の外側を既存の形式で囲んで書き出す
+#   ]
+#   引数: [
+#     path: 書き出す作品ファイル,
+#     width: 幅,
+#     height: 高さ,
+#     layers: レイヤー数（1だけ対応する）,
+#     kind: 見本の種類（dotart または multicolor）
+#   ]
+#   戻り値: [なし。対応しない種類・レイヤー数なら ValueError]
+# }
+def write_sample_json(path: Path, width: int, height: int, layers: int, kind: str) -> None:
+    if layers != 1:
+        raise ValueError("JSONを直接書く見本は1レイヤーだけ対応します")
+    rows = [
+        "[" + ",".join(sample_cell(kind, x, y) for x in range(width)) + "]" for y in range(height)
+    ]
+    body = "[" + ",".join(rows) + "]"
+    resolution = f"[{width},{height}]"
+    full_patch = (
+        '{"clip":[[0,1],[0,1],[1,1],[1,1]],"extent":[[0,1],[0,1],[1,1],[1,1]],'
+        f'"offset":[0,0,0,0],"pixels":{body},"resolution":{resolution}}}'
+    )
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write(
+            f'{{"active_layer":"{LAYER_NAME}","canvas_size":{width},"layers":[{{"name":"{LAYER_NAME}",'
+            f'"source":{{"canvas_size":{width},"pixels":{body},"resolution":{resolution},'
+            f'"retained_field":[{full_patch}],"retained_splits":[],"version":2}},"visible":true}}],'
+            f'"resolution":{resolution},"version":2}}'
+        )
 
 
 # {
@@ -406,6 +475,17 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="作業用フォルダ（省略すると一時フォルダを使い、終了後に消す）",
     )
+    parser.add_argument(
+        "--sample",
+        choices=SAMPLE_KINDS,
+        default="solid",
+        help="見本の種類（solid は単色、transparent は全面透明、dotart は16色で半分透明、multicolor は全面不透明の多色）",
+    )
+    parser.add_argument(
+        "--operations",
+        default=",".join(OPERATIONS),
+        help="計測する操作をカンマ区切りで（既定は全部。例 load,save）",
+    )
     parser.add_argument("--format", choices=("json", "table"), default="json", help="出力の形式")
     args = parser.parse_args(argv)
     try:
@@ -415,6 +495,10 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error(str(error))
     if args.repeat < 1 or args.warmup < 0:
         parser.error("--repeat は1以上、--warmup は0以上にします")
+    operations = tuple(item.strip() for item in args.operations.split(",") if item.strip())
+    if not operations or any(item not in OPERATIONS for item in operations):
+        parser.error(f"--operations は {', '.join(OPERATIONS)} のどれかをカンマ区切りで指定します")
+    args.operations = operations
     return args
 
 
@@ -491,7 +575,9 @@ def _command_output(cmd: Sequence[str]) -> str | None:
 #     layers: レイヤー数,
 #     repeat: 記録する回数,
 #     warmup: 捨てる回数,
-#     workdir: 作業用フォルダ
+#     workdir: 作業用フォルダ,
+#     kind: 見本の種類（SAMPLE_KINDS のどれか）,
+#     operations: 計測する操作の一覧
 #   ]
 #   戻り値: [操作ごとの結果の一覧]
 # }
@@ -504,14 +590,23 @@ def measure_backend(
     repeat: int,
     warmup: int,
     workdir: Path,
+    kind: str = "solid",
+    operations: Sequence[str] = OPERATIONS,
 ) -> list[dict[str, Any]]:
-    sample = workdir / f"sample-{backend}.json"
-    for cmd in sample_commands(backend, tool, python, sample, size[0], size[1], layers):
-        run_timed(cmd)
-    png = workdir / f"sample-{backend}.png"
-    run_timed(cli_command(backend, tool, python, sample, "export", output=png))
+    sample = workdir / f"sample-{backend}-{kind}.json"
+    if kind in GENERATED_KINDS:
+        write_sample_json(sample, size[0], size[1], layers, kind)
+    else:
+        color = None if kind == "transparent" else COLOR_A
+        for cmd in sample_commands(
+            backend, tool, python, sample, size[0], size[1], layers, color=color
+        ):
+            run_timed(cmd)
+    png = workdir / f"sample-{backend}-{kind}.png"
+    if "import" in operations:
+        run_timed(cli_command(backend, tool, python, sample, "export", output=png))
     results = []
-    for operation in OPERATIONS:
+    for operation in operations:
         summary = measure_operation(
             backend, tool, python, operation, sample, workdir, repeat, warmup, png
         )
@@ -551,10 +646,14 @@ def run_measurement(args: argparse.Namespace) -> dict[str, Any]:
                     args.repeat,
                     args.warmup,
                     workdir,
+                    kind=args.sample,
+                    operations=args.operations,
                 )
             )
     return {
         "size": f"{width}x{height}",
+        "sample": args.sample,
+        "operations": list(args.operations),
         "layers": args.layers,
         "repeat": args.repeat,
         "warmup": args.warmup,

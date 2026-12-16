@@ -1,4 +1,4 @@
-"""作品サイズ性能計測（C1）の純粋な部分（引数の解釈・結果の整形・コマンドの組み立て）を検証する。
+"""作品サイズ性能計測（C1・C6）の純粋な部分（引数の解釈・結果の整形・コマンドの組み立て・見本の書き出し）を検証する。
 
 実際の計測は時間がかかるためCIでは回さない。ここではCLIを起動しない。
 """
@@ -58,9 +58,10 @@ class LimitTests(unittest.TestCase):
     #   引数: [self: unittest.TestCaseのインスタンス]
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
-    def test_current_limit_accepts_4096_square_and_wide_shapes(self) -> None:
+    def test_limit_accepts_8k_and_the_wide_shapes_under_the_total(self) -> None:
         measure_canvas.check_within_limit(2048, 2048, 256)
-        measure_canvas.check_within_limit(4096, 1024, 1)
+        measure_canvas.check_within_limit(7680, 4320, 1)
+        measure_canvas.check_within_limit(8192, 4050, 1)
 
     # {
     #   責務: [test_rejects_square_4096_because_pixel_limit_is_2048_square: 4096正方形が総画素数で拒否されることを確認する]
@@ -70,9 +71,9 @@ class LimitTests(unittest.TestCase):
     #   引数: [self: unittest.TestCaseのインスタンス]
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
-    def test_rejects_square_4096_because_pixel_limit_is_2048_square(self) -> None:
+    def test_rejects_square_8192_because_pixel_limit_is_8k(self) -> None:
         with self.assertRaises(ValueError):
-            measure_canvas.check_within_limit(4096, 4096, 1)
+            measure_canvas.check_within_limit(8192, 8192, 1)
 
     # {
     #   責務: [test_rejects_8k_and_over_dimension: 8Kと辺の超過を拒否することを確認する]
@@ -82,8 +83,8 @@ class LimitTests(unittest.TestCase):
     #   引数: [self: unittest.TestCaseのインスタンス]
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
-    def test_rejects_8k_and_over_dimension(self) -> None:
-        for width, height in ((7680, 4320), (4097, 1), (1, 4097)):
+    def test_rejects_over_total_and_over_dimension(self) -> None:
+        for width, height in ((8192, 4320), (7680, 4321), (8193, 1), (1, 8193)):
             with self.subTest(size=(width, height)), self.assertRaises(ValueError):
                 measure_canvas.check_within_limit(width, height, 1)
 
@@ -316,9 +317,28 @@ class ArgumentTests(unittest.TestCase):
     #   引数: [self: unittest.TestCaseのインスタンス]
     #   戻り値: [なし。失敗時はアサーションが例外を投げる]
     # }
-    def test_8k_is_rejected_until_the_limit_changes(self) -> None:
+    def test_8k_is_accepted_and_over_the_dimension_is_rejected(self) -> None:
+        args = measure_canvas.parse_arguments(["--size", "7680x4320"])
+        self.assertEqual(args.size, (7680, 4320))
         with self.assertRaises(SystemExit):
-            measure_canvas.parse_arguments(["--size", "7680x4320"])
+            measure_canvas.parse_arguments(["--size", "8193x1"])
+
+    # {
+    #   責務: [test_sample_and_operations_options: 見本の種類と操作の指定を解釈し、不正な操作名を拒否することを確認する]
+    #   処理: [
+    #     1: 対象の関数を呼び、期待する結果と比べる
+    #   ]
+    #   引数: [self: unittest.TestCaseのインスタンス]
+    #   戻り値: [なし。失敗時はアサーションが例外を投げる]
+    # }
+    def test_sample_and_operations_options(self) -> None:
+        args = measure_canvas.parse_arguments(
+            ["--sample", "dotart", "--operations", "load, save"]
+        )
+        self.assertEqual(args.sample, "dotart")
+        self.assertEqual(args.operations, ("load", "save"))
+        with self.assertRaises(SystemExit):
+            measure_canvas.parse_arguments(["--operations", "load,paint"])
 
     # {
     #   責務: [test_invalid_counts_are_rejected: 回数の不正値を拒否することを確認する]
@@ -333,6 +353,90 @@ class ArgumentTests(unittest.TestCase):
             measure_canvas.parse_arguments(["--repeat", "0"])
         with self.assertRaises(SystemExit):
             measure_canvas.parse_arguments(["--warmup", "-1"])
+
+
+# {
+#   責務: [SampleFileTests: 透明の見本のコマンドと、JSONを直接書く見本の形を検証する]
+#   フィールド: [unittest.TestCaseの検証状態のみ]
+# }
+class SampleFileTests(unittest.TestCase):
+    # {
+    #   責務: [test_transparent_sample_has_no_fill: 色なしの見本コマンドが塗りを含まないことを確認する]
+    #   処理: [
+    #     1: color=None で見本のコマンドを組み立てる,
+    #     2: 塗りつぶし（pixel fill・--fill）が1つもないことを確かめる
+    #   ]
+    #   引数: [self: unittest.TestCaseのインスタンス]
+    #   戻り値: [なし。失敗時はアサーションが例外を投げる]
+    # }
+    def test_transparent_sample_has_no_fill(self) -> None:
+        for backend in ("rust", "python"):
+            with self.subTest(backend=backend):
+                commands = measure_canvas.sample_commands(
+                    backend, Path("tool"), "python", Path("s.json"), 8, 4, 2, color=None
+                )
+                flat = [part for command in commands for part in command]
+                self.assertNotIn("fill", flat)
+                self.assertNotIn("--fill", flat)
+
+    # {
+    #   責務: [test_dotart_sample_is_half_transparent_with_16_colors: ドット絵の画素が半分透明で色が16以下であることを確認する]
+    #   処理: [
+    #     1: 32×32の範囲で画素の表記を集める,
+    #     2: 透明の割合が半分であり、色の種類が16以下であることを確かめる
+    #   ]
+    #   引数: [self: unittest.TestCaseのインスタンス]
+    #   戻り値: [なし。失敗時はアサーションが例外を投げる]
+    # }
+    def test_dotart_sample_is_half_transparent_with_16_colors(self) -> None:
+        cells = [
+            measure_canvas.sample_cell("dotart", x, y) for y in range(32) for x in range(32)
+        ]
+        transparent = cells.count("null")
+        self.assertEqual(transparent * 2, len(cells))
+        self.assertLessEqual(len(set(cells) - {"null"}), 16)
+
+    # {
+    #   責務: [test_multicolor_sample_is_opaque_and_varied: 多色の見本が全面不透明で色が多いことを確認する]
+    #   処理: [
+    #     1: 64×64の範囲で画素の表記を集める,
+    #     2: どれも#RRGGBBの不透明であり、色が十分に散っていることを確かめる
+    #   ]
+    #   引数: [self: unittest.TestCaseのインスタンス]
+    #   戻り値: [なし。失敗時はアサーションが例外を投げる]
+    # }
+    def test_multicolor_sample_is_opaque_and_varied(self) -> None:
+        cells = [
+            measure_canvas.sample_cell("multicolor", x, y) for y in range(64) for x in range(64)
+        ]
+        self.assertTrue(all(cell.startswith('"#') and len(cell) == 9 for cell in cells))
+        self.assertGreater(len(set(cells)), 3000)
+
+    # {
+    #   責務: [test_write_sample_json_has_full_patch_and_both_layouts: 書き出した見本が層の画素と全面パッチの両方を持つことを確認する]
+    #   処理: [
+    #     1: 4×2のドット絵を一時フォルダへ書く,
+    #     2: 読み直して、画素の数とパッチの解像度が作品の大きさと一致することを確かめる
+    #   ]
+    #   引数: [self: unittest.TestCaseのインスタンス]
+    #   戻り値: [なし。失敗時はアサーションが例外を投げる]
+    # }
+    def test_write_sample_json_has_full_patch_and_both_layouts(self) -> None:
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.json"
+            measure_canvas.write_sample_json(path, 4, 2, 1, "multicolor")
+            document = json.loads(path.read_text(encoding="utf-8"))
+        source = document["layers"][0]["source"]
+        self.assertEqual(len(source["pixels"]), 2)
+        self.assertEqual(len(source["pixels"][0]), 4)
+        patch = source["retained_field"][0]
+        self.assertEqual(patch["resolution"], [4, 2])
+        self.assertEqual(patch["pixels"], source["pixels"])
+        with self.assertRaises(ValueError):
+            measure_canvas.write_sample_json(path, 4, 2, 2, "multicolor")
 
 
 if __name__ == "__main__":
