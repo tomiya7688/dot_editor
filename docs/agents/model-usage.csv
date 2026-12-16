@@ -37,3 +37,4 @@ date,target,agent,model,task,reason
 2026-12-16,split-dot-editor,implementer,haiku,Split src/dot_editor.py (3604 lines) into mixin modules (<=800 lines each; behavior-preserving),haiku within target policy; behavior-preserving mechanical split
 2026-12-16,canvas.rs,implementer,haiku,canvas.rs分割,haiku基準内
 2026-12-16,main.rs,implementer,haiku,main.rs分割（GUI本体を子モジュールへ移動、挙動は変えない）,haiku基準内
+2026-12-16,pixel_backend,implementer,haiku,pixel_backend.py分割,haiku基準内

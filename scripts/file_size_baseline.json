@@ -1,6 +1,5 @@
 {
   "rust/crates/hyper-dot-core/src/layered_canvas.rs": 806,
-  "src/pixel_backend.py": 1251,
   "src/pixel_layers.py": 801,
   "tests/test_resolution.py": 862,
   "tests/test_windows_signatures.py": 914
