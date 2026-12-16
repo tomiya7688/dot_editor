@@ -1,6 +1,7 @@
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
+from typing import NamedTuple
 
 from PIL import Image, ImageTk
 
@@ -20,8 +21,33 @@ from stroke import StrokeSession
 from ui_prefs import UiPrefsError
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
-from pixel_layers import LayeredPixelCanvas
+from pixel_layers import LayeredPixelCanvas, created_patch_bytes
 from resolution_field import halved_resolution, resolution
+
+
+# 取り消し履歴の件数の上限（件）。バックエンドと同じ50件に揃える（設計 H2）。
+HISTORY_LIMIT = 50
+# 取り消し履歴の合計バイトの既定の上限（256 MiB）。作品の画素の上限とは別に持つ（設計 H1・H5）。
+DEFAULT_HISTORY_LIMIT_BYTES = 256 * 1024 * 1024
+
+
+# {
+#   責務: [HistorySnapshot: 取り消し・やり直し用に、ある時点の作品の参照と版番号を保持する]
+#   フィールド: [
+#     state: 作品の参照状態（LayeredPixelCanvas._stateの結果。不変として扱う）,
+#     width: その時点の論理解像度の横幅,
+#     height: その時点の論理解像度の縦幅,
+#     version: その時点の版番号（未保存の判定に使う）,
+#     size: この履歴が使う大きさ（編集で新しく作られたパッチの画像バイト数）
+#   ]
+#   補足: [直列化しないため、保存形式の作品データは作らない。履歴の合計の計算に size を使う]
+# }
+class HistorySnapshot(NamedTuple):
+    state: object
+    width: int
+    height: int
+    version: int
+    size: int
 
 
 # 選択セルがないと実行しても何も起きないため、無効にするメニュー動作。
@@ -221,6 +247,12 @@ def menu_spec():
 #   ]
 # }
 class PixelEditor:
+    # 版番号と履歴の既定値。__init__を通らない生成（検査用）でも未保存の判定と履歴が動くように、クラスにも置く。
+    version_seq = 0
+    doc_version = 0
+    saved_version = None
+    history_limit_bytes = DEFAULT_HISTORY_LIMIT_BYTES
+
     # {
     #   責務: [__init__: 編集画面の初期状態とGUI部品を構築する]
     #   処理: [
@@ -264,6 +296,12 @@ class PixelEditor:
         except UiPrefsError as error:
             self.ui_prefs_error = error.message
         self.history, self.future = [], []
+        # 版番号: 作品を変えるたびに新しく振る整数。保存時点の版番号と比べて未保存を判定する（設計 H9）。
+        self.version_seq = 0
+        self.doc_version = 0
+        self.saved_version = None
+        # 取り消し履歴の合計バイトの上限。作品の画素の上限とは別に持つ（設計 H1）。
+        self.history_limit_bytes = DEFAULT_HISTORY_LIMIT_BYTES
         # 作品の合計画素数の上限（MiB）。読めない時は既定値で起動し、理由を残す（画面設定と同じく設定ファイルは書き換えない）。
         self.max_memory_mib = canvas_limits.DEFAULT_MAX_MEMORY_MIB
         self.canvas_limit_error = ""
@@ -524,6 +562,9 @@ class PixelEditor:
     def select_layer_from_menu(self, name):
         if name not in self.backend.layers:
             return
+        # 選択の変更は履歴に積まないが、作品の状態（選択中の層）が変わるため版番号を新しくする。
+        if self.backend.active_layer != name:
+            self._mark_changed()
         self.commands.select_layer(name)
         self.refresh_layer_list()
         self.refresh_composite()
@@ -1636,18 +1677,16 @@ class PixelEditor:
         self.refresh_group_summaries()
 
     # {
-    #   責務: [_finish_edit: 成功した編集をUndo履歴へ確定する]
+    #   責務: [_finish_edit: 成功した編集をUndo履歴へ確定し、画面を同期する]
     #   処理: [
-    #     1: 編集前状態を最大100件のUndo履歴へ追加しRedo履歴を消す
+    #     1: 編集前の参照を取り消し履歴へ確定する（件数と合計の上限を守る）
     #     2: 論理解像度、レイヤー一覧、表示キャンバスを再同期する
     #   ]
-    #   引数: [before: 編集前の作品スナップショット]
+    #   引数: [before: 編集前の作品スナップショット（make_snapshotの結果）]
     #   戻り値: [なし。履歴と画面状態を更新する]
     # }
     def _finish_edit(self, before):
-        self.history.append(before)
-        del self.history[:-100]
-        self.future.clear()
+        self._commit_history(before)
         self.num_pixels_x, self.num_pixels_y = self.backend.resolution
         self.refresh_layer_list()
         self.update_canvas_size()
@@ -1770,7 +1809,11 @@ class PixelEditor:
     def select_layer(self, _event=None):
         selection = self.layer_list.curselection()
         if selection:
-            self.commands.select_layer(self._layer_names[selection[0]])
+            name = self._layer_names[selection[0]]
+            # 選択の変更は履歴に積まないが、作品の状態（選択中の層）が変わるため版番号を新しくする。
+            if self.backend.active_layer != name:
+                self._mark_changed()
+            self.commands.select_layer(name)
             self.refresh_composite()
             self.create_grid()
             self.update_canvas()
@@ -1918,6 +1961,8 @@ class PixelEditor:
         self.selected_cell = None
         self.history.clear()
         self.future.clear()
+        # 履歴にない作品の差し替えなので、保存時点と違う版番号にする。
+        self._mark_changed()
         self.refresh_layer_list()
         self.update_canvas_size()
 
@@ -2368,9 +2413,8 @@ class PixelEditor:
         self.transaction_before = None
         self.transaction_changed = False
         if changed:
-            self.history.append(before)
-            del self.history[:-100]
-            self.future.clear()
+            self._commit_history(before)
+            self.num_pixels_x, self.num_pixels_y = self.backend.resolution
             self.refresh_layer_list()
             self.update_canvas_size()
             self.refresh_title()
@@ -2853,65 +2897,167 @@ class PixelEditor:
         self.set_tool("eraser")
 
     # {
-    #   責務: [make_snapshot: Undo/Redo用に現在の作品状態を保存形式で取得する]
-    #   処理: [バックエンドのJSON互換データと現在の論理解像度を組にする]
-    #   引数: []
-    #   戻り値: [作品データ・横解像度・縦解像度のタプル]
-    # }
-    def make_snapshot(self):
-        return self.backend.to_source(), self.num_pixels_x, self.num_pixels_y
-
-    # {
-    #   責務: [push_history: 現在状態をUndo履歴へ追加する]
-    #   処理: [スナップショットを最大100件保持し、Redo履歴を消去する]
-    #   引数: []
-    #   戻り値: [なし。Undo/Redo履歴を更新する]
-    # }
-    def push_history(self):
-        self.history.append(self.make_snapshot())
-        del self.history[:-100]
-        self.future.clear()
-
-    # {
-    #   責務: [restore_snapshot: 保存済みスナップショットから作品を復元する]
+    #   責務: [make_snapshot: 現在の作品の参照状態を、版番号つきの履歴の1件として取得する]
     #   処理: [
-    #     1: 作品データと論理解像度を読み出してレイヤーバックエンドを再生成する
-    #     2: 選択セルを解除し、レイヤー一覧と表示を更新する
+    #     1: バックエンドの参照状態（直列化しない）と論理解像度・版番号を組にする
+    #     2: 大きさは編集後に決まるため、ここでは引数の値を入れる
     #   ]
-    #   引数: [snapshot: 作品データと解像度を含むスナップショット]
+    #   引数: [size: この履歴が使う大きさ（バイト）。編集前の取得では0、取り消し・やり直しの退避では履歴の大きさを渡す]
+    #   戻り値: [HistorySnapshot（参照状態・横解像度・縦解像度・版番号・大きさ）]
+    #   補足: [作品全体のJSON化をしないため、画素数に比例する直列化の時間はかからない]
+    # }
+    def make_snapshot(self, size=0):
+        return HistorySnapshot(
+            self.backend._state(),
+            self.num_pixels_x,
+            self.num_pixels_y,
+            self.doc_version,
+            size,
+        )
+
+    # {
+    #   責務: [restore_snapshot: 履歴の1件から作品の参照状態を戻す]
+    #   処理: [
+    #     1: バックエンドの参照状態を戻す（上限設定は同じ作品に残す）
+    #     2: 論理解像度と版番号を戻し、選択セルを解除して一覧と表示を更新する
+    #   ]
+    #   引数: [snapshot: 作品の参照状態・解像度・版番号を含む履歴の1件]
     #   戻り値: [なし。作品モデルとGUI表示を復元する]
     # }
     def restore_snapshot(self, snapshot):
-        source, self.num_pixels_x, self.num_pixels_y = snapshot
-        self.backend = self.apply_pixel_budget(LayeredPixelCanvas.from_source(source))
+        self.backend._restore(snapshot.state)
+        self.num_pixels_x, self.num_pixels_y = snapshot.width, snapshot.height
+        self.doc_version = snapshot.version
         self.selected_cell = None
         self.refresh_layer_list()
         self.update_canvas_size()
 
     # {
+    #   責務: [_next_version: 新しい版番号を振る]
+    #   処理: [版番号の採番を1つ進め、その値を返す（同じ番号を二度使わない）]
+    #   引数: []
+    #   戻り値: [新しい版番号]
+    # }
+    def _next_version(self):
+        self.version_seq += 1
+        return self.version_seq
+
+    # {
+    #   責務: [_mark_changed: 履歴に積まない作品の変化があったとき、現在の版番号を新しくする]
+    #   処理: [新しい版番号を現在の版番号にする。保存時点と違う番号になるため未保存として扱われる]
+    #   引数: []
+    #   戻り値: [なし。版番号だけを更新する]
+    # }
+    def _mark_changed(self):
+        self.doc_version = self._next_version()
+
+    # {
+    #   責務: [_history_total: 取り消し・やり直しの履歴が使う大きさの合計を返す]
+    #   処理: [両方の列の各件の大きさを足す]
+    #   引数: []
+    #   戻り値: [合計のバイト数]
+    # }
+    def _history_total(self):
+        return sum(entry.size for entry in self.history) + sum(entry.size for entry in self.future)
+
+    # {
+    #   責務: [_trim_history: 件数と合計の上限を超えた履歴を、古い順に捨てる]
+    #   処理: [
+    #     1: 件数が上限を超える間、取り消し履歴の最も古い件を捨てる
+    #     2: 合計が上限を超える間、取り消し履歴の古い件から、なければやり直しの最も遠い件を捨てる
+    #   ]
+    #   引数: []
+    #   戻り値: [なし。上限以内になるまで履歴を削る]
+    # }
+    def _trim_history(self):
+        while len(self.history) > HISTORY_LIMIT:
+            del self.history[0]
+        while self._history_total() > self.history_limit_bytes:
+            if self.history:
+                del self.history[0]
+            elif self.future:
+                del self.future[0]
+            else:
+                break
+
+    # {
+    #   責務: [set_history_limit_bytes: 取り消し履歴の合計バイトの上限を変え、超えた分を直ちに捨てる]
+    #   処理: [
+    #     1: 正の整数かを検証する（不正なら何も変えない）
+    #     2: 上限を入れ替え、上限を超えた履歴を古い順に捨てる（上げた時は捨てない）
+    #   ]
+    #   引数: [limit: 合計バイトの上限（正の整数）]
+    #   戻り値: [なし。履歴の上限と履歴の内容を更新する]
+    #   エラー: [ValueError（正の整数でない場合）]
+    # }
+    def set_history_limit_bytes(self, limit):
+        if type(limit) is not int or limit <= 0:
+            raise ValueError("history limit must be a positive integer")
+        self.history_limit_bytes = limit
+        self._trim_history()
+
+    # {
+    #   責務: [_commit_history: 作品を変えた編集を、編集前の参照を1件として取り消し履歴へ確定する]
+    #   処理: [
+    #     1: 編集後の参照状態から、編集で新しく作られたパッチの画像バイト数を求め、版番号を新しくする
+    #     2: やり直し履歴を消す
+    #     3: 1件だけで合計の上限を超えるなら、取り消し履歴を全部捨てて記録せず、利用者へ知らせる
+    #     4: 1件を追加して、件数と合計の上限を守るように古い件を捨てる
+    #   ]
+    #   引数: [before: 編集前の作品スナップショット（make_snapshotの結果）]
+    #   戻り値: [なし。取り消し履歴と版番号を更新する]
+    #   副作用: [全部捨てた時は、取り消せないことを表示する（窓がある時だけ）]
+    #   補足: [それまでの履歴を残すと、記録しなかった操作があとで取り消しの結果を狂わせるため全部捨てる（設計 H3）]
+    # }
+    def _commit_history(self, before):
+        size = created_patch_bytes(before.state, self.backend._state())
+        self.future.clear()
+        self._mark_changed()
+        if size > self.history_limit_bytes:
+            self.history.clear()
+            if hasattr(self, "master"):
+                self.run_dialog(
+                    messagebox.showinfo,
+                    "取り消し履歴",
+                    "この操作は大きいため、それまでの取り消し履歴を消しました。この操作は取り消せません。",
+                    parent=self.master,
+                )
+            return
+        self.history.append(before._replace(size=size))
+        self._trim_history()
+
+    # {
     #   責務: [undo: 直前の編集を取り消す]
-    #   処理: [Undo履歴があれば現状態をRedoへ退避し、直前状態を復元する]
+    #   処理: [
+    #     1: Undo履歴があれば、現在の参照状態をRedo側へ退避する（大きさは同じ編集の値を引き継ぐ）
+    #     2: 直前の参照状態と版番号を戻す
+    #   ]
     #   引数: []
     #   戻り値: [なし。履歴がない場合は何もしない]
     # }
     def undo(self):
         self.cancel_stroke()
         if self.history:
-            self.future.append(self.make_snapshot())
-            self.restore_snapshot(self.history.pop())
+            entry = self.history.pop()
+            self.future.append(self.make_snapshot(size=entry.size))
+            self.restore_snapshot(entry)
         self.refresh_title(exact=True)
 
     # {
     #   責務: [redo: 取り消した編集を再適用する]
-    #   処理: [Redo履歴があれば現状態をUndoへ退避し、次状態を復元する]
+    #   処理: [
+    #     1: Redo履歴があれば、現在の参照状態をUndo側へ退避する（大きさは同じ編集の値を引き継ぐ）
+    #     2: 次の参照状態と版番号を戻す
+    #   ]
     #   引数: []
     #   戻り値: [なし。履歴がない場合は何もしない]
     # }
     def redo(self):
         self.cancel_stroke()
         if self.future:
-            self.history.append(self.make_snapshot())
-            self.restore_snapshot(self.future.pop())
+            entry = self.future.pop()
+            self.history.append(self.make_snapshot(size=entry.size))
+            self.restore_snapshot(entry)
         self.refresh_title(exact=True)
 
     # {
@@ -2986,49 +3132,40 @@ class PixelEditor:
 
     # {
     #   責務: [mark_saved: 現在の作品を「保存済みの基準」として記録する]
-    #   処理: [作品データと解像度のスナップショットを基準として保存する]
+    #   処理: [現在の版番号を保存時点の版番号として記録し、題名を更新する]
     #   引数: []
-    #   戻り値: [なし。以降のis_dirtyはこの基準と比べる]
+    #   戻り値: [なし。以降のis_dirtyはこの版番号と比べる]
+    #   補足: [作品データ（JSON version 2）は作らない。直列化をしないため版番号だけを持つ]
     # }
     def mark_saved(self):
-        self.saved_snapshot = self.make_snapshot()
-        self.saved_history_length = len(self.history)
+        self.saved_version = self.doc_version
         self.refresh_title()
 
     # {
     #   責務: [refresh_title: 未保存の変更の有無をウィンドウの題名の先頭の「*」で示す]
-    #   処理: [
-    #     1: 安価な目印（履歴が保存時と違う、やり直しがある、履歴が上限で入れ替わりうる）がなければ保存済みとする
-    #     2: 目印があるときは「*」を付ける（変更がなくても付けうる安全側の表示）
-    #     3: 元に戻す・やり直しの直後だけは、作品の意味で正確に比べて「*」を外せるようにする
-    #   ]
-    #   引数: [exact: 真なら、作品の意味で正確に比べる]
+    #   処理: [未保存の判定（版番号の比較）で「*」を付けるか決め、題名を更新する]
+    #   引数: [exact: 互換のため残す。版番号の比較は常に正確なので結果は変わらない]
     #   戻り値: [なし。題名を更新する。窓が無ければ何もしない]
     # }
     def refresh_title(self, exact=False):
         master = getattr(self, "master", None)
         if master is None or not hasattr(master, "title"):
             return
-        saved_length = getattr(self, "saved_history_length", None)
-        hint = saved_length is not None and (
-            len(self.history) != saved_length or bool(self.future) or len(self.history) >= 100
-        )
-        if hint and exact:
-            hint = self.is_dirty()
-        master.title(("*" if hint else "") + "ドット絵エディタ")
+        master.title(("*" if self.is_dirty() else "") + "ドット絵エディタ")
 
     # {
-    #   責務: [is_dirty: 保存済みの基準と比べて、作品が実際に変わっているかを返す]
+    #   責務: [is_dirty: 保存時点の版番号と比べて、作品が保存後に変わったかを返す]
     #   処理: [
-    #     1: 基準が無ければ変わっていないとみなす
-    #     2: 操作のたびではなく、確認が必要なときだけ、作品の意味で比べる（履歴の長さでは判定しない）
+    #     1: 保存時点の版番号が無ければ（未保存の基準がなければ）変わっていないとみなす
+    #     2: 現在の版番号が保存時点と違えば変わったとみなす（戻った時は同じ番号に戻る）
     #   ]
     #   引数: []
     #   戻り値: [未保存の変更があれば真]
+    #   補足: [作品の直列化をしない（設計 H9・5章）。版番号は作品を変えるたびに新しく振るため、安全側に判定する]
     # }
     def is_dirty(self):
-        saved = getattr(self, "saved_snapshot", None)
-        return saved is not None and self.make_snapshot() != saved
+        saved = getattr(self, "saved_version", None)
+        return saved is not None and self.doc_version != saved
 
     # {
     #   責務: [confirm_discard: 未保存の変更を失う操作の前に、保存・破棄・取消を確認する]
