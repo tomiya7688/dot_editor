@@ -244,6 +244,20 @@ class ResolutionField:
         )
 
     # {
+    #   責務: [__eq__: 2つの空間フィールドが同じパッチ列かを値で比べる]
+    #   処理: [相手が同じ型なら、パッチ列（区画・範囲・画像・オフセット）を順に比べる]
+    #   引数: [other: 比べる相手]
+    #   戻り値: [同じ内容なら真、違えば偽。別の型はNotImplementedを返す]
+    #   補足: [画像はPILの比較で画素を比べる。履歴の複製との一致を値で確かめるために使う。ハッシュ不可にする]
+    # }
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ResolutionField):
+            return NotImplemented
+        return self.tiles == other.tiles
+
+    __hash__ = None
+
+    # {
     #   責務: [from_image: 画像全体を単一パッチとして保持するフィールドを作る]
     #   処理: [画像寸法を検証し、RGBA変換後の独立したコピーを全面パッチへ格納する]
     #   引数: [cls: ResolutionField型, image: 取り込む画像]

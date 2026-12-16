@@ -32,3 +32,5 @@ date,target,agent,model,task,reason
 2026-12-16,C9,implementer,haiku,8K response measurement (CLI paint/fill both backends; Python GUI redraw check),haiku within target
 2026-12-16,CI-timeout,implementer,haiku,Raise Rust Core job timeout 10->20 min (8K tests grew runtime),haiku within target
 2026-12-16,#223-design,implementer,haiku,History diff design doc (Python+Rust),haiku within target
+2026-12-16,#228-#231 Rust diff history (#229),implementer,haiku,Rust differential undo history (child of #223; design docs/design/history-diff.md 4-7),haiku within target policy (sonnet over target)
+2026-12-16,#230 Python diff history (Python GUI snapshot bottleneck),implementer,haiku,Python differential undo history and version-based dirty check (child of #223),haiku within target policy (sonnet over target) ; Rust #229 on hold pending user decision

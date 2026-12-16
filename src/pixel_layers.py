@@ -17,6 +17,39 @@ from resolution_field import ResolutionField, resolution
 
 LayerState = tuple[list[tuple[str, CanvasState, bool]], str]
 
+# パッチの画像は RGBA 固定のため、1画素あたりのバイト数は4とする。
+RGBA_BYTES_PER_PIXEL = 4
+
+
+# {
+#   責務: [created_patch_bytes: 編集の前後の作品状態を比べ、編集で新しく作られたパッチの画像バイト数を求める]
+#   処理: [
+#     1: 編集前の各層について、同じ空間フィールドを指す場合は比較を省く,
+#     2: 編集前のパッチの識別子を集め、編集後にだけ現れるパッチの幅×高さ×4を足す
+#   ]
+#   引数: [
+#     before: 編集前の作品状態（LayeredPixelCanvas._stateの結果）,
+#     after: 編集後の作品状態
+#   ]
+#   戻り値: [新しく作られたパッチの画像バイト数の合計]
+#   補足: [参照だけされた古いパッチは数えない（設計 3.3節）。作品の画素数の上限とは別に使う]
+# }
+def created_patch_bytes(before: LayerState, after: LayerState) -> int:
+    # 編集前の層ごとの空間フィールドを名前で引けるようにする。
+    before_fields = {name: canvas_state[1] for name, canvas_state, _ in before[0]}
+    total = 0
+    for name, canvas_state, _ in after[0]:
+        after_field = canvas_state[1]
+        before_field = before_fields.get(name)
+        # 同じフィールドのままなら、新しく作られたパッチはない。
+        if before_field is after_field:
+            continue
+        known = {id(tile) for tile in before_field.tiles} if before_field is not None else set()
+        for tile in after_field.tiles:
+            if id(tile) not in known:
+                total += tile.image.width * tile.image.height * RGBA_BYTES_PER_PIXEL
+    return total
+
 
 # {
 #   責務: [LayeredPixelCanvas: レイヤー構成・表示合成・作品単位の編集履歴を管理する]
