@@ -282,11 +282,14 @@ class MenuStructureTests(unittest.TestCase):
     #   戻り値: [なし、直接呼び出しがあればassertionで失敗する]
     # }
     def test_no_dialog_bypasses_run_dialog(self):
-        source = (Path(__file__).resolve().parents[1] / "src" / "dot_editor.py").read_text(
-            encoding="utf-8"
-        )
-        direct = re.findall(r"(?:simpledialog|filedialog|messagebox)\.(?:ask|show)\w*\(", source)
-        direct += re.findall(r"(?<!run_dialog\()\baskcolor\(", source)
+        src_dir = Path(__file__).resolve().parents[1] / "src"
+        direct = []
+        # 分割後のエディタ部品（editor_*.py）も含め、src/ の全ファイルを読む
+        for path in sorted(src_dir.glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            found = re.findall(r"(?:simpledialog|filedialog|messagebox)\.(?:ask|show)\w*\(", source)
+            found += re.findall(r"(?<!run_dialog\()\baskcolor\(", source)
+            direct += [f"{path.name}: {item}" for item in found]
         self.assertEqual(direct, [])
 
     # {

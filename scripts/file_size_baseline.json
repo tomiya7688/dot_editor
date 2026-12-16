@@ -2,7 +2,6 @@
   "rust/crates/hyper-dot-core/src/canvas.rs": 1381,
   "rust/crates/hyper-dot-core/src/layered_canvas.rs": 806,
   "rust/crates/hyper-dot-gui/src/main.rs": 1372,
-  "src/dot_editor.py": 3604,
   "src/pixel_backend.py": 1251,
   "src/pixel_layers.py": 801,
   "tests/test_resolution.py": 862,

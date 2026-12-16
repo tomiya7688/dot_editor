@@ -34,3 +34,4 @@ date,target,agent,model,task,reason
 2026-12-16,#223-design,implementer,haiku,History diff design doc (Python+Rust),haiku within target
 2026-12-16,#228-#231 Rust diff history (#229),implementer,haiku,Rust differential undo history (child of #223; design docs/design/history-diff.md 4-7),haiku within target policy (sonnet over target)
 2026-12-16,#230 Python diff history (Python GUI snapshot bottleneck),implementer,haiku,Python differential undo history and version-based dirty check (child of #223),haiku within target policy (sonnet over target) ; Rust #229 on hold pending user decision
+2026-12-16,split-dot-editor,implementer,haiku,Split src/dot_editor.py (3604 lines) into mixin modules (<=800 lines each; behavior-preserving),haiku within target policy; behavior-preserving mechanical split

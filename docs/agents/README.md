@@ -1,5 +1,9 @@
 # 作業別の案内（担当者向け）
 
+> 目的: 作業の場所を探す案内。
+>
+> 状態: 有効。最終確認日: 2026-12-16。
+
 `AGENTS.md`から来るページです。**今回の作業に関係する行だけ**を読んでください。ここは索引で、規則の本文ではありません。規則は[R01〜R20](../../コーディング規約.md)と[ワークフロー](../../doc/ワークフロー/ワークフロー.md)にあります。
 
 ## 読む順番
@@ -20,7 +24,7 @@
 | レイヤー・保存形式（JSON）・PNG | 同上、[見本ファイル](../../tests/fixtures/project_json/) | `layered_canvas*.rs`、`project_json*.rs`、`png_export.rs` | `scripts/test_rust_layered_json_compat.py` |
 | Rust CLI（コマンド・出力・終了値） | [CLI契約](../CLI契約.md)、[別名・SKILL.md・E2E](../design/cli-alias-skill-e2e.md) | `rust/crates/hyper-dot-cli/src/` | `tests/cli_contract.rs`、`scripts/e2e_rust_cli.py`、`scripts/test_rust_cli_compat.py` |
 | CLIの同時編集・バッチ・コマンド表 | [保存安全性](../design/cli-concurrency.md)、[バッチ](../design/cli-batch.md)、[コマンド表の同梱](../design/command-reference-delivery.md) | `project_file.rs`、`runner.rs`、`command_table.rs` | CLIの契約テスト |
-| GUIのキーボード・メニュー | [キーボード操作](../design/keyboard-operation.md)、[軽量GUI](../design/lightweight-gui.md) | `src/dot_editor.py` | `tests/test_menu_structure.py`、`tests/test_keyboard_focus_regions.py` |
+| GUIのキーボード・メニュー | [キーボード操作](../design/keyboard-operation.md)、[軽量GUI](../design/lightweight-gui.md) | `src/dot_editor.py`、`src/editor_*.py` | `tests/test_menu_structure.py`、`tests/test_keyboard_focus_regions.py` |
 | Python参照実装・Command API | [Command API](../Command_API.md)、[細部操作](../CUI_detail_operations.md) | `src/pixel_*.py`、`src/resolution_field.py` | `tests/`、`python scripts/evaluate.py` |
 | CI・必須チェック・保護設定 | [Rust正本と必須ゲート](../design/rust-canonical-and-gates.md)、[保護設定の手順書](../design/main-protection-runbook.md)、[品質ゲート](quality-gates.md) | `.github/workflows/ci.yml` | `gh pr checks`、`tests/test_agent_policy.py` |
 | 配布・署名・出所の検証 | [配布の設計](../design/release-distribution.md)、[供給網の設計](../design/supply-chain-security.md)、[成果物の検証](../成果物の検証.md) | `scripts/build_windows.ps1`、`scripts/artifact_checksums.py` | `scripts/smoke_distribution.py` |
