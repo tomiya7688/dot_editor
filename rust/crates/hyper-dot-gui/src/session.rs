@@ -148,6 +148,30 @@ impl Session {
     }
 
     ///  {
+    ///    責務: [max_pixels: 作品の合計画素数の上限（画素数）を返す]
+    ///    処理: [LayeredCanvasに格納している上限を読む]
+    ///    引数: [self: 対象のセッション]
+    ///    戻り値: [合計画素数の上限（画素数）]
+    ///    副作用: [なし]
+    ///    エラー: [なし]
+    /// }
+    pub fn max_pixels(&self) -> u64 {
+        self.canvas.pixel_budget()
+    }
+
+    ///  {
+    ///    責務: [set_max_pixels: 開いている作品の合計画素数の上限を変える]
+    ///    処理: [LayeredCanvasの上限を入れ替える。判定はせず、既存の画素と履歴は変えない]
+    ///    引数: [self: 対象のセッション, max_pixels: 新しい上限（画素数）]
+    ///    戻り値: [なし]
+    ///    副作用: [作品の上限の値を変える]
+    ///    エラー: [なし]
+    /// }
+    pub fn set_max_pixels(&mut self, max_pixels: u64) {
+        self.canvas.set_pixel_budget(max_pixels);
+    }
+
+    ///  {
     ///    責務: [upscale: 論理解像度の縦横を2倍にする]
     ///    処理: [LayeredCanvasの解像度アップへ委譲する。上限超過は変更せず説明を返す]
     ///    引数: []
@@ -283,12 +307,12 @@ fn temp_path_for(path: &Path) -> PathBuf {
 }
 
 ///  {
-///    責務: [pixel_budget: 読込で使う合計画素数の上限を利用者の設定ファイルから決める]
+///    責務: [pixel_budget: 読込と起動で使う合計画素数の上限を利用者の設定ファイルから決める]
 ///    処理: [canvas_limits.jsonを読む。無ければ既定値、壊れていれば既定に戻さず説明の文字列を返す]
 ///    引数: []
 ///    戻り値: [上限の画素数。設定ファイルが壊れていれば説明の文字列]
 /// }
-fn pixel_budget() -> Result<u64, String> {
+pub fn pixel_budget() -> Result<u64, String> {
     let Some(path) = default_canvas_limits_path() else {
         return Ok(DEFAULT_MAX_PIXELS);
     };

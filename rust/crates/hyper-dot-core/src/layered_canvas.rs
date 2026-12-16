@@ -182,6 +182,22 @@ impl LayeredCanvas {
     }
 
     /// {
+    ///   責務: [set_pixel_budget: 開いている作品の合計画素数の上限（画素数）を変える]
+    ///   処理: [上限の値だけを入れ替える。既存の画素・履歴は変えず、判定もしない（下げても作品は閉じない）]
+    ///   引数: [
+    ///     self: 対象の作品,
+    ///     max_pixels: 新しい合計画素数の上限（画素数）
+    ///   ]
+    ///   戻り値: [なし]
+    ///   副作用: [上限の値を変える（次のレイヤー追加・取込・読込の判定から効く）]
+    ///   エラー: [なし]
+    ///   補足: [docs/design/canvas-size-8k.md 3.6 のとおり、下げた後の保存は判定しない]
+    /// }
+    pub fn set_pixel_budget(&mut self, max_pixels: u64) {
+        self.max_pixels = max_pixels;
+    }
+
+    /// {
     ///   責務: [pixel_budget: 作品の合計画素数の上限（画素数）を返す]
     ///   処理: [格納している上限をそのまま返す]
     ///   引数: [self: 対象の作品]
@@ -759,5 +775,32 @@ impl LayeredCanvas {
     pub(crate) fn record(&mut self, before: DocumentState) {
         self.push_history(before);
         self.future.clear();
+    }
+}
+
+#[cfg(test)]
+mod pixel_budget_tests {
+    use super::*;
+
+    /// {
+    ///   責務: [set_pixel_budget_changes_add_judgement: 上限を下げると追加が拒否され、上げると通ることを確かめる]
+    ///   処理: [上限を1画素にしてレイヤー追加が拒否されることを見て、既定の上限に戻すと追加できることを見る]
+    ///   引数: []
+    ///   戻り値: [なし、不一致があればassertionで失敗する]
+    ///   副作用: [なし]
+    ///   エラー: [なし]
+    /// }
+    #[test]
+    fn set_pixel_budget_changes_add_judgement() {
+        let resolution = Resolution::new(2, 2).expect("解像度は正");
+        let mut canvas = LayeredCanvas::new(resolution).expect("作品は作れる");
+        canvas.set_pixel_budget(1);
+        assert_eq!(canvas.pixel_budget(), 1);
+        assert!(matches!(
+            canvas.add_layer("追加"),
+            Err(LayerError::PixelBudgetExceeded { .. })
+        ));
+        canvas.set_pixel_budget(DEFAULT_MAX_PIXELS);
+        assert!(canvas.add_layer("追加").is_ok());
     }
 }

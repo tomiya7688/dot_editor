@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod alt_keys;
+mod canvas_limit_dialog;
 mod color_dialog;
 mod color_model;
 mod default_palette;
@@ -11,9 +12,11 @@ mod session;
 use std::path::{Path, PathBuf};
 
 use alt_keys::ALT_KEY_TABLE;
+use canvas_limit_dialog::{CanvasLimitState, LimitEvent};
 use color_dialog::{ColorDialogState, DialogEvent};
 use default_palette::DEFAULT_PALETTE;
 use eframe::egui::{self, Color32, Sense, Stroke};
+use hyper_dot_core::canvas_limits::{self, PIXELS_PER_MIB, read_canvas_limits};
 use hyper_dot_core::palette_store::{self, PaletteStoreError, SavedPalette};
 use hyper_dot_core::raster::{Color, MAX_DIMENSION, MAX_PIXELS};
 use hyper_dot_core::resolution::Resolution;
@@ -111,6 +114,8 @@ enum PaletteConfirm {
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
 ///   palette_confirm: 上書きや削除の確認待ち,
 ///   color_dialog: 任意の色を選ぶダイアログの状態（開いている間だけSome。閉じるとNone）,
+///   canvas_limit: 作品の上限の窓の状態（開いている間だけSome。閉じるとNone）,
+///   limits_file: 上限の設定ファイル canvas_limits.json の場所（決められなければNone）,
 ///   groups_open: 右側の設定グループの開閉（画面の状態。変わったら画面設定ファイルへ保存する）,
 ///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
@@ -134,6 +139,8 @@ struct GuiApp {
     palette_choice: usize,
     palette_confirm: PaletteConfirm,
     color_dialog: Option<ColorDialogState>,
+    canvas_limit: Option<CanvasLimitState>,
+    limits_file: Option<PathBuf>,
     groups_open: GroupsOpen,
     groups_file: Option<PathBuf>,
     alt_fired: Option<char>,
@@ -149,7 +156,17 @@ impl GuiApp {
     /// }
     fn new() -> Self {
         let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
-        let session = Session::new(resolution).expect("既定の作品は作れる");
+        let mut session = Session::new(resolution).expect("既定の作品は作れる");
+        // 起動時の作品にも設定ファイルの上限を入れる。読めなければ既定のまま動かし、理由を出す
+        let budget_message = match session::pixel_budget() {
+            Ok(max_pixels) => {
+                session.set_max_pixels(max_pixels);
+                None
+            }
+            Err(error) => Some(format!(
+                "作品の上限を既定値で動かします（設定ファイルを読めません）: {error}"
+            )),
+        };
         let groups_file = ui_prefs::default_ui_prefs_path();
         let mut app = Self {
             session,
@@ -168,6 +185,8 @@ impl GuiApp {
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
             color_dialog: None,
+            canvas_limit: None,
+            limits_file: canvas_limits::default_canvas_limits_path(),
             groups_open: initial_groups_open(groups_file.as_deref()),
             groups_file,
             alt_fired: None,
@@ -179,6 +198,9 @@ impl GuiApp {
         if let Err(error) = app.reload_saved_palettes() {
             app.message =
                 format!("保存済みのパレットを読めません（標準パレットで動きます）: {error}");
+        }
+        if let Some(message) = budget_message {
+            app.message = message;
         }
         app
     }
@@ -769,6 +791,47 @@ impl GuiApp {
         if self.alt_button(ui, "save_button", true, "PNG書き出し") {
             self.export_png();
         }
+        // 作品の上限（合計画素数）の窓を開く。Alt の割当は付けない
+        if ui.button("作品の上限").clicked() {
+            self.open_canvas_limit_dialog();
+        }
+    }
+
+    ///  {
+    ///    責務: [open_canvas_limit_dialog: 作品の上限の窓を、今の上限を入れて開く]
+    ///    処理: [
+    ///      1: 入力欄には作品で今使っている上限（MiB）を入れる
+    ///      2: 設定ファイルが読めなければ、その旨を窓の注意に入れる（ファイルは書き換えない）
+    ///    ]
+    ///    引数: [self: 現在の状態（作品の上限と設定ファイルの場所を使う）]
+    ///    戻り値: [なし。canvas_limit を Some にする]
+    ///    副作用: [設定ファイルを読む（書かない）]
+    ///    エラー: [読めない時は窓の注意に理由を入れる（開くこと自体は失敗しない）]
+    /// }
+    fn open_canvas_limit_dialog(&mut self) {
+        let current_mib = self.session.max_pixels() / PIXELS_PER_MIB;
+        let notice = self
+            .limits_file
+            .as_deref()
+            .and_then(|path| read_canvas_limits(path).err())
+            .map(|error| format!("{error}（保存しても既存のファイルは変えず、理由を出します）"));
+        self.canvas_limit = Some(CanvasLimitState::new(current_mib, notice));
+    }
+
+    ///  {
+    ///    責務: [apply_canvas_limit_event: 作品の上限の窓が閉じた理由に応じて作品の上限を更新し、窓を閉じる]
+    ///    処理: [保存に成功した時だけ開いている作品の上限を新しい値にし、結果を画面下部に出す。キャンセルは何もしない]
+    ///    引数: [self: 現在の状態, event: 窓が閉じた理由]
+    ///    戻り値: [なし。canvas_limit は None になる]
+    ///    副作用: [作品の上限と画面下部の文を変える]
+    ///    エラー: [なし（保存の失敗は窓の中で出しているため、ここでは閉じない）]
+    /// }
+    fn apply_canvas_limit_event(&mut self, event: LimitEvent) {
+        if let LimitEvent::Saved(limits) = event {
+            self.session.set_max_pixels(limits.max_pixels());
+            self.message = canvas_limit_dialog::saved_message(limits);
+        }
+        self.canvas_limit = None;
     }
 
     ///  {
@@ -984,6 +1047,13 @@ impl eframe::App for GuiApp {
             && let Some(event) = color_dialog::show(ui.ctx(), state)
         {
             self.apply_color_dialog_event(event);
+        }
+        // 作品の上限の窓は、保存成功かキャンセルで閉じる理由が出た時だけ反映して閉じる
+        if let Some(state) = self.canvas_limit.as_mut()
+            && let Some(event) =
+                canvas_limit_dialog::show(ui.ctx(), state, self.limits_file.as_deref())
+        {
+            self.apply_canvas_limit_event(event);
         }
         // 印はすべての部品を描いた後に重ねる（キャンバスは印の対象外）
         if alt_visible {
@@ -1212,6 +1282,8 @@ mod tests {
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
             color_dialog: None,
+            canvas_limit: None,
+            limits_file: None,
             groups_open: GroupsOpen::default(),
             groups_file: None,
             alt_fired: None,
