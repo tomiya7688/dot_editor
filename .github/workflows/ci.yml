@@ -5,9 +5,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
+# pushの実行はmainの連続マージで取り消されないよう、イベント名を含めてグループを分け、
+# cancel-in-progressはpull_requestのときだけ有効にする（#194）。
+# 同じPRの古いpull_request実行は従来どおり取り消す。
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
