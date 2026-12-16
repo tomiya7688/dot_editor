@@ -1,5 +1,9 @@
 # よく触る場所の案内
 
+> 目的: 作業の場所を探す案内。
+>
+> 状態: 有効。最終確認日: 2026-12-16。
+
 行番号は古くなるので書きません。場所は `python scripts/hotspots.py <ファイル> [--grep 語]` で出します（全文を読まない）。1つの作業を始める前に `python scripts/task_brief.py <Issue番号>` で設計書と必読ルールを出します。
 
 ## GUI（`src/dot_editor.py` と `src/editor_*.py`）
