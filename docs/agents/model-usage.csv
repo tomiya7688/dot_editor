@@ -24,3 +24,4 @@ date,target,agent,model,task,reason
 2026-12-15,G-1b-rust,implementer,haiku,Rust GUI color dialog with 4 modes (egui),haiku within target (sonnet over target 34% vs 18%)
 2026-12-15,C4,implementer,haiku,Rust total pixel budget setting (default 4160 MiB) in core/CLI,haiku within target (sonnet 33% over 18%)
 2026-12-16,C5,implementer,haiku,Python total pixel budget setting (default 4160 MiB) and GUI settings,haiku within target (sonnet 32% over 18%)
+2026-12-16,RustGUI-limit,implementer,haiku,Rust GUI memory budget settings window (file group button),haiku within target (sonnet 32% over 18%)
