@@ -1,5 +1,7 @@
 # CUIの細部操作と読み取り専用検査
 
+> 目的: GUIとCUIが共有する編集APIで、任意解像度・細部の保持と破棄・保持JSONを使うCUI操作と、読み取り専用の検査を説明する。最終確認日: 2026-12-17。
+
 GUIとCUIは `PixelCanvas` / `LayeredPixelCanvas` の同じ編集APIを呼びます。任意の縦横解像度、細部保持・破棄、version 2の保持JSONを扱います。旧JSONも読み込めます。詳細なデータモデルと互換性は[非破壊解像度の仕様](Non_destructive_resolution.md)を参照してください。
 
 ## 保持・折りたたみ・再展開
@@ -110,6 +112,7 @@ python -m unittest discover -s tests -p test_pixel_backend.py
 python -m unittest discover -s tests -p test_pixel_layers.py
 python -m unittest discover -s tests -p test_pixel_cli.py
 python -m unittest discover -s tests -p test_resolution.py
+python -m unittest discover -s tests -p test_resolution_fields.py
 ```
 
 CIはPython 3.10 / 3.11 / 3.12 / 3.13 / 3.14で実行します。追加の解像度回帰は、非対話CUIだけの作成→低解像度→非正方形→局所破棄→復元→保存・再読込→PNG一致まで確認します。

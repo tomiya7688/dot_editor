@@ -83,6 +83,7 @@ python -m unittest discover -s tests -p test_pixel_backend.py
 python -m unittest discover -s tests -p test_pixel_layers.py
 python -m unittest discover -s tests -p test_pixel_cli.py
 python -m unittest discover -s tests -p test_resolution.py
+python -m unittest discover -s tests -p test_resolution_fields.py
 ```
 
-CIでPython 3.10 / 3.11 / 3.12 / 3.13 / 3.14を検証します。`test_resolution.py` は任意解像度の往復、保持・破棄、局所性、飽和前の色情報、Undo、保存・再読込、既存JSON、非対話CUI、GUIの座標変換・保存・履歴を確認します。
+CIでPython 3.10 / 3.11 / 3.12 / 3.13 / 3.14を検証します。`test_resolution.py` と `test_resolution_fields.py`（CLI・GUI連携の後半）は任意解像度の往復、保持・破棄、局所性、飽和前の色情報、Undo、保存・再読込、既存JSON、非対話CUI、GUIの座標変換・保存・履歴を確認します。
