@@ -1,5 +1,7 @@
 # task-first routerの効果を実セッションで測る実験計画
 
+> 最終確認日: 2026-12-17。
+
 対象: [Issue #51](https://github.com/tomiya7688/dot_editor/issues/51)。ルーターの現行定義は[タスク別の案内](../agents/README.md)と[task-map](../agents/task-map.md)、静的な候補比較は`scripts/context_route_benchmark.py`です。状態: **計画のみ。実セッションの比較は未実施です。** 静的な比較（候補ファイルのバイト数が89.7%少ない）は、実際の読込量・入力token数・作業時間の削減を示しません。
 
 ## 背景・目的

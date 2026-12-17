@@ -1,5 +1,7 @@
 # Rust CLI 別名・SKILL.md・リリースバイナリE2Eの詳細設計
 
+> 最終確認日: 2026-12-17。
+
 対象: [Issue #32](https://github.com/tomiya7688/dot_editor/issues/32)（別名とSKILL.md）、[Issue #33](https://github.com/tomiya7688/dot_editor/issues/33)（リリースバイナリのE2E）。現行の外部契約は[CLI契約](../CLI契約.md)が正本で、本書はそれを変更しません。状態: 実装と同時に確定した設計です。
 
 ## 背景と目的

@@ -1,5 +1,7 @@
 # Pythonの信頼ストア更新（#54）と成果物の署名・出所の検証（#55）の設計
 
+> 最終確認日: 2026-12-17。
+
 対象: [Issue #54](https://github.com/tomiya7688/dot_editor/issues/54)（証明書インシデント対応）、[Issue #55](https://github.com/tomiya7688/dot_editor/issues/55)（署名とArtifact Attestation）。利用者向けの検証手順は[成果物の検証](../成果物の検証.md)が正本です。Windowsの署名検査の入口は進行中の[PR #61](https://github.com/tomiya7688/dot_editor/pull/61)（ドラフト）で扱います。配布物の構成は[配布の設計](release-distribution.md)です。状態: #54は実装の大部分が済み、環境ごとの確認記録が残りです。#55はチェックサムと出所情報（attestation）が済み、コード署名と公開条件の仕組みが未実装です。
 
 ## 背景・目的

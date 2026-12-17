@@ -1,5 +1,9 @@
 # 共通 Command API
 
+> 目的: PixelCommandAPIの公開操作・詳細ポリシー・回帰検証の仕様を定める。
+>
+> 状態: 有効。最終確認日: 2026-12-17。
+
 `PixelCommandAPI` は GUI / CUI / Automation / AI / ゲーム開発者ツールが共有する操作面です。作品データを複製して保持せず、`PixelCanvas` または `LayeredPixelCanvas` に対して同じ検証と操作を適用します。
 
 ## Pythonから使う
