@@ -1,5 +1,9 @@
 # Rust CLI 同時更新・保存安全性の詳細設計（一部実装）
 
+> 目的: 同時更新の保護（revision・ロック・原子的保存）の契約を定める。
+>
+> 状態: 検討中。最終確認日: 2026-12-17。
+
 対象: [Issue #63](https://github.com/tomiya7688/dot_editor/issues/63)。本書は実装のための契約案です。**実装済み**: `result.revision`、`--if-revision`（`revision_conflict`）、`--lock-timeout-ms`（`project_busy`）、sidecarロック、一意な一時ファイル、置換禁止の原子的な新規作成、同一ファイル判定による書き出し拒否。`unsafe_path`（書き込み先がsymlink・通常でないもの・Unixで複数のhardlinkを持つファイルのときの拒否。PNG書き出し先を含む）も実装済み。Unixでは置換後に親フォルダを同期し、失敗を`commit_uncertain`として返す部分も実装済みです。Windowsのhardlink判定（リンク数を調べられない場合は拒否）と、置換後のフォルダ同期（努力目標、失敗は無視）も実装済みです。**未実装**: OS別の耐久性（実際にディスクへ流れること）と権限の実機検証、障害注入テスト、macOS/Windowsでの実機確認。外部CLIの既存契約は[CLI契約](../CLI契約.md)を正本とします。ここでは複数ゲーム開発ツールが同じJSON作品を操作するときの更新消失を防ぎます。
 
 ## 背景・入口・非対象

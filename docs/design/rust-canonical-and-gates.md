@@ -1,5 +1,7 @@
 # Rust正本・Python参照実装・互換検証・必須CIゲートの設計
 
+> 最終確認日: 2026-12-17。
+
 対象: [#34](https://github.com/tomiya7688/dot_editor/issues/34)（Rustが正本）、[#35](https://github.com/tomiya7688/dot_editor/issues/35)・[#36](https://github.com/tomiya7688/dot_editor/issues/36)（Rust Coreの移植。実装済み）、[#39](https://github.com/tomiya7688/dot_editor/issues/39)（Python参照実装と互換テスト）、[#40](https://github.com/tomiya7688/dot_editor/issues/40)（必須ゲートのRust中心化）。必須チェックを保護設定に反映する手順は[mainの保護設定の手順](main-protection-runbook.md)（#46）です。状態: 方針と対応表は2026-11-05時点の実装に基づく確定案で、未達の項目は各表に明記します。
 
 ## 背景・目的

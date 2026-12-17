@@ -1,5 +1,7 @@
 # ワンクリック起動確認と確認手順の詳細設計
 
+> 最終確認日: 2026-12-17。
+
 対象: [Issue #113](https://github.com/tomiya7688/dot_editor/issues/113)。関連: [#67](https://github.com/tomiya7688/dot_editor/issues/67)（起動時間・メモリの実測）、[#26〜#30](https://github.com/tomiya7688/dot_editor/issues/26)（実機の操作確認）、[#108](https://github.com/tomiya7688/dot_editor/pull/108)（測定スクリプト）。利用者向けの手順は[起動確認の手順](../起動確認の手順.md)です。状態: **実装済み**（確認した日付: 2026-11-06、範囲: 窓を作らない確認と、確認結果の記録。実際の窓を使う確認は、この設計では人が目で行う）。
 
 ## 背景・目的・入口

@@ -1,5 +1,7 @@
 # Dot Editor AI — ActorとRunnerの実行契約 v0.3
 
+> 最終確認日: 2026-12-17。
+
 > 状態: P4の**詳細設計案**（未実装） / 2026-11-04 / 親Issue [#69](https://github.com/tomiya7688/dot_editor/issues/69)  
 > 対象: 生成モデルの開発者、Rust CLI連携担当、検証担当。  
 > 上位仕様: [設計書](設計書.md)。本体の実際のコマンド仕様は、対象版のRust CLIとその生成コマンド表（本体 #66）を正本とする。

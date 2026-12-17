@@ -1,5 +1,7 @@
 # GUIのキーボード操作（メニュー・フォーカス・セルカーソル・Space描画）の詳細設計（一部実装・実機確認待ち）
 
+> 最終確認日: 2026-12-17。
+
 対象: [Issue #26](https://github.com/tomiya7688/dot_editor/issues/26)（メニュー）、[#27](https://github.com/tomiya7688/dot_editor/issues/27)（フォーカスとダイアログ）、[#28](https://github.com/tomiya7688/dot_editor/issues/28)（セルカーソル）、[#29](https://github.com/tomiya7688/dot_editor/issues/29)（Space描画）、[#30](https://github.com/tomiya7688/dot_editor/issues/30)（通し検証）。前提の不具合は[#75](https://github.com/tomiya7688/dot_editor/issues/75)。ヘルプやAlt+Hの導線は[軽量GUIの設計](lightweight-gui.md)（#67）と共有します。状態: **#26〜#29は実装済みで、自動テストが通っています。#30の実機確認（Windows配布EXE、K1〜K10）は未実施です。** 「現状」の記述は2026-12-01時点の`src/`・`tests/`とテスト実行（`xvfb-run`下のunittest 32件）で確認したもので、実際の画面での確認は含みません。
 
 ## 背景・目的・利用者の入口

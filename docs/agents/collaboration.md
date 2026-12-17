@@ -1,5 +1,9 @@
 # Claude Code × Codex: cooperation and ownership
 
+> 目的: Claude CodeとCodexが同じ作業を上書きしないための担当の分け方と引き継ぎ規則を定める。
+>
+> 状態: 有効。最終確認日: 2026-12-17。
+
 ## Purpose
 
 Prevent two agents from overwriting each other's work. The implementer reviews their own diff as defined in [the role workflow](../../doc/ワークフロー/ワークフロー.md); an agent's self-review is not a GitHub approval, and required CI plus any review that branch protection actually requires decide acceptance.

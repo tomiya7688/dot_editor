@@ -1,5 +1,9 @@
 # Quality gates
 
+> 目的: 必須ゲートの優先順位・自動検査・ローカル確認の方法を定める。
+>
+> 状態: 有効。最終確認日: 2026-12-17。
+
 ## Priority of the gates
 
 Rust is the source of truth, so a Rust failure (`Rust Core`) blocks the merge first, and the Python 3.10–3.14 jobs remain independent required checks for the reference implementation; neither is downgraded. The jobs run in parallel so that each failure keeps its own cause visible. Details, the compatibility matrix and the procedure for changing a gate are in [Rust canonical and gates](../design/rust-canonical-and-gates.md); the required-check names for branch protection are in the [protection runbook](../design/main-protection-runbook.md).
