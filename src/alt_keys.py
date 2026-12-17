@@ -30,15 +30,6 @@ ALT_KEY_TABLE = (
     ("zoom_out_button", "W"),
     ("zoom_in_button", "Z"),
     ("detail_toggle_button", "1"),
-    ("undo_button", "2"),
-    ("redo_button", "3"),
-    ("import_button", "4"),
-    ("save_button", "5"),
-    ("new_project_button", "6"),
-    ("save_project_button", "7"),
-    ("save_project_as_button", "8"),
-    ("load_project_button", "9"),
-    ("reset_button", "0"),
 )
 
 # {

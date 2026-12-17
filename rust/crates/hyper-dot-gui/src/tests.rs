@@ -214,7 +214,7 @@ fn alt_context(keys: &[egui::Key]) -> egui::Context {
 
 ///  {
 ///    責務: [closed_group_key_is_not_consumed: 前のフレームに描かれなかった部品（閉じたグループの中）のAlt＋キーを消費しないことを確かめる]
-///    処理: [色ボタンだけが描かれた状態で、Alt＋2（元に戻すの印）を押す。元に戻すは描かれていない部品なので、入力が残ることを確かめる]
+///    処理: [色ボタンだけが描かれた状態で、Alt＋B（ブラシの印）を押す。ブラシは描かれていない部品なので、入力が残ることを確かめる]
 ///    引数: []
 ///    戻り値: [なし。失敗はテストの失敗]
 ///    エラー: [キーが消費されたり実行されたりすれば、テストが失敗する]
@@ -223,7 +223,7 @@ fn alt_context(keys: &[egui::Key]) -> egui::Context {
 fn closed_group_key_is_not_consumed() {
     let mut app = test_app();
     app.alt_targets = vec![("color_button", egui::Rect::ZERO)];
-    let ctx = alt_context(&[egui::Key::Num2]);
+    let ctx = alt_context(&[egui::Key::B]);
     assert!(app.begin_alt_frame(&ctx));
     assert_eq!(app.alt_fired, None);
     assert_eq!(ctx.input(|input| input.events.len()), 1);
