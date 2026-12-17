@@ -254,6 +254,7 @@ def default_paths():
         ROOT / "src" / "dot_editor.py",
         ROOT / "src" / "pixel_backend.py",
         ROOT / "src" / "pixel_layers.py",
+        ROOT / "src" / "pixel_layers_source.py",
         ROOT / "src" / "pixel_canvas_edit.py",
         ROOT / "src" / "pixel_canvas_render.py",
         ROOT / "src" / "pixel_canvas_source.py",
