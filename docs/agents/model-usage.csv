@@ -39,3 +39,4 @@ date,target,agent,model,task,reason
 2026-12-16,main.rs,implementer,haiku,main.rs分割（GUI本体を子モジュールへ移動、挙動は変えない）,haiku基準内
 2026-12-16,pixel_backend,implementer,haiku,pixel_backend.py分割,haiku基準内
 2026-12-17,layered_canvas・pixel_layers,implementer,haiku,layered_canvas・pixel_layers分割,haiku基準内
+2026-12-17,test_resolution・test_windows_signatures,implementer,haiku,tests分割（800行以下。件数481は分割前後で一致）,haiku基準内
