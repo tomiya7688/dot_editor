@@ -41,3 +41,4 @@ date,target,agent,model,task,reason
 2026-12-17,layered_canvas・pixel_layers,implementer,haiku,layered_canvas・pixel_layers分割,haiku基準内
 2026-12-17,test_resolution・test_windows_signatures,implementer,haiku,tests分割（800行以下。件数481は分割前後で一致）,haiku基準内
 2026-12-17,docs,implementer,haiku,docs要約の整備,haiku基準内
+2026-12-17,alt-key-scheme,implementer,haiku,Altキーを1段（表）と2段（メニュー）に分ける,目標内の担当

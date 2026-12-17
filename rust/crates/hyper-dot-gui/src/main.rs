@@ -73,12 +73,7 @@ const WINDOW_MIN_INNER_SIZE: [f32; 2] = [900.0, 640.0];
 ///    補足: [色の見本・PNG以外の欄・寸法の数値欄は表に名前がないため対象外（未決事項）]
 /// }
 const RUST_ALT_TARGETS: &[&str] = &[
-    "undo_button",
-    "redo_button",
     "color_button",
-    "save_project_button",
-    "load_project_button",
-    "save_button",
     "upscale_button",
     "halve_button",
     "size_button",

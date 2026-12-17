@@ -215,21 +215,21 @@ class AltHintTest(unittest.TestCase):
 
     # {
     #   責務: [test_disabled_target_gets_no_hint: 使用不可の部品に印とキー操作を出さないことを確かめる]
-    #   処理: [元に戻す部品を無効にし、Alt押下で印が出ず、Alt＋文字でも実行されないことを確かめる]
+    #   処理: [ブラシ部品を無効にし、Alt押下で印が出ず、Alt＋文字でも実行されないことを確かめる]
     #   引数: []
     #   戻り値: [なし]
     # }
     def test_disabled_target_gets_no_hint(self):
-        self.editor.undo_button.configure(state="disabled")
+        self.editor.brush_button.configure(state="disabled")
         self.editor.on_alt_press()
         self.root.update()
         label = next(
             label
             for name, _key, _widget, label in self.editor.alt_hint_targets
-            if name == "undo_button"
+            if name == "brush_button"
         )
         self.assertEqual(label.winfo_manager(), "")
-        self.assertIsNone(self.editor.on_alt_letter(Mock(keysym="2")))
+        self.assertIsNone(self.editor.on_alt_letter(Mock(keysym="b")))
         self.editor.on_alt_release()
 
     # {

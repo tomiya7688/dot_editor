@@ -32,15 +32,6 @@ pub const ALT_KEY_TABLE: &[(&str, &str)] = &[
     ("zoom_out_button", "W"),
     ("zoom_in_button", "Z"),
     ("detail_toggle_button", "1"),
-    ("undo_button", "2"),
-    ("redo_button", "3"),
-    ("import_button", "4"),
-    ("save_button", "5"),
-    ("new_project_button", "6"),
-    ("save_project_button", "7"),
-    ("save_project_as_button", "8"),
-    ("load_project_button", "9"),
-    ("reset_button", "0"),
 ];
 
 ///  {
@@ -339,7 +330,7 @@ mod tests {
             .iter()
             .map(|(name, key)| ((*name).to_owned(), (*key).to_owned()))
             .collect();
-        assert_eq!(rust.len(), 29);
+        assert_eq!(rust.len(), 20);
         assert_eq!(rust, python);
     }
 
@@ -386,7 +377,7 @@ mod tests {
     /// }
     #[test]
     fn alt_key_for_finds_names() {
-        assert_eq!(alt_key_for("undo_button", ALT_KEY_TABLE), Some('2'));
+        assert_eq!(alt_key_for("brush_button", ALT_KEY_TABLE), Some('b'));
         assert_eq!(alt_key_for("color_button", ALT_KEY_TABLE), Some('k'));
         assert_eq!(alt_key_for("no_such_button", ALT_KEY_TABLE), None);
     }
