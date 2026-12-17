@@ -293,6 +293,7 @@ def default_paths():
         ROOT / "tests" / "test_cli_coordinates.py",
         ROOT / "tests" / "test_resolution.py",
         ROOT / "tests" / "test_resolution_field.py",
+        ROOT / "tests" / "test_resolution_fields.py",
         ROOT / "tests" / "test_canvas_cursor.py",
         ROOT / "tests" / "test_stroke.py",
         ROOT / "tests" / "test_mouse_stroke.py",
