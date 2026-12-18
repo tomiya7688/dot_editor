@@ -116,7 +116,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [menu_command_enabled: 項目の処理が今の作品で使えるかを返す]
-    ///    処理: [元に戻す・やり直すは履歴の有無で決め、読込・保存・PNG書き出しは常に使える]
+    ///    処理: [元に戻す・やり直すは履歴の有無で決め、読込・保存・名前を付けて保存・PNG書き出しは常に使える]
     ///    引数: [self: 現在の状態, command: 項目の処理]
     ///    戻り値: [使えれば真]
     ///    エラー: [なし]
@@ -125,13 +125,16 @@ impl GuiApp {
         match command {
             MenuCommand::Undo => self.session.can_undo(),
             MenuCommand::Redo => self.session.can_redo(),
-            MenuCommand::Load | MenuCommand::Save | MenuCommand::ExportPng => true,
+            MenuCommand::Load
+            | MenuCommand::Save
+            | MenuCommand::SaveAs
+            | MenuCommand::ExportPng => true,
         }
     }
 
     ///  {
     ///    責務: [run_menu_command: メニューの項目から、既存の処理を呼ぶ]
-    ///    処理: [使えない項目は何もしない。使えれば読込・保存・PNG書き出し・取り消し・やり直しの既存のメソッドを呼ぶ]
+    ///    処理: [使えない項目は何もしない。使えれば読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直しの既存のメソッドを呼ぶ]
     ///    引数: [self: 現在の状態, command: 実行する項目の処理]
     ///    戻り値: [なし。結果はmessageへ入る（既存のメソッドと同じ）]
     ///    エラー: [なし（各処理の失敗はmessageへ入る）]
@@ -142,7 +145,7 @@ impl GuiApp {
         }
         match command {
             MenuCommand::Load => self.load(),
-            MenuCommand::Save => self.save(),
+            MenuCommand::Save | MenuCommand::SaveAs => self.save(),
             MenuCommand::ExportPng => self.export_png(),
             MenuCommand::Undo => self.undo(),
             MenuCommand::Redo => self.redo(),

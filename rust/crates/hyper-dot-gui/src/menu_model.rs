@@ -21,6 +21,7 @@ pub enum MenuTitle {
 ///    フィールド: [
 ///   Load: 読込（作品の読み込み）,
 ///   Save: 保存（作品の保存）,
+///   SaveAs: 名前を付けて保存（保存先のパス欄を使う既存の保存を呼ぶ）,
 ///   ExportPng: PNG書き出し,
 ///   Undo: 元に戻す（取り消し）,
 ///   Redo: やり直す
@@ -32,6 +33,7 @@ pub enum MenuTitle {
 pub enum MenuCommand {
     Load,
     Save,
+    SaveAs,
     ExportPng,
     Undo,
     Redo,
@@ -73,7 +75,7 @@ pub struct MenuGroup {
     pub items: &'static [MenuItem],
 }
 
-// ファイル (F) の項目。Rust版にない処理（新規作品・画像の読込・名前を付けて保存・最近使った作品・作品のリセット）は、既存の処理がないため含めない。
+// ファイル (F) の項目。Rust版にない処理（新規作品・画像の読込・最近使った作品）は、既存の処理がないため含めない。
 const FILE_ITEMS: &[MenuItem] = &[
     MenuItem {
         label: "プロジェクトを読み込む",
@@ -84,6 +86,11 @@ const FILE_ITEMS: &[MenuItem] = &[
         label: "プロジェクトを保存",
         key: 'S',
         command: MenuCommand::Save,
+    },
+    MenuItem {
+        label: "名前を付けて保存",
+        key: 'A',
+        command: MenuCommand::SaveAs,
     },
     MenuItem {
         label: "PNGを保存",
@@ -461,6 +468,26 @@ mod tests {
             keys.dedup();
             assert_eq!(before, keys.len(), "{}", group.label);
         }
+    }
+
+    ///  {
+    ///    責務: [file_group_has_save_as_and_reset: ファイル (F) に 名前を付けて保存 (A) が入っていることを確かめる]
+    ///    処理: [ファイルの項目の表に表示名・文字・処理の組があるかを調べ、Alt＋Fで開き、Aで実行できることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [違えばテストが失敗する]
+    /// }
+    #[test]
+    fn file_group_has_save_as() {
+        let file = group_for(MenuTitle::File);
+        assert!(file.items.contains(&MenuItem {
+            label: "名前を付けて保存",
+            key: 'A',
+            command: MenuCommand::SaveAs,
+        }));
+        let mut state = MenuState::default();
+        assert!(state.alt_letter('F'));
+        assert_eq!(state.plain_letter('a'), Step::Run(MenuCommand::SaveAs));
     }
 
     ///  {
