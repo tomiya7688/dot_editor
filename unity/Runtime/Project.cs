@@ -4,9 +4,9 @@ using System.Collections.Generic;
 namespace HyperDot
 {
     // {
-    //   責務: [Project: レイヤー付きの作品。作成・描画・取り消し/やり直し・JSON v2の読書きを、C#だけで受け持つ]
-    //   フィールド: [Width/Height: 解像度, ActiveLayer: 描画先レイヤー名, LayerNames: 合成順（下から上）のレイヤー名]
-    //   補足: [Python版（pixel_layers）のversion 2 JSONと互換。分割画素（retained_splits）の編集は未対応で、読み込み時は表示用のpixelsだけを使う]
+    //   責務: [Project: レイヤー付きの作品。作成・描画・分割・取り消し/やり直し・JSON v2の読書き・PNG書出を、C#だけで受け持つ（Python版pixel_layersの移植）]
+    //   フィールド: [Width/Height: 解像度, ActiveLayer: 描画先レイヤー名, LayerNames: 合成順（下から上）のレイヤー名, MaxPixels: 保持画素数の合計上限]
+    //   補足: [Python版のversion 2 JSONと互換（分割・保持細部を含む）。PNGは通常のPNG（dtEd付きの完成絵形式は未対応）]
     // }
     public sealed class Project
     {
@@ -14,22 +14,24 @@ namespace HyperDot
         public const long MaxPixels = 33177600;
         public const int MaxLayers = 256;
         public const string DefaultLayerName = "背景";
+        // 設定の既定値（4160 MiB）を画素数にした合計上限。Python版のDEFAULT_MAX_PIXELSと同じ。
+        public const long DefaultMaxPixels = 4160L * 262144L;
         const int MaxHistory = 1000;
 
         sealed class Layer
         {
             public string Name;
             public bool Visible = true;
-            public Rgba[] Pixels;
+            public PixelCanvas Canvas;
         }
 
         interface IEdit { void Undo(Project p); void Redo(Project p); }
 
-        sealed class PaintEdit : IEdit
+        sealed class CanvasEdit : IEdit
         {
-            public Layer Target; public int Index; public Rgba Before, After;
-            public void Undo(Project p) { Target.Pixels[Index] = Before; }
-            public void Redo(Project p) { Target.Pixels[Index] = After; }
+            public PixelCanvas Canvas; public CanvasState Before, After;
+            public void Undo(Project p) { Canvas.Restore(Before); }
+            public void Redo(Project p) { Canvas.Restore(After); }
         }
 
         sealed class AddLayerEdit : IEdit
@@ -53,18 +55,20 @@ namespace HyperDot
         public int Width { get; private set; }
         public int Height { get; private set; }
         public string ActiveLayer { get; private set; }
+        public long MaxStoredPixels { get; }
 
         // {
         //   責務: [Project: 背景レイヤー1枚の空の作品を作る]
-        //   引数: [width/height: 1..8192、総画素数は33,177,600以下]
+        //   引数: [width/height: 1..8192、総画素数は33,177,600以下, maxPixels: 保持画素数の合計上限]
         //   エラー: [ArgumentException（寸法不正）]
         // }
-        public Project(int width, int height)
+        public Project(int width, int height, long maxPixels = DefaultMaxPixels)
         {
             CheckSize(width, height);
             Width = width;
             Height = height;
-            layers.Add(NewLayer(DefaultLayerName));
+            MaxStoredPixels = maxPixels;
+            layers.Add(new Layer { Name = DefaultLayerName, Canvas = new PixelCanvas(width, height) });
             ActiveLayer = DefaultLayerName;
         }
 
@@ -75,8 +79,6 @@ namespace HyperDot
             if ((long)w * h > MaxPixels)
                 throw new ArgumentException("resolution must contain at most " + MaxPixels + " pixels");
         }
-
-        Layer NewLayer(string name) => new Layer { Name = name, Pixels = new Rgba[Width * Height] };
 
         public IReadOnlyList<string> LayerNames
         {
@@ -94,11 +96,19 @@ namespace HyperDot
             throw new ArgumentException("layer not found: " + name);
         }
 
-        int IndexOf(int x, int y)
+        PixelCanvas Active => Find(ActiveLayer).Canvas;
+
+        // 全レイヤーの保持画素数の合計。
+        long StoredPixels()
         {
-            if (x < 0 || x >= Width || y < 0 || y >= Height)
-                throw new ArgumentOutOfRangeException(x < 0 || x >= Width ? "x" : "y");
-            return y * Width + x;
+            long n = 0;
+            foreach (var l in layers) n += l.Canvas.StoredPixels();
+            return n;
+        }
+
+        void CheckBudget(long needed)
+        {
+            if (needed > MaxStoredPixels) throw new PixelBudgetExceededException(needed, MaxStoredPixels);
         }
 
         void Record(IEdit e)
@@ -108,9 +118,26 @@ namespace HyperDot
             redoStack.Clear();
         }
 
+        // 選択中レイヤーへの編集を1回分として履歴に記録する。変化が無ければ記録しない。
+        bool EditActive(Func<PixelCanvas, bool> op)
+        {
+            var c = Active;
+            var before = c.Capture();
+            long storedBefore = StoredPixels();
+            if (!op(c)) return false;
+            if (StoredPixels() > MaxStoredPixels && StoredPixels() > storedBefore)
+            {
+                long needed = StoredPixels();
+                c.Restore(before);
+                throw new PixelBudgetExceededException(needed, MaxStoredPixels);
+            }
+            Record(new CanvasEdit { Canvas = c, Before = before, After = c.Capture() });
+            return true;
+        }
+
         // {
         //   責務: [AddLayer: 最上層に空のレイヤーを足して選択する。取り消せる]
-        //   エラー: [ArgumentException（空名・重複・256層超過）]
+        //   エラー: [ArgumentException（空名・重複・256層超過）, PixelBudgetExceededException（合計画素数の上限）]
         // }
         public void AddLayer(string name)
         {
@@ -118,7 +145,8 @@ namespace HyperDot
             string clean = name.Trim();
             foreach (var l in layers) if (l.Name == clean) throw new ArgumentException("layer already exists: " + clean);
             if (layers.Count >= MaxLayers) throw new ArgumentException("too many layers");
-            var layer = NewLayer(clean);
+            CheckBudget(StoredPixels() + (long)Width * Height);
+            var layer = new Layer { Name = clean, Canvas = new PixelCanvas(Width, Height) };
             var edit = new AddLayerEdit { Added = layer, PreviousActive = ActiveLayer };
             layers.Add(layer);
             ActiveLayer = clean;
@@ -141,54 +169,74 @@ namespace HyperDot
         public bool IsLayerVisible(string name) => Find(name).Visible;
 
         // {
-        //   責務: [Paint: 選択中レイヤーの1画素を指定色にする]
+        //   責務: [Paint: 選択中レイヤーの親画素1つを指定色にする]
         //   戻り値: [画素が変わればtrue（同じ色なら履歴も積まない）]
-        //   エラー: [ArgumentOutOfRangeException（座標が範囲外）]
         // }
-        public bool Paint(int x, int y, Rgba color)
+        public bool Paint(int x, int y, Rgba color, DetailPolicy policy = DetailPolicy.Preserve) =>
+            EditActive(c => c.Paint(x, y, color, policy));
+
+        // {
+        //   責務: [Erase: 選択中レイヤーの親画素1つを透明にする]
+        // }
+        public bool Erase(int x, int y, DetailPolicy policy = DetailPolicy.Preserve) => Paint(x, y, Rgba.Transparent, policy);
+
+        // {
+        //   責務: [PaintChild: 分割済みセルの子画素(cx,cy)を指定色にする]
+        //   エラー: [InvalidOperationException（分割セルでない）, ArgumentOutOfRangeException（子座標）]
+        // }
+        public bool PaintChild(int x, int y, int cx, int cy, Rgba color, DetailPolicy policy = DetailPolicy.Preserve) =>
+            EditActive(c => c.PaintChild(x, y, cx, cy, color, policy));
+
+        // {
+        //   責務: [SplitCell: セルを2x2の子画素へ分割する]
+        // }
+        public bool SplitCell(int x, int y) => EditActive(c => c.SplitCell(x, y));
+
+        // {
+        //   責務: [SplitRegion: 矩形内のセルをまとめて分割する（1回の取り消し単位）]
+        //   戻り値: [新たに分割した数]
+        // }
+        public int SplitRegion(int x, int y, int w, int h)
         {
-            var l = Find(ActiveLayer);
-            int i = IndexOf(x, y);
-            // 完全透明は表現を一つにそろえる（Python版と同じく透明は(0,0,0,0)）。
-            if (color.A == 0) color = Rgba.Transparent;
-            if (l.Pixels[i] == color) return false;
-            Record(new PaintEdit { Target = l, Index = i, Before = l.Pixels[i], After = color });
-            l.Pixels[i] = color;
-            return true;
+            int n = 0;
+            EditActive(c => { n = c.SplitRegion(x, y, w, h); return n > 0; });
+            return n;
         }
 
         // {
-        //   責務: [Erase: 選択中レイヤーの1画素を透明にする]
-        //   戻り値: [画素が変わればtrue]
+        //   責務: [CollapseCell: 分割を閉じる。discardDetailなら細部も捨てる]
         // }
-        public bool Erase(int x, int y) => Paint(x, y, Rgba.Transparent);
+        public bool CollapseCell(int x, int y, bool discardDetail) => EditActive(c => c.CollapseCell(x, y, discardDetail));
 
-        public Rgba Sample(int x, int y) => Find(ActiveLayer).Pixels[IndexOf(x, y)];
+        public bool IsSplit(int x, int y) => Active.IsSplit(x, y);
 
-        public Rgba SampleLayer(string name, int x, int y) => Find(name).Pixels[IndexOf(x, y)];
+        public bool HasDetailAt(int x, int y) => Active.HasDetailAt(x, y);
+
+        public Rgba Sample(int x, int y) => Active.Sample(x, y);
+
+        public Rgba SampleChild(int x, int y, int cx, int cy) => Active.SampleChild(x, y, cx, cy);
+
+        public Rgba SampleLayer(string name, int x, int y) => Find(name).Canvas.Sample(x, y);
+
+        // 下の色の上に上の色を重ねる（通常のアルファ合成。8ビットに丸める）。
+        static Rgba Over(Rgba below, Rgba above)
+        {
+            double sa = above.A / 255.0, ba = below.A / 255.0;
+            double oa = sa + ba * (1 - sa);
+            if (oa <= 0) return Rgba.Transparent;
+            byte Ch(byte s, byte b) => (byte)Math.Round((s * sa + b * ba * (1 - sa)) / oa);
+            return new Rgba(Ch(above.R, below.R), Ch(above.G, below.G), Ch(above.B, below.B), (byte)Math.Round(oa * 255));
+        }
 
         // {
-        //   責務: [Composite: 表示中のレイヤーを下から順にアルファ合成した1画素を返す]
-        //   補足: [通常の「上に重ねる」合成（非乗算）。結果が透明なら(0,0,0,0)]
+        //   責務: [Composite: 表示中のレイヤーを下から順に合成した、親画素1つの色を返す]
         // }
         public Rgba Composite(int x, int y)
         {
-            int i = IndexOf(x, y);
-            double r = 0, g = 0, b = 0, a = 0;
+            var acc = Rgba.Transparent;
             foreach (var l in layers)
-            {
-                if (!l.Visible) continue;
-                Rgba s = l.Pixels[i];
-                double sa = s.A / 255.0;
-                double oa = sa + a * (1 - sa);
-                if (oa <= 0) continue;
-                r = (s.R * sa + r * a * (1 - sa)) / oa;
-                g = (s.G * sa + g * a * (1 - sa)) / oa;
-                b = (s.B * sa + b * a * (1 - sa)) / oa;
-                a = oa;
-            }
-            if (a <= 0) return Rgba.Transparent;
-            return new Rgba((byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(b), (byte)Math.Round(a * 255));
+                if (l.Visible) acc = Over(acc, l.Canvas.Sample(x, y));
+            return acc;
         }
 
         // {
@@ -220,8 +268,49 @@ namespace HyperDot
         }
 
         // {
-        //   責務: [ToJson: 作品をPython版互換のJSON v2文字列にする]
-        //   処理: [各層をpixels（行の配列）と、全面1枚のretained_field・空のretained_splitsで書き出す。編集履歴は含めない]
+        //   責務: [ExportPng: 表示中のレイヤーを合成し、ネイティブ解像度（展開した分割があれば2倍）のPNGにする]
+        //   戻り値: [PNGのバイト列]
+        // }
+        public byte[] ExportPng()
+        {
+            int tw = Width, th = Height;
+            foreach (var l in layers)
+            {
+                var n = l.Canvas.NativeSize();
+                tw = Math.Max(tw, n.Item1); th = Math.Max(th, n.Item2);
+            }
+            var acc = new Rgba[tw * th];
+            foreach (var l in layers)
+            {
+                if (!l.Visible) continue;
+                var n = l.Canvas.NativeSize();
+                var px = l.Canvas.RenderNative();
+                for (int y = 0; y < th; y++)
+                    for (int x = 0; x < tw; x++)
+                        acc[y * tw + x] = Over(acc[y * tw + x], px[(y * n.Item2 / th) * n.Item1 + x * n.Item1 / tw]);
+            }
+            return PngWriter.Encode(acc, tw, th);
+        }
+
+        // {
+        //   責務: [ExportPng: 保持細部を指定解像度へ直接投影して合成したPNGにする]
+        //   エラー: [ArgumentException（寸法が範囲外）]
+        // }
+        public byte[] ExportPng(int width, int height)
+        {
+            CheckSize(width, height);
+            var acc = new Rgba[width * height];
+            foreach (var l in layers)
+            {
+                if (!l.Visible) continue;
+                var px = l.Canvas.RenderResolution(width, height);
+                for (int i = 0; i < acc.Length; i++) acc[i] = Over(acc[i], px[i]);
+            }
+            return PngWriter.Encode(acc, width, height);
+        }
+
+        // {
+        //   責務: [ToJson: 作品をPython版互換のJSON v2文字列にする（分割・保持細部を含む。編集履歴は含めない）]
         //   戻り値: [JSON文字列]
         // }
         public string ToJson()
@@ -233,7 +322,7 @@ namespace HyperDot
                 {
                     ["name"] = l.Name,
                     ["visible"] = l.Visible,
-                    ["source"] = LayerSource(l),
+                    ["source"] = l.Canvas.ToSource(),
                 });
             }
             return MiniJson.Serialize(new Dictionary<string, object>
@@ -246,36 +335,6 @@ namespace HyperDot
             });
         }
 
-        object LayerSource(Layer l)
-        {
-            var rows = new List<object>();
-            for (int y = 0; y < Height; y++)
-            {
-                var row = new List<object>();
-                for (int x = 0; x < Width; x++) row.Add(l.Pixels[y * Width + x].Encode());
-                rows.Add(row);
-            }
-            object Frac(long n, long d) => new List<object> { n, d };
-            var whole = new List<object> { Frac(0, 1), Frac(0, 1), Frac(1, 1), Frac(1, 1) };
-            var tile = new Dictionary<string, object>
-            {
-                ["clip"] = whole,
-                ["extent"] = whole,
-                ["resolution"] = new List<object> { (long)Width, (long)Height },
-                ["pixels"] = rows,
-                ["offset"] = new List<object> { 0L, 0L, 0L, 0L },
-            };
-            return new Dictionary<string, object>
-            {
-                ["version"] = 2L,
-                ["canvas_size"] = (long)Width,
-                ["resolution"] = new List<object> { (long)Width, (long)Height },
-                ["pixels"] = rows,
-                ["retained_field"] = new List<object> { tile },
-                ["retained_splits"] = new List<object>(),
-            };
-        }
-
         static long AsInt(object v, string what)
         {
             if (v is long l) return l;
@@ -284,12 +343,12 @@ namespace HyperDot
 
         // {
         //   責務: [FromJson: version 1または2の作品JSONから作品を復元する]
-        //   処理: [形式・層数(1..256)・名前の重複と空名・表示フラグ・全層の解像度一致・active_layerの実在・色の書式を検証する。履歴は空]
-        //   引数: [json: 作品JSON]
+        //   処理: [形式・層数(1..256)・名前の重複と空名・表示フラグ・全層の解像度一致・active_layerの実在を検証する。各層は画像を作る前に、宣言された保持画素数で合計上限を判定する。履歴は空]
+        //   引数: [json: 作品JSON, maxPixels: 保持画素数の合計上限]
         //   戻り値: [復元した作品]
-        //   エラー: [FormatException（不正な形式）]
+        //   エラー: [FormatException（不正な形式）, PixelBudgetExceededException（上限超過）]
         // }
-        public static Project FromJson(string json)
+        public static Project FromJson(string json, long maxPixels = DefaultMaxPixels)
         {
             var root = MiniJson.Parse(json) as Dictionary<string, object>;
             if (root == null) throw new FormatException("layered project must be a JSON object");
@@ -299,8 +358,10 @@ namespace HyperDot
             if (entries == null || entries.Count < 1 || entries.Count > MaxLayers)
                 throw new FormatException("layer source must contain 1..256 layers");
 
-            Project project = null;
+            var loaded = new List<Layer>();
             var seen = new HashSet<string>();
+            long stored = 0;
+            int w = 0, h = 0;
             foreach (var entryObj in entries)
             {
                 var entry = entryObj as Dictionary<string, object>;
@@ -314,51 +375,37 @@ namespace HyperDot
                     if (!(vis is bool vb)) throw new FormatException("layer visible must be a boolean");
                     visible = vb;
                 }
-                var src = entry.TryGetValue("source", out var so) ? so as Dictionary<string, object> : null;
-                if (src == null) throw new FormatException("invalid layer source");
-                var rowsObj = src.TryGetValue("pixels", out var po) ? po as List<object> : null;
-                if (rowsObj == null || rowsObj.Count == 0) throw new FormatException("pixel source dimensions do not match resolution");
-                int h = rowsObj.Count;
-                var first = rowsObj[0] as List<object>;
-                if (first == null || first.Count == 0) throw new FormatException("pixel source dimensions do not match resolution");
-                int w = first.Count;
-                try { CheckSize(w, h); }
-                catch (ArgumentException e) { throw new FormatException(e.Message); }
-                if (src.TryGetValue("resolution", out var ro))
-                {
-                    var rl = ro as List<object>;
-                    if (rl == null || rl.Count != 2 || AsInt(rl[0], "resolution") != w || AsInt(rl[1], "resolution") != h)
-                        throw new FormatException("layer resolution does not match pixels");
-                }
-                if (project == null) { project = new Project(w, h); project.layers.Clear(); }
-                else if (project.Width != w || project.Height != h)
+                entry.TryGetValue("source", out var src);
+                var srcDict = src as Dictionary<string, object>;
+                // 画像を作る前に、宣言された保持画素数で上限を確かめる。
+                long declared = srcDict != null && srcDict.TryGetValue("retained_field", out var rf) ? ResolutionField.DeclaredStoredPixels(rf) : 0;
+                if (stored + declared > maxPixels) throw new PixelBudgetExceededException(stored + declared, maxPixels);
+                var canvas = PixelCanvas.FromSource(src);
+                if (loaded.Count == 0) { w = canvas.Width; h = canvas.Height; }
+                else if (canvas.Width != w || canvas.Height != h)
                     throw new FormatException("all layers must use the same canvas size and resolution");
-
-                var layer = project.NewLayer(name);
-                layer.Visible = visible;
-                for (int y = 0; y < h; y++)
-                {
-                    var row = rowsObj[y] as List<object>;
-                    if (row == null || row.Count != w) throw new FormatException("pixel source dimensions do not match resolution");
-                    for (int x = 0; x < w; x++) layer.Pixels[y * w + x] = Rgba.Decode(row[x]);
-                }
-                project.layers.Add(layer);
+                stored += canvas.StoredPixels();
+                if (stored > maxPixels) throw new PixelBudgetExceededException(stored, maxPixels);
+                loaded.Add(new Layer { Name = name, Visible = visible, Canvas = canvas });
             }
 
-            if (root.TryGetValue("canvas_size", out var cs) && cs != null && AsInt(cs, "canvas_size") != project.Width)
+            if (root.TryGetValue("canvas_size", out var cs) && cs != null && AsInt(cs, "canvas_size") != w)
                 throw new FormatException("layered canvas_size does not match layer size");
             if (version == 2)
             {
                 var rl = root.TryGetValue("resolution", out var ro) ? ro as List<object> : null;
-                if (rl == null || rl.Count != 2 || AsInt(rl[0], "resolution") != project.Width || AsInt(rl[1], "resolution") != project.Height)
+                if (rl == null || rl.Count != 2 || AsInt(rl[0], "resolution") != w || AsInt(rl[1], "resolution") != h)
                     throw new FormatException("layered resolution does not match layer resolution");
             }
-            string active = project.layers[0].Name;
+            string active = loaded[0].Name;
             if (root.TryGetValue("active_layer", out var ao))
             {
                 active = ao as string;
                 if (active == null || !seen.Contains(active)) throw new FormatException("active_layer must reference an existing layer");
             }
+            var project = new Project(w, h, maxPixels);
+            project.layers.Clear();
+            project.layers.AddRange(loaded);
             project.ActiveLayer = active;
             return project;
         }

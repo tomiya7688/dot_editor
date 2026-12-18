@@ -35,7 +35,8 @@ namespace HyperDot.Tests
             Assert.True(p.Paint(1, 1, Red));
             Assert.Equal(Red, p.Sample(1, 1));
             Assert.False(p.Paint(1, 1, Red));
-            Assert.Throws<ArgumentOutOfRangeException>(() => p.Paint(2, 0, Red));
+            Assert.False(p.Paint(2, 0, Red));
+            Assert.Throws<ArgumentOutOfRangeException>(() => p.Sample(2, 0));
         }
 
         [Fact]
@@ -131,7 +132,7 @@ namespace HyperDot.Tests
         [Fact]
         public void FromJsonReadsPythonOutput()
         {
-            const string json = "{\"version\": 2, \"canvas_size\": 2, \"resolution\": [2, 2], \"active_layer\": \"\\u80cc\\u666f\", \"layers\": [{\"name\": \"\\u80cc\\u666f\", \"visible\": true, \"source\": {\"version\": 2, \"canvas_size\": 2, \"resolution\": [2, 2], \"pixels\": [[null, null], [null, \"#FF0000\"]], \"retained_field\": [], \"retained_splits\": []}}]}";
+            const string json = "{\"version\": 2, \"canvas_size\": 2, \"resolution\": [2, 2], \"active_layer\": \"\\u80cc\\u666f\", \"layers\": [{\"name\": \"\\u80cc\\u666f\", \"visible\": true, \"source\": {\"version\": 2, \"canvas_size\": 2, \"resolution\": [2, 2], \"pixels\": [[null, null], [null, \"#FF0000\"]], \"retained_field\": [{\"clip\": [[0, 1], [0, 1], [1, 1], [1, 1]], \"extent\": [[0, 1], [0, 1], [1, 1], [1, 1]], \"resolution\": [2, 2], \"pixels\": [[null, null], [null, \"#FF0000\"]], \"offset\": [0, 0, 0, 0]}], \"retained_splits\": []}}]}";
             var p = Project.FromJson(json);
             Assert.Equal(Red, p.Sample(1, 1));
             Assert.Equal("背景", p.ActiveLayer);
@@ -151,7 +152,7 @@ namespace HyperDot.Tests
         public void BadColorAndDuplicateLayerAreRejected()
         {
             const string head = "{\"version\":2,\"canvas_size\":1,\"resolution\":[1,1],\"active_layer\":\"a\",\"layers\":[";
-            string layer(string c) => "{\"name\":\"a\",\"visible\":true,\"source\":{\"version\":2,\"canvas_size\":1,\"resolution\":[1,1],\"pixels\":[[" + c + "]]}}";
+            string layer(string c) => "{\"name\":\"a\",\"visible\":true,\"source\":{\"version\":2,\"canvas_size\":1,\"resolution\":[1,1],\"pixels\":[[" + c + "]],\"retained_field\":[{\"clip\":[[0,1],[0,1],[1,1],[1,1]],\"extent\":[[0,1],[0,1],[1,1],[1,1]],\"resolution\":[1,1],\"pixels\":[[" + c + "]],\"offset\":[0,0,0,0]}],\"retained_splits\":[]}}";
             Assert.Throws<FormatException>(() => Project.FromJson(head + layer("\"red\"") + "]}"));
             Assert.Throws<FormatException>(() => Project.FromJson(head + layer("null") + "," + layer("null") + "]}"));
         }
