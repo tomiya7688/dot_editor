@@ -37,6 +37,18 @@ int32_t hd_doc_erase(HdDoc *doc, uint32_t x, uint32_t y);
 int32_t hd_doc_undo(HdDoc *doc);
 int32_t hd_doc_redo(HdDoc *doc);
 
+/* レイヤー（name は NUL 終端 UTF-8）。remove の name は NULL で選択中。戻り値 1=成功, 負=エラー。 */
+uint32_t hd_doc_layer_count(const HdDoc *doc);
+int32_t hd_doc_add_layer(HdDoc *doc, const char *name);
+int32_t hd_doc_remove_layer(HdDoc *doc, const char *name);
+int32_t hd_doc_select_layer(HdDoc *doc, const char *name);
+int32_t hd_doc_set_layer_visible(HdDoc *doc, const char *name, int32_t visible);
+
+/* 選択中レイヤーの塗りつぶしと、論理解像度の変更。戻り値は編集と同じ。 */
+int32_t hd_doc_fill(HdDoc *doc, uint32_t x, uint32_t y,
+                    uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+int32_t hd_doc_set_resolution(HdDoc *doc, uint32_t width, uint32_t height);
+
 /* 合成結果を RGBA8 で out へ書く。cap は 幅*高さ*4 以上。0=成功, 負=エラー。 */
 int32_t hd_doc_render_rgba(const HdDoc *doc, uint8_t *out, size_t cap);
 

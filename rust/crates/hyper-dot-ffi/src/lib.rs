@@ -509,3 +509,208 @@ pub unsafe extern "C" fn hd_doc_render_rgba(doc: *const HdDoc, out: *mut u8, cap
     }
     HD_OK
 }
+
+/// {
+///   責務: [read_name: NUL終端のUTF-8名前を読む]
+///   処理: [
+///     1: NULLを検査する
+///     2: UTF-8として解釈する
+///   ]
+///   引数: [
+///     name: NUL終端文字列
+///   ]
+///   戻り値: [名前。NULLやUTF-8不正ならエラーコード]
+///   補足: [安全条件: nameはNUL終端の有効な文字列を指すこと]
+/// }
+unsafe fn read_name<'a>(name: *const c_char) -> Result<&'a str, i32> {
+    if name.is_null() {
+        set_error("null pointer");
+        return Err(HD_ERR_NULL);
+    }
+    unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_str()
+        .map_err(|_| {
+            set_error("invalid utf-8");
+            HD_ERR_ARG
+        })
+}
+
+/// {
+///   責務: [hd_doc_layer_count: レイヤー数を返す]
+///   処理: [
+///     1: ハンドルを検査して名前一覧の数を返す
+///   ]
+///   引数: [
+///     doc: ハンドル
+///   ]
+///   戻り値: [レイヤー数。docがNULLなら0]
+///   補足: [安全条件: docは有効なハンドルかNULL]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_layer_count(doc: *const HdDoc) -> u32 {
+    unsafe { doc.as_ref() }.map_or(0, |d| d.canvas.layer_names().len() as u32)
+}
+
+/// {
+///   責務: [hd_doc_add_layer: 名前付きの空レイヤーを追加する]
+///   処理: [
+///     1: 名前を読む
+///     2: Coreのadd_layerを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     name: NUL終端のUTF-8名
+///   ]
+///   戻り値: [1=追加, 負=エラー（重複名など）]
+///   補足: [安全条件: docは有効なハンドルかNULL、nameはNUL終端文字列]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_add_layer(doc: *mut HdDoc, name: *const c_char) -> i32 {
+    let name = match unsafe { read_name(name) } {
+        Ok(n) => n,
+        Err(code) => return code,
+    };
+    with_doc(doc, |c| {
+        c.add_layer(name).map(|()| true).map_err(|e| e.to_string())
+    })
+}
+
+/// {
+///   責務: [hd_doc_remove_layer: 名前のレイヤーを削除する。nameがNULLなら選択中]
+///   処理: [
+///     1: 名前を読む（NULLは選択中を表す）
+///     2: Coreのremove_layerを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     name: NUL終端のUTF-8名、または選択中を表すNULL
+///   ]
+///   戻り値: [1=削除, 負=エラー（最後の1枚など）]
+///   補足: [安全条件: docは有効なハンドルかNULL、nameはNULLかNUL終端文字列]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_remove_layer(doc: *mut HdDoc, name: *const c_char) -> i32 {
+    let name = if name.is_null() {
+        None
+    } else {
+        match unsafe { read_name(name) } {
+            Ok(n) => Some(n),
+            Err(code) => return code,
+        }
+    };
+    with_doc(doc, |c| {
+        c.remove_layer(name)
+            .map(|()| true)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// {
+///   責務: [hd_doc_select_layer: 編集対象のレイヤーを選ぶ]
+///   処理: [
+///     1: 名前を読む
+///     2: Coreのselect_layerを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     name: NUL終端のUTF-8名
+///   ]
+///   戻り値: [1=選択, 負=エラー]
+///   補足: [安全条件: docは有効なハンドルかNULL、nameはNUL終端文字列]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_select_layer(doc: *mut HdDoc, name: *const c_char) -> i32 {
+    let name = match unsafe { read_name(name) } {
+        Ok(n) => n,
+        Err(code) => return code,
+    };
+    with_doc(doc, |c| {
+        c.select_layer(name)
+            .map(|()| true)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// {
+///   責務: [hd_doc_set_layer_visible: レイヤーの表示・非表示を切り替える]
+///   処理: [
+///     1: 名前を読む
+///     2: Coreのset_layer_visibilityを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     name: NUL終端のUTF-8名
+///     visible: 0以外で表示
+///   ]
+///   戻り値: [1=変更あり, 0=変更なし, 負=エラー]
+///   補足: [安全条件: docは有効なハンドルかNULL、nameはNUL終端文字列]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_set_layer_visible(
+    doc: *mut HdDoc,
+    name: *const c_char,
+    visible: i32,
+) -> i32 {
+    let name = match unsafe { read_name(name) } {
+        Ok(n) => n,
+        Err(code) => return code,
+    };
+    with_doc(doc, |c| {
+        c.set_layer_visibility(visible != 0, Some(name))
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// {
+///   責務: [hd_doc_fill: 選択中レイヤーの連続領域を塗りつぶす]
+///   処理: [
+///     1: 座標を検査する
+///     2: Coreのfillを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     x/y: 起点座標
+///     r/g/b/a: 色
+///   ]
+///   戻り値: [1=変更あり, 0=変更なし, 負=エラー]
+///   補足: [安全条件: docは有効なハンドルかNULL]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_fill(
+    doc: *mut HdDoc,
+    x: u32,
+    y: u32,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+) -> i32 {
+    with_doc(doc, |c| {
+        check_bounds(c, x, y)?;
+        c.fill(x, y, [r, g, b, a], DetailPolicy::Preserve)
+            .map(|n| n > 0)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// {
+///   責務: [hd_doc_set_resolution: 論理解像度を変える]
+///   処理: [
+///     1: 解像度を検査する
+///     2: Coreのset_resolutionを呼ぶ
+///   ]
+///   引数: [
+///     doc: ハンドル
+///     width/height: 新しい幅と高さ
+///   ]
+///   戻り値: [1=変更あり, 0=変更なし, 負=エラー]
+///   補足: [安全条件: docは有効なハンドルかNULL]
+/// }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hd_doc_set_resolution(doc: *mut HdDoc, width: u32, height: u32) -> i32 {
+    with_doc(doc, |c| {
+        let res = Resolution::new(width, height).map_err(|e| format!("{e:?}"))?;
+        c.set_resolution(res, DetailPolicy::Preserve)
+            .map_err(|e| e.to_string())
+    })
+}

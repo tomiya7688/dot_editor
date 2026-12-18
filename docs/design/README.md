@@ -33,7 +33,7 @@
 | #181 計測 | 8Kの計測結果（基準値・作業データJSON・1点描画の応答） | [8K計測の結果](canvas-size-8k-measurements.md) | 計測済み |
 | #223 | 8Kの1点描画が遅い。履歴の保存を差分方式にし、履歴のメモリ上限を持つ | [履歴を差分で持つ設計](history-diff.md) | 設計案（実装なし。未決あり） |
 | #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計案（組み込みライブラリは実装済み） |
-| #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | 設計案 |
+| #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | C ABIの核は実装済み・部品は設計案 |
 | #198 | タブレット・スマホ版（Android先行、iOS後。Godot版の書き出しを前提） | [タブレット・スマホ版の設計](mobile-version.md) | 設計案 |
 | #26 〜 #30 | GUIのキーボード操作 | [キーボード操作](keyboard-operation.md) | 一部実装（#26〜#29は実装済み。#30のWindows実機確認K1〜K10は未実施） |
 | #67 | 軽量GUIとオフラインヘルプ | [軽量GUI](lightweight-gui.md)、[画面の操作仕様](../ユーザー操作インターフェース仕様.md) | 一部実装（ヘルプ (H)、保存確認、最近使った作品、固定のボタン列、題名の未保存マーク。画面構成の再編、DPI別の確認は未実装） |

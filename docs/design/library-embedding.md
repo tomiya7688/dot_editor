@@ -1,11 +1,11 @@
 # 組み込みライブラリ（C ABI・Python・Unity・Godot）の設計
 
 > 目的: Dot Editor の Rust Core を、他のソフトウェアから呼べる共有ライブラリ（C ABI）として公開し、その上に Python・Unity（C#）・Godot の部品を置く方式を決める。対象Issueは #197。
-> 状態: 設計案
-> 最終確認日: 2026-12-14
+> 状態: C ABI の核は実装済み（`rust/crates/hyper-dot-ffi`）。Python・Unity・Godot の部品は設計案
+> 最終確認日: 2026-12-18
 > 関連: [CLI契約](../CLI契約.md)、[機能対等とRust版GUI](gui-parity.md)、[画像形式の対応](image-formats.md)、[リリース配布](release-distribution.md)、[ブラウザ版](web-version.md)、[モバイル版](mobile-version.md)
 
-対象: [Issue #197](https://github.com/tomiya7688/dot_editor/issues/197)。この文書は設計のみです。実装・計測はまだ行っていません。
+対象: [Issue #197](https://github.com/tomiya7688/dot_editor/issues/197)。C ABI の核は `rust/crates/hyper-dot-ffi` に実装済みです（下の「実装済みの範囲」）。各環境の部品と計測は未実装です。
 
 ## 要約
 
@@ -37,6 +37,21 @@ Rust Core（`hyper-dot-core`）を、**C ABI の共有ライブラリ**として
 
 要点: Core は安全なRustだけで書かれています。C ABI は別のクレートに分け、そこだけ `unsafe` を許す形にすると、Core の安全性の宣言を保てます。
 
+## 実装済みの範囲（hyper-dot-ffi）
+
+安全な Rust 本体とは別の成果物（共有・静的ライブラリ）です。`unsafe` を許すのはこの crate だけで、他の crate は `#![forbid(unsafe_code)]` のままです。ヘッダは手書きの `include/hyper_dot.h`、C の利用例は `examples/use_from_c.c` です。
+
+- 作品: 作成・解放・幅と高さ、JSON（UTF-8）の読込と書出、PNG書出、RGBA8の描画結果の取得
+- 画素: 描画・消去・塗りつぶし
+- 履歴: 取り消し・やり直し（呼び出し側の履歴に依らず、作品が持つ履歴を使う）
+- レイヤー: 追加・削除（NULL名は選択中）・選択・表示切替・数の取得
+- 解像度: 論理解像度の変更（2倍・半分は未公開）
+- エラー: 戻り値は 1=変更あり、0=変更なし、負=エラー（-1 NULL、-2 引数、-3 操作の失敗）。文は `hd_last_error`（スレッドごと）
+- 所有: 書出のバッファは `hd_buffer_free` で解放する
+- 自動試験: Rust側の結合試験に加え、`tests/abi.rs` が C コンパイラ（`cc`）でヘッダを `-Werror` で検査し、型サイズと定数を Rust と照合します（`cc` が無い環境では飛ばします）
+
+dtEd付きPNG、レイヤーの並び替え、画像の取込は未公開です。
+
 ## 2 公開する操作の範囲
 
 ### 2.1 初版（入るもの）
@@ -55,7 +70,7 @@ Rust Core（`hyper-dot-core`）を、**C ABI の共有ライブラリ**として
 
 ### 2.2 初版に入れないもの
 
-- レイヤーの追加・削除・並び替え（第2段階）
+- レイヤーの並び替え（第2段階。追加・削除・表示切替は実装済み）
 - 画像の取込（PNG読込は #148 の完了後）
 - 解像度の増減（2倍・半分）と、Undo・Redo の公開（呼び出し側の履歴の扱いを先に決める。未決事項 4）
 - ファイルを直接開く・保存する関数（呼び出し側がバイト列を持つ。ファイルの扱いは各環境の部品が行う）
