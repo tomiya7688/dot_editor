@@ -54,7 +54,7 @@
 ### 組み込み・プラットフォーム
 
 - [組み込みライブラリ（C ABI・Python・Unity・Godot）](design/library-embedding.md): Rust Coreを共有ライブラリとして公開する設計
-- [ブラウザ版（WebAssembly）](design/web-version.md): Rust版GUIをブラウザで動かす方式
+- [ブラウザ版（WebAssembly）](design/web-version.md): Rust版GUIをブラウザで動かす方式と、組み込みライブラリ hyper-dot-wasm の範囲
 - [タブレット・スマホ版](design/mobile-version.md): Android・iOS版の対象OS、作り方、初版の範囲
 
 ### 配布・品質・運用

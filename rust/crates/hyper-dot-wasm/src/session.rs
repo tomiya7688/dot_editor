@@ -147,6 +147,102 @@ impl Session {
     }
 
     /// {
+    ///   責務: [layer_names: レイヤー名を下から順に返す]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [self: 現在の値・状態]
+    ///   戻り値: [名前の一覧]
+    /// }
+    pub fn layer_names(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .doc
+            .layer_names()
+            .into_iter()
+            .map(String::from)
+            .collect())
+    }
+
+    /// {
+    ///   責務: [add_layer: 新しいレイヤーを追加する]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 新しい名前]
+    ///   戻り値: [なし、失敗ならエラー文字列]
+    /// }
+    pub fn add_layer(&mut self, name: &str) -> Result<(), String> {
+        self.doc.add_layer(name).map_err(err)
+    }
+
+    /// {
+    ///   責務: [select_layer: 編集対象のレイヤーを選ぶ]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 対象名]
+    ///   戻り値: [なし、無ければエラー文字列]
+    /// }
+    pub fn select_layer(&mut self, name: &str) -> Result<(), String> {
+        self.doc.select_layer(name).map_err(err)
+    }
+
+    /// {
+    ///   責務: [remove_layer: 指定レイヤーを削除する]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 対象名]
+    ///   戻り値: [なし、失敗ならエラー文字列]
+    /// }
+    pub fn remove_layer(&mut self, name: &str) -> Result<(), String> {
+        self.doc.remove_layer(Some(name)).map_err(err)
+    }
+
+    /// {
+    ///   責務: [set_layer_visible: レイヤーの表示を切り替える]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 対象名, visible: 表示するか]
+    ///   戻り値: [変更があればtrue]
+    /// }
+    pub fn set_layer_visible(&mut self, name: &str, visible: bool) -> Result<bool, String> {
+        self.doc
+            .set_layer_visibility(visible, Some(name))
+            .map_err(err)
+    }
+
+    /// {
+    ///   責務: [fill: 選択中レイヤーで同色の連続領域を塗りつぶす]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [x: 横, y: 縦, r: 赤, g: 緑, b: 青, a: 不透明度]
+    ///   戻り値: [対象にしたセル数]
+    /// }
+    pub fn fill(&mut self, x: u32, y: u32, r: u8, g: u8, b: u8, a: u8) -> Result<usize, String> {
+        self.doc
+            .fill(x, y, [r, g, b, a], DetailPolicy::Preserve)
+            .map_err(err)
+    }
+
+    /// {
+    ///   責務: [set_resolution: 作品の解像度を変える（細部は保持）]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [width: 新しい幅, height: 新しい高さ]
+    ///   戻り値: [変更があればtrue]
+    /// }
+    pub fn set_resolution(&mut self, width: u32, height: u32) -> Result<bool, String> {
+        let res = Resolution::new(width, height).map_err(err)?;
+        self.doc
+            .set_resolution(res, DetailPolicy::Preserve)
+            .map_err(err)
+    }
+
+    /// {
     ///   責務: [render_rgba: 合成結果を行優先のRGBAバイト列にする]
     ///   処理: [
     ///     1: 責務の内容を実行して結果を返す
@@ -263,5 +359,49 @@ mod tests {
     fn png_has_signature() {
         let s = Session::new(2, 2).unwrap();
         assert_eq!(&s.to_png().unwrap()[..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    /// {
+    ///   責務: [layers_add_hide_remove: レイヤーの追加・表示切替・削除を回帰検証する]
+    ///   処理: [
+    ///     1: レイヤーを追加し選択して塗り、非表示で描画から消えることを比べる
+    ///     2: 削除後の一覧を比べる
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし、不一致ならテストを失敗させる]
+    /// }
+    #[test]
+    fn layers_add_hide_remove() {
+        let mut s = Session::new(2, 2).unwrap();
+        let first = s.layer_names().unwrap();
+        assert_eq!(first.len(), 1);
+        s.add_layer("top").unwrap();
+        s.select_layer("top").unwrap();
+        s.paint(0, 0, 9, 9, 9, 255).unwrap();
+        assert_eq!(&s.render_rgba().unwrap()[0..4], &[9, 9, 9, 255]);
+        assert!(s.set_layer_visible("top", false).unwrap());
+        assert_eq!(&s.render_rgba().unwrap()[0..4], &[0, 0, 0, 0]);
+        s.remove_layer("top").unwrap();
+        assert_eq!(s.layer_names().unwrap(), first);
+        assert!(s.select_layer("nope").is_err());
+    }
+
+    /// {
+    ///   責務: [fill_and_resize: 塗りつぶしと解像度変更を回帰検証する]
+    ///   処理: [
+    ///     1: 全面を塗りつぶし、対象セル数と描画を比べる
+    ///     2: 解像度を変え寸法を比べる
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし、不一致ならテストを失敗させる]
+    /// }
+    #[test]
+    fn fill_and_resize() {
+        let mut s = Session::new(2, 2).unwrap();
+        assert!(s.fill(0, 0, 1, 2, 3, 255).unwrap() > 0);
+        assert_eq!(&s.render_rgba().unwrap()[12..16], &[1, 2, 3, 255]);
+        assert!(s.set_resolution(4, 4).unwrap());
+        assert_eq!((s.width().unwrap(), s.height().unwrap()), (4, 4));
+        assert!(s.set_resolution(0, 4).is_err());
     }
 }

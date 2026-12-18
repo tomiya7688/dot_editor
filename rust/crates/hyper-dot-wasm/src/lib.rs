@@ -155,6 +155,96 @@ impl Project {
     }
 
     /// {
+    ///   責務: [layerNames: レイヤー名を返す]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [self: 現在の値・状態]
+    ///   戻り値: [文字列配列]
+    /// }
+    #[wasm_bindgen(js_name = layerNames)]
+    pub fn layer_names(&self) -> Result<Vec<String>, JsError> {
+        js(self.inner.layer_names())
+    }
+
+    /// {
+    ///   責務: [addLayer: レイヤーを追加する]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 名前]
+    ///   戻り値: [なし、失敗なら例外]
+    /// }
+    #[wasm_bindgen(js_name = addLayer)]
+    pub fn add_layer(&mut self, name: &str) -> Result<(), JsError> {
+        js(self.inner.add_layer(name))
+    }
+
+    /// {
+    ///   責務: [selectLayer: 編集対象を選ぶ]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 名前]
+    ///   戻り値: [なし、失敗なら例外]
+    /// }
+    #[wasm_bindgen(js_name = selectLayer)]
+    pub fn select_layer(&mut self, name: &str) -> Result<(), JsError> {
+        js(self.inner.select_layer(name))
+    }
+
+    /// {
+    ///   責務: [removeLayer: レイヤーを削除する]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 名前]
+    ///   戻り値: [なし、失敗なら例外]
+    /// }
+    #[wasm_bindgen(js_name = removeLayer)]
+    pub fn remove_layer(&mut self, name: &str) -> Result<(), JsError> {
+        js(self.inner.remove_layer(name))
+    }
+
+    /// {
+    ///   責務: [setLayerVisible: 表示を切り替える]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [name: 名前, visible: 表示するか]
+    ///   戻り値: [変更があればtrue]
+    /// }
+    #[wasm_bindgen(js_name = setLayerVisible)]
+    pub fn set_layer_visible(&mut self, name: &str, visible: bool) -> Result<bool, JsError> {
+        js(self.inner.set_layer_visible(name, visible))
+    }
+
+    /// {
+    ///   責務: [fill: 塗りつぶす]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [x: 横, y: 縦, r: 赤, g: 緑, b: 青, a: 不透明度]
+    ///   戻り値: [対象にしたセル数]
+    /// }
+    pub fn fill(&mut self, x: u32, y: u32, r: u8, g: u8, b: u8, a: u8) -> Result<u32, JsError> {
+        js(self.inner.fill(x, y, r, g, b, a)).map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    /// {
+    ///   責務: [setResolution: 解像度を変える]
+    ///   処理: [
+    ///     1: 中核の同名の操作へ委譲しエラーを文字列にする
+    ///   ]
+    ///   引数: [width: 幅, height: 高さ]
+    ///   戻り値: [変更があればtrue]
+    /// }
+    #[wasm_bindgen(js_name = setResolution)]
+    pub fn set_resolution(&mut self, width: u32, height: u32) -> Result<bool, JsError> {
+        js(self.inner.set_resolution(width, height))
+    }
+
+    /// {
     ///   責務: [renderRgba: 合成結果のRGBAバイト列を返す]
     ///   処理: [
     ///     1: 責務の内容を実行して結果を返す
