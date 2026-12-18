@@ -1,0 +1,14 @@
+[package]
+name = "hyper-dot-wasm"
+version = "0.1.0"
+description = "WebAssembly embedding library exposing the Hyper Dot core to JavaScript"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hyper-dot-core = { path = "../hyper-dot-core" }
+wasm-bindgen = "0.2"

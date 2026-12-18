@@ -2,7 +2,7 @@
 
 > 目的: Rust版GUI（egui）の画面をブラウザで動かし、Rust Coreを WebAssembly として使う方式を決める。対象Issueは #196。
 > 状態: 設計案
-> 最終確認日: 2026-12-14
+> 最終確認日: 2026-12-18
 > 関連: [機能対等とRust版GUI](gui-parity.md)、[作品サイズを8Kまで広げる設計](canvas-size-8k.md)、[GUI操作性](gui-usability.md)、[画像形式の対応](image-formats.md)、[CLI契約](../CLI契約.md)
 
 対象: [Issue #196](https://github.com/tomiya7688/dot_editor/issues/196)。この文書は設計のみです。実装・計測はまだ行っていません。
@@ -148,6 +148,16 @@ IndexedDB のデータは、ブラウザが容量を足りなくした時に消�
 - 上限の値と計算: [作品サイズを8Kまで広げる設計](canvas-size-8k.md)
 - パレット保存の形式: [GUI操作性](gui-usability.md)（2 パレットの保存）
 - 作品の保存形式: [CLI契約](../CLI契約.md)（保存形式と保存の安全性）
+
+## 組み込みライブラリ（hyper-dot-wasm）の範囲
+
+Rust版GUIのWeb配布とは別の成果物として、`rust/crates/hyper-dot-wasm` を作りました。他のWebアプリやNode.jsが、WebAssemblyモジュールとして編集機能を呼べます。safe Rustのままで、`#![forbid(unsafe_code)]` を保ちます。
+
+- 公開する操作（JavaScriptの名前）: 作成（`new Project(w, h)`）、`fromJson`・`toJson`、`width`・`height`、`paint`・`erase`・`fill`、`undo`・`redo`、`addLayer`・`selectLayer`・`removeLayer`・`setLayerVisible`・`layerNames`、`setResolution`、`renderRgba`、`toPng`。
+- 公開しないもの（Coreが持つが、この版では対象外）: レイヤーの名前変更・並べ替え、細部（子セル）の編集、画像の取込、PNG以外の書き出し、dtEd付きPNG。
+- 構成: 処理本体は JS に依存しない `session.rs`（ネイティブで単体試験できる）、wasm-bindgenの包みは `lib.rs`。エラーは JS の例外になります。
+- 確認: `rust/crates/hyper-dot-wasm/examples/build_node.sh` が wasm をビルドし、wasm-bindgen-cli（`Cargo.lock` と同じ版）でNode用の接着コードと `.d.ts` を作り、`node_test.mjs` で操作と型定義を確かめます。ブラウザでの実行は未確認です。
+- サイズ上限はCoreと同じです。上の「4 サイズ上限」の注意（wasm32の4 GiB）がそのまま当てはまります。
 
 ## 後続の版（#200・#201）
 
