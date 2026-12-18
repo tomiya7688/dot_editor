@@ -106,6 +106,28 @@ class MenuStructureTests(unittest.TestCase):
             check_actions(entries)
 
     # {
+    #   責務: [test_file_menu_has_no_recent_entry: ファイルメニューから「最近使った作品」が外れ、他の項目は残っていることを検証する]
+    #   処理: [
+    #     1: ファイルメニューの項目の種類と見出しを集める
+    #     2: 「最近使った作品」の項目（種類recentまたは見出し）が無いことを確認する
+    #     3: 新規作品・画像を読み込む・名前を付けて保存が残っていることを確認する
+    #   ]
+    #   引数: [self: テスト対象のMenuStructureTestsケース]
+    #   戻り値: [なし、項目の有無が期待と異なればassertionで失敗する]
+    # }
+    def test_file_menu_has_no_recent_entry(self):
+        file_entries = next(
+            entries for label, _, entries in menu_spec() if label.startswith("ファイル")
+        )
+        kinds = [entry[0] for entry in file_entries]
+        labels = [entry[1] for entry in file_entries if len(entry) > 1]
+        self.assertNotIn("recent", kinds)
+        self.assertNotIn("最近使った作品", labels)
+        self.assertIn("新規作品", labels)
+        self.assertIn("画像を読み込む", labels)
+        self.assertIn("名前を付けて保存", labels)
+
+    # {
     #   責務: [test_palette_menu_covers_all_current_palette_slots: パレットが全8色を保持し色変換結果が16進形式であることを検証する]
     #   処理: [
     #     1: GUI起動を避けてPixelEditorを生成し、現在の8色を設定する

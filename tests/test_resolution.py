@@ -17,7 +17,7 @@ from pixel_layers import LayeredPixelCanvas
 import dot_art_png
 import resolution_field
 from resolution_field import ResolutionField, resolution
-from tests.resolution_support import ResolutionSupportMixin, setUpModule, tearDownModule  # noqa: F401
+from tests.resolution_support import ResolutionSupportMixin
 
 
 # {

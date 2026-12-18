@@ -15,7 +15,7 @@ from pixel_backend import PixelCanvas
 from pixel_cli import load_project, save_project
 from pixel_layers import LayeredPixelCanvas
 from resolution_field import ResolutionField
-from tests.resolution_support import ResolutionSupportMixin, setUpModule, tearDownModule  # noqa: F401
+from tests.resolution_support import ResolutionSupportMixin
 
 
 # {
