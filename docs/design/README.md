@@ -62,6 +62,7 @@
 
 | 親Issue | 設計書 | 子Issue（実装単位） | 状態 |
 | --- | --- | --- | --- |
+| #149 | [起動引数](gui-launch-args.md) | #249 Python版、#250 Rust版、#251 README・両版の確認 | 設計案 |
 | #67 | [軽量GUI](lightweight-gui.md) | #115 GUI-A、#116 GUI-B、#117 GUI-C、#129 GUI-D、#113 起動確認 | #113・#115・#116・#117・#129は完了 |
 | #63 | [保存安全性](cli-concurrency.md) | #118 障害注入検証（C4）、#119 3 OSの実機検証（C5） | #118は大半が完了（残りは保存の段階を指定したkill等、安全な注入手段が要る項目）。#119は未実装 |
 | #148 | [PNG読込](cli-import-image.md) | #152 IM1 復号器、#148 IM2 `import image` | 実装済み |
