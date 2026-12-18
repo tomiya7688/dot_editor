@@ -135,7 +135,7 @@ class PaintingMixin:
     # }
     def apply_tool_at(self, x, y, child):
         if self.tool == "picker":
-            self.current_color = self.commands.sample(x, y, child=child)[:3]
+            self.set_current_color(self.commands.sample(x, y, child=child)[:3])
             self.set_tool("brush")
             return
         color = tuple(self.current_color[:3]) + (255,)

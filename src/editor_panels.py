@@ -308,7 +308,7 @@ class PanelsMixin:
 
     # {
     #   責務: [group_summary_text: 閉じていても分かる要約を既存の表示欄の文言から作る]
-    #   処理: [グループごとに、既に画面へ出している文言（描画ツール・色・レイヤー・表示・細部）を読む。新しい値は作らない]
+    #   処理: [グループごとに、既に画面へ出している文言（描画ツール・レイヤー・表示・細部）を読む。色は現在色を#rrggbbで表す。パレット名は出さない]
     #   引数: [group_id: グループの固定ID]
     #   戻り値: [要約の1行。部品がまだ無ければ空文字]
     # }
@@ -316,7 +316,7 @@ class PanelsMixin:
         if group_id == "tools":
             return self.label_text("tool_status_label")
         if group_id == "color":
-            return self.label_text("palette_name_label")
+            return f"現在: {self.rgb_to_hex(self.current_color)}"
         if group_id == "layer":
             backend = getattr(self, "backend", None)
             return f"選択: {backend.active_layer}" if backend is not None else ""
