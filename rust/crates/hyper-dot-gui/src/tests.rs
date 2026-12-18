@@ -182,6 +182,7 @@ fn test_app() -> GuiApp {
         groups_file: None,
         alt_fired: None,
         alt_targets: Vec::new(),
+        menu: crate::menu_model::MenuState::default(),
     }
 }
 

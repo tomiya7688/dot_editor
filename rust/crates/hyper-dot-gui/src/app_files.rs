@@ -16,7 +16,7 @@ impl GuiApp {
     ///    引数: []
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
-    fn save(&mut self) {
+    pub(super) fn save(&mut self) {
         let result = self.session.save(Path::new(&self.path));
         self.message = match result {
             Ok(()) => format!("保存しました: {}", self.shown_path()),
@@ -30,7 +30,7 @@ impl GuiApp {
     ///    引数: []
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
-    fn export_png(&mut self) {
+    pub(super) fn export_png(&mut self) {
         let result = self.session.export_png(Path::new(&self.png_path));
         self.message = match result {
             Ok(()) => format!("PNGを書き出しました: {}", self.png_path),
@@ -44,7 +44,7 @@ impl GuiApp {
     ///    引数: []
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
-    fn load(&mut self) {
+    pub(super) fn load(&mut self) {
         match Session::load(Path::new(&self.path)) {
             Ok(session) => {
                 self.session = session;

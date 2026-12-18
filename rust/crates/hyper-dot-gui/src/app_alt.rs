@@ -24,7 +24,7 @@ impl GuiApp {
         let drawn_last = std::mem::take(&mut self.alt_targets);
         self.alt_fired = None;
         let (alt_down, focused) = ctx.input(|input| (input.modifiers.alt, input.focused));
-        let popup_open = egui::Popup::is_any_open(ctx);
+        let popup_open = egui::Popup::is_any_open(ctx) || self.menu.open().is_some();
         let dialog_open =
             self.palette_confirm != PaletteConfirm::Nothing || self.color_dialog.is_some();
         let visible = alt_keys::hints_visible(alt_down, focused, popup_open, dialog_open);
