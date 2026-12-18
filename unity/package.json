@@ -1,0 +1,8 @@
+{
+  "name": "jp.dot-editor.core",
+  "displayName": "Dot Editor Core (C#)",
+  "version": "0.1.0",
+  "unity": "2021.3",
+  "description": "Dot Editor の作品（JSON v2）の作成・描画・取り消しを、C#だけで行う組み込み部品です。Rust の C ABI は使いません。",
+  "keywords": ["pixel-art", "dot-editor"]
+}
