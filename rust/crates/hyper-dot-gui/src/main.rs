@@ -6,6 +6,7 @@ mod alt_keys;
 mod app_alt;
 mod app_dialogs;
 mod app_files;
+mod app_menu;
 mod app_palette;
 mod app_resolution;
 mod app_settings;
@@ -13,6 +14,7 @@ mod canvas_limit_dialog;
 mod color_dialog;
 mod color_model;
 mod default_palette;
+mod menu_model;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -30,6 +32,7 @@ use hyper_dot_core::palette_store::{self, SavedPalette};
 use hyper_dot_core::raster::Color;
 use hyper_dot_core::resolution::Resolution;
 use hyper_dot_core::ui_prefs::{self, GroupsOpen};
+use menu_model::MenuState;
 use session::Session;
 
 const DEFAULT_SIZE: u32 = 16;
@@ -123,7 +126,8 @@ enum PaletteConfirm {
 ///   groups_open: 右側の設定グループの開閉（画面の状態。変わったら画面設定ファイルへ保存する）,
 ///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
-///   alt_targets: 描画中に積む、今のフレームで描いた部品の名前と画面上の矩形（次のフレームでAlt＋文字の対象にし、印もこの記録で描く）
+///   alt_targets: 描画中に積む、今のフレームで描いた部品の名前と画面上の矩形（次のフレームでAlt＋文字の対象にし、印もこの記録で描く）,
+///   menu: メニューバーの開いている見出しと、Altの単独押し・F/Eの操作の状態
 ///   ]
 /// }
 struct GuiApp {
@@ -149,6 +153,7 @@ struct GuiApp {
     groups_file: Option<PathBuf>,
     alt_fired: Option<char>,
     alt_targets: Vec<(&'static str, egui::Rect)>,
+    menu: MenuState,
 }
 
 impl GuiApp {
@@ -195,6 +200,7 @@ impl GuiApp {
             groups_file,
             alt_fired: None,
             alt_targets: Vec::new(),
+            menu: MenuState::default(),
         };
         if let Err(error) = alt_keys::validate_alt_key_table(ALT_KEY_TABLE) {
             app.message = format!("アクセスキーの表が規則に合いません: {error}");
@@ -234,6 +240,10 @@ impl eframe::App for GuiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.follow_resolution();
         let alt_visible = self.begin_alt_frame(ui.ctx());
+        if let Some(command) = self.menu_frame(ui.ctx()) {
+            self.run_menu_command(command);
+        }
+        egui::Panel::top("menubar").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("色");

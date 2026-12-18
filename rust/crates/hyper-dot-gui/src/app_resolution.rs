@@ -81,14 +81,40 @@ impl GuiApp {
         ui.horizontal_wrapped(|ui| {
             let can_undo = self.session.can_undo();
             let undo_clicked = self.alt_button(ui, "undo_button", can_undo, "取り消し");
-            if undo_clicked && let Err(error) = self.session.undo() {
-                self.message = format!("取り消せません: {error}");
+            if undo_clicked {
+                self.undo();
             }
             let can_redo = self.session.can_redo();
             let redo_clicked = self.alt_button(ui, "redo_button", can_redo, "やり直し");
-            if redo_clicked && let Err(error) = self.session.redo() {
-                self.message = format!("やり直せません: {error}");
+            if redo_clicked {
+                self.redo();
             }
         });
+    }
+
+    ///  {
+    ///    責務: [undo: 直前の編集を取り消す（ボタンとメニューで共通の処理）]
+    ///    処理: [作品の取り消しを呼び、失敗は説明を画面下部に出す（作品は変えない）]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [なし。結果はmessageへ入る]
+    ///    エラー: [取り消しの失敗はmessageに説明を入れ、作品は変えない]
+    /// }
+    pub(super) fn undo(&mut self) {
+        if let Err(error) = self.session.undo() {
+            self.message = format!("取り消せません: {error}");
+        }
+    }
+
+    ///  {
+    ///    責務: [redo: 取り消した編集をやり直す（ボタンとメニューで共通の処理）]
+    ///    処理: [作品のやり直しを呼び、失敗は説明を画面下部に出す（作品は変えない）]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [なし。結果はmessageへ入る]
+    ///    エラー: [やり直しの失敗はmessageに説明を入れ、作品は変えない]
+    /// }
+    pub(super) fn redo(&mut self) {
+        if let Err(error) = self.session.redo() {
+            self.message = format!("やり直せません: {error}");
+        }
     }
 }
