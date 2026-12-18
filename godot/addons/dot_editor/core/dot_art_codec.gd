@@ -8,6 +8,7 @@ const Color8 = preload("res://addons/dot_editor/core/dot_art_color.gd")
 const FORMAT_VERSION := 2
 const FULL_BOX := [[0, 1], [0, 1], [1, 1], [1, 1]]
 const NO_OFFSET := [0, 0, 0, 0]
+const MAX_LAYERS := 256
 
 
 # {
@@ -262,3 +263,141 @@ static func _is_empty_array(value: Variant) -> bool:
 # }
 static func _fail(message: String) -> Dictionary:
 	return {"document": null, "error": message}
+
+
+# {
+#   責務: [レイヤー付きの作品をJSON v2の辞書へ変換する]
+#   処理: [各レイヤーの名前・表示状態・作品を並べ、解像度は先頭のレイヤーから取る]
+#   引数: [layers: {"name", "visible", "document"} の配列（先頭が一番下）, active_name: 選択中のレイヤー名]
+#   戻り値: [JSON v2の辞書]
+# }
+static func to_layered_source(layers: Array, active_name: String) -> Dictionary:
+	var entries: Array = []
+	for entry in layers:
+		entries.append(
+			{"name": entry["name"], "visible": entry["visible"], "source": to_source(entry["document"])}
+		)
+	var first = layers[0]["document"]
+	return {
+		"version": FORMAT_VERSION,
+		"canvas_size": first.width,
+		"resolution": [first.width, first.height],
+		"active_layer": active_name,
+		"layers": entries,
+	}
+
+
+# {
+#   責務: [レイヤー付きの作品をJSON v2の文字列へ変換する]
+#   処理: [to_layered_sourceの辞書をキーの順を保ったままJSON文字列にする]
+#   引数: [layers: レイヤーの配列, active_name: 選択中のレイヤー名]
+#   戻り値: [JSON文字列（末尾改行）]
+# }
+static func to_layered_json_text(layers: Array, active_name: String) -> String:
+	return JSON.stringify(to_layered_source(layers, active_name), "  ", false) + "\n"
+
+
+# {
+#   責務: [保存されたプロジェクトの文字列を読み、レイヤーの一覧を復元する]
+#   処理: [
+#     1: JSONとして解析する,
+#     2: layersを持つならレイヤー形式として読む,
+#     3: 無ければ従来の単一の作品として読み、背景の1枚にする
+#   ]
+#   引数: [text: JSON文字列]
+#   戻り値: [{"layers": レイヤー配列, "active": 選択中の番号, "error": 失敗理由（成功時は空文字）}]
+# }
+static func from_project_text(text: String) -> Dictionary:
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return _project_fail(
+			"JSONの書式が不正です（%s、行 %d）" % [json.get_error_message(), json.get_error_line()]
+		)
+	var data = json.data
+	if typeof(data) == TYPE_DICTIONARY and data.has("layers"):
+		return from_layered_source(data)
+	var single := from_source(data)
+	if single["document"] == null:
+		return _project_fail(single["error"])
+	var layer := {"name": "背景", "visible": true, "document": single["document"]}
+	return {"layers": [layer], "active": 0, "error": ""}
+
+
+# {
+#   責務: [レイヤー付きのJSON v2の辞書を検証し、レイヤーの一覧を復元する]
+#   処理: [
+#     1: 版・レイヤー数・各名前（空・重複の拒否）と表示状態を確認する,
+#     2: 各レイヤーをfrom_sourceで読み、解像度が全て同じか確認する,
+#     3: canvas_sizeと resolution、選択中の名前が存在するか確認する
+#   ]
+#   引数: [data: JSONから読んだ辞書]
+#   戻り値: [{"layers": レイヤー配列, "active": 選択中の番号, "error": 失敗理由（成功時は空文字）}]
+# }
+static func from_layered_source(data: Dictionary) -> Dictionary:
+	if _to_int(data.get("version")) != FORMAT_VERSION:
+		return _project_fail("未対応の形式の版です（version 2 だけ読み込めます）")
+	var entries = data.get("layers")
+	if typeof(entries) != TYPE_ARRAY or entries.size() < 1 or entries.size() > MAX_LAYERS:
+		return _project_fail("レイヤーは1〜256枚にしてください")
+	var layers: Array = []
+	var names: Dictionary = {}
+	var dims: Array = []
+	for entry in entries:
+		var layer_result := _read_layer(entry, names)
+		if layer_result["error"] != "":
+			return _project_fail(layer_result["error"])
+		var doc = layer_result["layer"]["document"]
+		if dims.is_empty():
+			dims = [doc.width, doc.height]
+		elif dims[0] != doc.width or dims[1] != doc.height:
+			return _project_fail("すべてのレイヤーの解像度を同じにしてください")
+		names[layer_result["layer"]["name"]] = true
+		layers.append(layer_result["layer"])
+	if data.has("canvas_size") and _to_int(data.get("canvas_size")) != dims[0]:
+		return _project_fail("canvas_size がレイヤーの横幅と一致しません")
+	var shape = data.get("resolution")
+	if typeof(shape) != TYPE_ARRAY or shape.size() != 2:
+		return _project_fail("resolution は [横, 縦] の配列にしてください")
+	if _to_int(shape[0]) != dims[0] or _to_int(shape[1]) != dims[1]:
+		return _project_fail("resolution がレイヤーの解像度と一致しません")
+	var active_name = data.get("active_layer", layers[0]["name"])
+	for i in range(layers.size()):
+		if typeof(active_name) == TYPE_STRING and layers[i]["name"] == active_name:
+			return {"layers": layers, "active": i, "error": ""}
+	return _project_fail("active_layer が存在するレイヤーを指していません")
+
+
+# {
+#   責務: [1枚分のレイヤーの辞書を検証して読む]
+#   処理: [名前（空・重複の拒否）と表示状態を確かめ、作品をfrom_sourceで読む]
+#   引数: [entry: レイヤーの辞書, names: 既に読んだ名前の集合]
+#   戻り値: [{"layer": レイヤー（失敗時は空辞書）, "error": 失敗理由（成功時は空文字）}]
+# }
+static func _read_layer(entry: Variant, names: Dictionary) -> Dictionary:
+	if typeof(entry) != TYPE_DICTIONARY:
+		return {"layer": {}, "error": "レイヤーの形式が不正です"}
+	var name = entry.get("name")
+	if typeof(name) != TYPE_STRING or name.strip_edges() == "":
+		return {"layer": {}, "error": "レイヤー名が空です"}
+	if names.has(name):
+		return {"layer": {}, "error": "レイヤー名が重複しています（%s）" % name}
+	var visible = entry.get("visible", true)
+	if typeof(visible) != TYPE_BOOL:
+		return {"layer": {}, "error": "レイヤーの表示状態は true か false にしてください"}
+	var read := from_source(entry.get("source"))
+	if read["document"] == null:
+		return {"layer": {}, "error": "レイヤー「%s」: %s" % [name, read["error"]]}
+	return {
+		"layer": {"name": name, "visible": visible, "document": read["document"]},
+		"error": "",
+	}
+
+
+# {
+#   責務: [プロジェクトの読込の失敗結果を作る]
+#   処理: [レイヤーなしと失敗理由を返す]
+#   引数: [message: 日本語の失敗理由]
+#   戻り値: [{"layers": [], "active": 0, "error": message}]
+# }
+static func _project_fail(message: String) -> Dictionary:
+	return {"layers": [], "active": 0, "error": message}

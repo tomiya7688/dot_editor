@@ -87,3 +87,23 @@ func load_bytes(bytes: PackedByteArray) -> bool:
 		return false
 	pixel_bytes = bytes.duplicate()
 	return true
+
+
+# {
+#   責務: [作品を別の解像度へ変換した新しい作品を作る（代表色は最近傍のセル中心）]
+#   処理: [
+#     1: 新しい各セルの中心に対応する元の画素の位置を整数の演算で求める,
+#     2: その位置の色を新しい作品へ書く。元の作品は変えない
+#   ]
+#   引数: [new_w: 新しい横幅, new_h: 新しい縦幅（is_valid_resolutionで確認済みの値を渡す）]
+#   戻り値: [変換後の新しい作品]
+# }
+@warning_ignore("integer_division")
+func resampled(new_w: int, new_h: int):
+	var result = get_script().new(new_w, new_h)
+	for y in range(new_h):
+		var sy: int = ((2 * y + 1) * height) / (2 * new_h)
+		for x in range(new_w):
+			var sx: int = ((2 * x + 1) * width) / (2 * new_w)
+			result.set_pixel(x, y, get_pixel(sx, sy))
+	return result
