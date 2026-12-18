@@ -35,6 +35,7 @@
 | #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計案（組み込みライブラリは実装済み） |
 | #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | C ABIの核は実装済み・部品は設計案 |
 | — | Python版を import して使う組み込みAPI（dot_editor_api） | [Python組み込みライブラリ](python-library.md) | 実装済み |
+| #201 | JVM版（Kotlinだけで動く組み込みライブラリ） | [JVM版の設計](jvm-version.md) | 一部実装（`jvm/`。PRESERVE編集・細部からの再描画・セル分割は未対応） |
 | #198 | タブレット・スマホ版（Android先行、iOS後。Godot版の書き出しを前提） | [タブレット・スマホ版の設計](mobile-version.md) | 設計案 |
 | #26 〜 #30 | GUIのキーボード操作 | [キーボード操作](keyboard-operation.md) | 一部実装（#26〜#29は実装済み。#30のWindows実機確認K1〜K10は未実施） |
 | #67 | 軽量GUIとオフラインヘルプ | [軽量GUI](lightweight-gui.md)、[画面の操作仕様](../ユーザー操作インターフェース仕様.md) | 一部実装（ヘルプ (H)、保存確認、最近使った作品、固定のボタン列、題名の未保存マーク。画面構成の再編、DPI別の確認は未実装） |

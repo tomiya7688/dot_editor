@@ -2,10 +2,12 @@ package dot.editor.embed
 
 // {
 //   責務: [ProjectJson: 作品JSON（version 1/2）の読込と version 2 の書出しを行う]
-//   補足: [画素（pixels）を正本として扱い、retained_field等の保持情報は読込値をそのまま書き戻す。画素編集後は保持情報が古くなりうる]
+//   補足: [画素（pixels）を表示の正本とし、保持情報は形を検証して持つ。画素編集で重なる部分はDiscard相当で失効させる（詳細はdocs/design/jvm-version.md）]
 // }
 object ProjectJson {
-    private val SOURCE_OWN_KEYS = setOf("version", "canvas_size", "resolution", "pixels")
+    private val SOURCE_OWN_KEYS = setOf(
+        "version", "canvas_size", "resolution", "pixels", "retained_field", "retained_splits", "refined_cells",
+    )
 
     private fun invalid(message: String): Nothing = throw ProjectFormatException(message)
 
@@ -81,6 +83,7 @@ object ProjectJson {
         checkShape(source, source["version"] == 2L, width, rows.size)
         @Suppress("UNCHECKED_CAST")
         val extras = (source as Map<String, Any?>).filterKeys { it !in SOURCE_OWN_KEYS }
+        canvas.retained = Retained.parse(source)
         return Layer(name, visible, canvas, extras)
     }
 
@@ -108,8 +111,9 @@ object ProjectJson {
             source["canvas_size"] = doc.width.toLong()
             source["resolution"] = listOf(doc.width.toLong(), doc.height.toLong())
             source["pixels"] = (0 until doc.height).map { y -> (0 until doc.width).map { x -> layer.canvas.get(x, y).toHex() } }
-            source["retained_field"] = emptyList<Any?>()
-            source["retained_splits"] = emptyList<Any?>()
+            source["retained_field"] = layer.canvas.retained.patches
+            source["retained_splits"] = layer.canvas.retained.splits
+            if (layer.canvas.retained.refined.isNotEmpty()) source["refined_cells"] = layer.canvas.retained.refined
             source.putAll(layer.extras)
             mapOf("name" to layer.name, "visible" to layer.visible, "source" to source)
         }
