@@ -66,7 +66,8 @@ fn header_matches_rust() {
     );
     let run = Command::new(&out).output().expect("run");
     let _ = std::fs::remove_file(&out);
-    let text = String::from_utf8_lossy(&run.stdout).to_string();
+    // Windows の C 出力は CRLF になるため、比較の前に改行を LF に揃える。
+    let text = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     let expect = format!(
         "{} {}\n{} {} {} {}\n",
         std::mem::size_of::<HdBuffer>(),
