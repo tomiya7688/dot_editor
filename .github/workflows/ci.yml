@@ -107,6 +107,11 @@ jobs:
       - name: Build Rust release
         run: cargo build --manifest-path rust/Cargo.toml --workspace --release
 
+      - name: Build Core for WebAssembly
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --manifest-path rust/Cargo.toml -p hyper-dot-core --target wasm32-unknown-unknown
+
       - name: Set up Python reference
         uses: actions/setup-python@v5
         with:

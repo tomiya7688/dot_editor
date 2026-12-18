@@ -5,7 +5,7 @@
 > 最終確認日: 2026-12-14
 > 関連: [機能対等とRust版GUI](gui-parity.md)、[作品サイズを8Kまで広げる設計](canvas-size-8k.md)、[GUI操作性](gui-usability.md)、[画像形式の対応](image-formats.md)、[CLI契約](../CLI契約.md)
 
-対象: [Issue #196](https://github.com/tomiya7688/dot_editor/issues/196)。この文書は設計のみです。実装・計測はまだ行っていません。
+対象: [Issue #196](https://github.com/tomiya7688/dot_editor/issues/196)。実装済みは W-1 のビルド検査（CIの追加）だけです。他の実装・計測はまだ行っていません。
 
 ## 要約
 
@@ -131,6 +131,12 @@ IndexedDB のデータは、ブラウザが容量を足りなくした時に消�
 | W-8 | ブラウザの自動試験（ヘッドレスで描画→保存→読込）と、Web版の手動確認の手順 | 自動試験が通り、手順の記録がある |
 
 依存: W-1 → W-2 → W-3 → W-4 の順。W-5 は W-2 の後。W-6 は W-3 の後。W-7 と W-8 は W-4 の後。
+
+### W-1 の実施結果
+
+- `hyper-dot-core` は変更なしで `cargo build -p hyper-dot-core --target wasm32-unknown-unknown` が通りました（dev、2026-12-18）。`palette_store.rs` の `std::fs` はコンパイルでき、wasm では設定フォルダが得られず `None` になるだけです。
+- CI（`rust-core` ジョブ）に同じビルドを追加しました。回帰は `tests/test_wasm_ci.py` で確認します。
+- `palette_store.rs` からファイル入出力を外す作業（未決7）は W-2 で行います。
 
 ## 8 未決事項（推奨付き）
 
