@@ -25,3 +25,4 @@ dot_editor/pyvenv.cfg
 
 # ワンクリック起動確認の結果(個人の環境情報を含むため含めない)
 起動確認の結果.txt
+rust/crates/hyper-dot-wasm/pkg/
