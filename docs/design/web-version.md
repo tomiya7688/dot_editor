@@ -161,4 +161,4 @@ Rust版GUIのWeb配布とは別の成果物として、`rust/crates/hyper-dot-wa
 
 ## 後続の版（#200・#201）
 
-最初の版は WebAssembly（この文書の方式）で作ります。JavaScript だけで動く版（#200）と JVM 版（#201）は、後から用意します。どちらも Issue の段階で、設計は未作成です。JavaScript 版は、この文書の動作の基準（保存形式 JSON v2 と見本ファイル）に合わせます。
+最初の版は WebAssembly（この文書の方式）で作ります。JavaScript だけで動く版（#200）は[JavaScript版の設計](js-version.md)に従い、初版を実装済みです。JVM 版（#201）は後から用意します。Issue の段階で、設計は未作成です。JavaScript 版は、この文書の動作の基準（保存形式 JSON v2 と見本ファイル）に合わせます。

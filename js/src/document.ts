@@ -1,6 +1,9 @@
-import { normalizeColor, toRgba, type Pixel } from "./color.js";
+import { CanvasState } from "./canvas-state.js";
+import { decodeColor, encodeColor, normalizeColor, type Pixel } from "./color.js";
 import { DotEditorError } from "./errors.js";
-import { checkResolution, parseProject, serializeProject, type LayerRecord, type ProjectData } from "./project-json.js";
+import { parseProject, serializeProject, checkResolution, type LayerRecord, type ProjectData } from "./project-json.js";
+import { Raster, type Color } from "./raster.js";
+import type { DetailPolicy } from "./resolution-field.js";
 
 /** 取り消しの履歴の上限（Rust Core と Python 版の HISTORY_LIMIT と同じ 50） */
 export const HISTORY_LIMIT = 50;
@@ -10,31 +13,42 @@ const DEFAULT_LAYER_NAME = "背景";
 
 /**
  * {
- *   "責務": "1回の画素の変更を、取り消し・やり直しのために記録する",
+ *   "責務": "編集の指定（対象のレイヤー・細部の扱い）を表す",
  *   "フィールド": {
- *     "layer": "変更したレイヤー名",
- *     "x": "横の座標",
- *     "y": "縦の座標",
- *     "before": "変更前の画素",
- *     "after": "変更後の画素"
+ *     "layer": "対象のレイヤー名（省略時は選択中のレイヤー）",
+ *     "discardDetail": "true なら保持細部を捨てて単色にする（CLI の --discard-detail と同じ）。省略時は細部を残す"
  *   }
  * }
  */
-interface Edit {
-  layer: string;
-  x: number;
-  y: number;
-  before: Pixel;
-  after: Pixel;
+export interface EditOptions {
+  layer?: string;
+  discardDetail?: boolean;
 }
 
 /**
  * {
- *   "責務": "作品（レイヤー付きの JSON v2）を保持し、画素の描画・消去・取り消し・やり直し・描画を行う",
+ *   "責務": "1回の編集の前後の状態を、取り消し・やり直しのために記録する",
+ *   "フィールド": {
+ *     "layer": "変更したレイヤー名",
+ *     "before": "変更前の状態",
+ *     "after": "変更後の状態"
+ *   },
+ *   "補足": "状態は変更されないため、参照を保持するだけでよい"
+ * }
+ */
+interface Edit {
+  layer: string;
+  before: CanvasState;
+  after: CanvasState;
+}
+
+/**
+ * {
+ *   "責務": "作品（レイヤー付きの JSON v2）を保持し、描画・消去・取り消し・やり直し・合成を行う",
  *   "処理": [
  *     "1: 作品の記録（ProjectData）を保持し、履歴は作品に保存しない（メモリ上だけ）",
- *     "2: 編集は選んだレイヤーの画素を変え、履歴に積む（上限は HISTORY_LIMIT）",
- *     "3: 保持細部のあるレイヤーは、編集を拒否する"
+ *     "2: 編集は選んだレイヤーの状態を差し替え、変更前後を履歴に積む（上限は HISTORY_LIMIT）",
+ *     "3: 保持細部は CanvasState の規則（Rust Core と同じ）で編集する"
  *   ],
  *   "フィールド": {
  *     "data": "作品の記録",
@@ -69,7 +83,7 @@ export class Document {
    *   "責務": "指定の解像度で、空の背景1枚の新規作品を作る",
    *   "処理": [
    *     "1: 解像度の上限と正の整数を確かめる",
-   *     "2: 透明な背景レイヤーを1枚作り、それを選択中にする"
+   *     "2: 透明な画像から状態を作り、背景レイヤーとして選択中にする"
    *   ],
    *   "引数": {
    *     "width": "横幅（画素）",
@@ -81,13 +95,10 @@ export class Document {
    */
   static create(width: number, height: number): Document {
     checkResolution(width, height);
-    const pixels: Pixel[][] = Array.from({ length: height }, () => new Array<Pixel>(width).fill(null));
     const layer: LayerRecord = {
       name: DEFAULT_LAYER_NAME,
       visible: true,
-      pixels,
-      retainedField: [],
-      retainedSplits: [],
+      canvas: CanvasState.fromRaster(new Raster(width, height)),
       extraSource: {},
       extraLayer: {},
     };
@@ -115,7 +126,7 @@ export class Document {
    *   "処理": ["1: serializeProject で書き出す（履歴は含めない）"],
    *   "引数": {},
    *   "戻り値": "JSON v2 の文字列",
-   *   "エラー": "なし"
+   *   "エラー": "上限超過は resource_limit"
    * }
    */
   toJson(): string {
@@ -173,10 +184,10 @@ export class Document {
 
   /**
    * {
-   *   "責務": "指定の画素の色を返す",
+   *   "責務": "指定の画素の色を返す（保持細部と分割記録を反映した表示の色）",
    *   "処理": [
    *     "1: 座標が範囲内か確かめる",
-   *     "2: レイヤーの画素を返す"
+   *     "2: レイヤーの状態から色を求め、保存形式の値にする"
    *   ],
    *   "引数": {
    *     "x": "横の座標（0始まり）",
@@ -189,46 +200,42 @@ export class Document {
    */
   pixel(x: number, y: number, layer?: string): Pixel {
     this.checkBounds(x, y);
-    return this.findLayer(layer ?? this.data.activeLayer).pixels[y]![x]!;
+    return encodeColor(this.findLayer(layer ?? this.data.activeLayer).canvas.sample(x, y));
   }
 
   /**
    * {
-   *   "責務": "選択中のレイヤーの画素に色を描く",
+   *   "責務": "画素に色を描く",
    *   "処理": [
-   *     "1: 色を正規化し、座標とレイヤーを確かめる",
-   *     "2: 保持細部のあるレイヤーなら拒否する",
-   *     "3: 色が変わる時だけ画素を変え、履歴に積んでやり直しを消す"
+   *     "1: 色を正規化し、座標を確かめる",
+   *     "2: 対象のレイヤーの状態を、細部の方針に従って描画し、変われば履歴に積む"
    *   ],
    *   "引数": {
-   *     "x": "横の座標",
-   *     "y": "縦の座標",
-   *     "color": "#RRGGBB または #RRGGBBAA",
-   *     "layer": "レイヤー名（省略時は選択中）"
+   *     "x": "横の座標", "y": "縦の座標", "color": "#RRGGBB または #RRGGBBAA",
+   *     "options": "対象レイヤーと細部の扱い（省略可）"
    *   },
-   *   "戻り値": "画素が変わったら true、同じ色なら false",
-   *   "エラー": "色が不正なら invalid_color、範囲外は out_of_bounds、保持細部があれば retained_detail_unsupported"
+   *   "戻り値": "画素が変わったら true、変わらなければ false",
+   *   "エラー": "色が不正なら invalid_color、範囲外は out_of_bounds、上限超過は resource_limit"
    * }
    */
-  paint(x: number, y: number, color: string, layer?: string): boolean {
-    return this.setPixel(x, y, normalizeColor(color), layer);
+  paint(x: number, y: number, color: string, options: EditOptions = {}): boolean {
+    const normalized = normalizeColor(color);
+    return this.edit(x, y, decodeColor(normalized), options);
   }
 
   /**
    * {
-   *   "責務": "選択中のレイヤーの画素を透明にする",
-   *   "処理": ["1: 透明（null）を描く処理と同じ規則で変える"],
+   *   "責務": "画素を透明にする",
+   *   "処理": ["1: 透明（0,0,0,0）を描く処理と同じ規則で変える"],
    *   "引数": {
-   *     "x": "横の座標",
-   *     "y": "縦の座標",
-   *     "layer": "レイヤー名（省略時は選択中）"
+   *     "x": "横の座標", "y": "縦の座標", "options": "対象レイヤーと細部の扱い（省略可）"
    *   },
    *   "戻り値": "画素が変わったら true",
    *   "エラー": "paint と同じ"
    * }
    */
-  erase(x: number, y: number, layer?: string): boolean {
-    return this.setPixel(x, y, null, layer);
+  erase(x: number, y: number, options: EditOptions = {}): boolean {
+    return this.edit(x, y, [0, 0, 0, 0], options);
   }
 
   /**
@@ -236,7 +243,7 @@ export class Document {
    *   "責務": "直前の編集を1回取り消す",
    *   "処理": [
    *     "1: 履歴が無ければ何もしない",
-   *     "2: 変更前の画素に戻し、やり直しの履歴へ移す"
+   *     "2: 変更前の状態に戻し、やり直しの履歴へ移す"
    *   ],
    *   "引数": {},
    *   "戻り値": "なし",
@@ -248,7 +255,7 @@ export class Document {
     if (!edit) {
       return;
     }
-    this.findLayer(edit.layer).pixels[edit.y]![edit.x] = edit.before;
+    this.findLayer(edit.layer).canvas = edit.before;
     this.redoStack.push(edit);
   }
 
@@ -257,7 +264,7 @@ export class Document {
    *   "責務": "取り消した編集を1回やり直す",
    *   "処理": [
    *     "1: やり直しの履歴が無ければ何もしない",
-   *     "2: 変更後の画素に進め、取り消しの履歴へ戻す"
+   *     "2: 変更後の状態に進め、取り消しの履歴へ戻す"
    *   ],
    *   "引数": {},
    *   "戻り値": "なし",
@@ -269,7 +276,7 @@ export class Document {
     if (!edit) {
       return;
     }
-    this.findLayer(edit.layer).pixels[edit.y]![edit.x] = edit.after;
+    this.findLayer(edit.layer).canvas = edit.after;
     this.undoStack.push(edit);
   }
 
@@ -278,7 +285,7 @@ export class Document {
    *   "責務": "表示中のレイヤーを下から上へ合成し、RGBA の画素列を作る",
    *   "処理": [
    *     "1: 背景を透明黒（0,0,0,0）にする",
-   *     "2: 表示中のレイヤーを、下の順から、アルファ合成（source over、直線アルファ）で重ねる",
+   *     "2: 表示中のレイヤーの画像を、下の順から、アルファ合成（source over、直線アルファ）で重ねる",
    *     "3: 結果を0〜255の整数にまるめる"
    *   ],
    *   "引数": {},
@@ -288,29 +295,27 @@ export class Document {
    */
   renderRgba(): Uint8Array {
     const { width, height } = this;
+    // 内部のアルファは0〜1、色は0〜255で持つ
     const out = new Float64Array(width * height * 4);
     for (const layer of this.data.layers) {
       if (!layer.visible) {
         continue;
       }
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const [sr, sg, sb, sa8] = toRgba(layer.pixels[y]![x]!);
-          if (sa8 === 0) {
-            continue;
-          }
-          const i = (y * width + x) * 4;
-          const sa = sa8 / 255;
-          const da = out[i + 3]!;
-          const outA = sa + da * (1 - sa);
-          out[i] = (sr * sa + out[i]! * da * (1 - sa)) / outA;
-          out[i + 1] = (sg * sa + out[i + 1]! * da * (1 - sa)) / outA;
-          out[i + 2] = (sb * sa + out[i + 2]! * da * (1 - sa)) / outA;
-          out[i + 3] = outA;
+      const src = layer.canvas.render().data;
+      for (let i = 0; i < out.length; i += 4) {
+        const sa8 = src[i + 3]!;
+        if (sa8 === 0) {
+          continue;
         }
+        const sa = sa8 / 255;
+        const da = out[i + 3]!;
+        const outA = sa + da * (1 - sa);
+        out[i] = (src[i]! * sa + out[i]! * da * (1 - sa)) / outA;
+        out[i + 1] = (src[i + 1]! * sa + out[i + 1]! * da * (1 - sa)) / outA;
+        out[i + 2] = (src[i + 2]! * sa + out[i + 2]! * da * (1 - sa)) / outA;
+        out[i + 3] = outA;
       }
     }
-    // 内部のアルファは0〜1で持つため、出力の際に0〜255へ戻す
     const result = new Uint8Array(out.length);
     for (let i = 0; i < out.length; i += 4) {
       result[i] = Math.round(out[i]!);
@@ -323,38 +328,31 @@ export class Document {
 
   /**
    * {
-   *   "責務": "画素の変更を1回行い、必要なら履歴に積む",
+   *   "責務": "1画素の編集を行い、変われば履歴に積む",
    *   "処理": [
    *     "1: 座標とレイヤーを確かめる",
-   *     "2: 保持細部のあるレイヤーなら拒否する",
-   *     "3: 色が同じなら何もしない",
-   *     "4: 変更し、履歴に積み、やり直しの履歴を消す（上限を超えたら古い順に捨てる）"
+   *     "2: 対象の状態に、細部の方針に従って描画する（変更がなければ終わり）",
+   *     "3: 変更前後を履歴に積み、やり直しの履歴を消す（上限を超えたら古い順に捨てる）"
    *   ],
    *   "引数": {
-   *     "x": "横の座標",
-   *     "y": "縦の座標",
-   *     "after": "変更後の画素（正規化済み）",
-   *     "layer": "レイヤー名（省略時は選択中）"
+   *     "x": "横の座標", "y": "縦の座標", "color": "新しい色（RGBA）", "options": "対象レイヤーと細部の扱い"
    *   },
    *   "戻り値": "画素が変わったら true",
-   *   "エラー": "out_of_bounds・usage・retained_detail_unsupported"
+   *   "エラー": "out_of_bounds・usage・resource_limit"
    * }
    */
-  private setPixel(x: number, y: number, after: Pixel, layer?: string): boolean {
+  private edit(x: number, y: number, color: Color, options: EditOptions): boolean {
     this.checkBounds(x, y);
-    const target = this.findLayer(layer ?? this.data.activeLayer);
-    if (target.retainedField.length > 0 || target.retainedSplits.length > 0) {
-      throw new DotEditorError(
-        "retained_detail_unsupported",
-        "保持細部（retained）のあるレイヤーは、この版では編集できません",
-      );
-    }
-    const before = target.pixels[y]![x]!;
-    if (before === after) {
+    const name = options.layer ?? this.data.activeLayer;
+    const layer = this.findLayer(name);
+    const policy: DetailPolicy = options.discardDetail ? "discard" : "preserve";
+    const before = layer.canvas;
+    const after = before.paint(x, y, color, policy);
+    if (!after) {
       return false;
     }
-    target.pixels[y]![x] = after;
-    this.undoStack.push({ layer: target.name, x, y, before, after });
+    layer.canvas = after;
+    this.undoStack.push({ layer: name, before, after });
     if (this.undoStack.length > HISTORY_LIMIT) {
       this.undoStack.shift();
     }
@@ -367,8 +365,7 @@ export class Document {
    *   "責務": "座標が作品の中かを確かめる",
    *   "処理": ["1: 整数で、0以上・幅/高さ未満かを確認する"],
    *   "引数": {
-   *     "x": "横の座標",
-   *     "y": "縦の座標"
+   *     "x": "横の座標", "y": "縦の座標"
    *   },
    *   "戻り値": "なし",
    *   "エラー": "範囲外は out_of_bounds"

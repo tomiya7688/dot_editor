@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Document } from "../src/document.js";
-import { DotEditorError } from "../src/errors.js";
+import { Document, DotEditorError } from "../src/index.js";
+import { docWithLayers } from "./helpers.js";
 
 describe("Document.create", () => {
   it("指定の解像度で、背景の1枚だけを持つ空の作品を作る", () => {
@@ -36,15 +36,15 @@ describe("paint / erase / pixel", () => {
   it("範囲外の座標は out_of_bounds で拒否し、作品を変えない", () => {
     const doc = Document.create(2, 2);
     for (const [x, y] of [[-1, 0], [0, -1], [2, 0], [0, 2], [1.5, 0]]) {
-      expect(() => doc.paint(x, y, "#000000")).toThrow(DotEditorError);
+      expect(() => doc.paint(x!, y!, "#000000")).toThrow(DotEditorError);
     }
     expect(doc.canUndo).toBe(false);
   });
 
-  it("同じ色の上書きは履歴に積まない", () => {
+  it("同じ色の上書きは変更なしで、履歴に積まない", () => {
     const doc = Document.create(2, 2);
-    doc.paint(0, 0, "#112233");
-    doc.paint(0, 0, "#112233");
+    expect(doc.paint(0, 0, "#112233")).toBe(true);
+    expect(doc.paint(0, 0, "#112233")).toBe(false);
     doc.undo();
     expect(doc.pixel(0, 0)).toBeNull();
     expect(doc.canUndo).toBe(false);
@@ -100,17 +100,14 @@ describe("undo / redo", () => {
 
 describe("レイヤーと合成", () => {
   it("上のレイヤーの半透明画素は下の色と混ざる", () => {
-    const doc = Document.fromJson(
-      JSON.stringify({
-        version: 2,
-        canvas_size: 1,
-        resolution: [1, 1],
-        active_layer: "上",
-        layers: [
-          { name: "下", visible: true, source: { version: 2, canvas_size: 1, resolution: [1, 1], pixels: [["#0000FF"]] } },
-          { name: "上", visible: true, source: { version: 2, canvas_size: 1, resolution: [1, 1], pixels: [["#FF000080"]] } },
-        ],
-      }),
+    const doc = docWithLayers(
+      1,
+      1,
+      [
+        { name: "下", pixels: [["#0000FF"]] },
+        { name: "上", pixels: [["#FF000080"]] },
+      ],
+      "上",
     );
     const rgba = doc.renderRgba();
     // 赤の半透明（128/255）を青の上に重ねる
@@ -121,34 +118,32 @@ describe("レイヤーと合成", () => {
   });
 
   it("表示されていないレイヤーは合成しない", () => {
-    const doc = Document.fromJson(
-      JSON.stringify({
-        version: 2,
-        canvas_size: 1,
-        resolution: [1, 1],
-        layers: [
-          { name: "隠す", visible: false, source: { version: 2, canvas_size: 1, resolution: [1, 1], pixels: [["#FF0000"]] } },
-        ],
-      }),
-    );
+    const doc = docWithLayers(1, 1, [{ name: "隠す", visible: false, pixels: [["#FF0000"]] }]);
     expect(Array.from(doc.renderRgba())).toEqual([0, 0, 0, 0]);
   });
 
-  it("編集は作業中（active）のレイヤーに対して行われる", () => {
-    const doc = Document.fromJson(
-      JSON.stringify({
-        version: 2,
-        canvas_size: 1,
-        resolution: [1, 1],
-        active_layer: "二枚目",
-        layers: [
-          { name: "一枚目", visible: true, source: { version: 2, canvas_size: 1, resolution: [1, 1], pixels: [[null]] } },
-          { name: "二枚目", visible: true, source: { version: 2, canvas_size: 1, resolution: [1, 1], pixels: [[null]] } },
-        ],
-      }),
+  it("編集は作業中（選択中）のレイヤーに対して行われる", () => {
+    const doc = docWithLayers(
+      1,
+      1,
+      [
+        { name: "一枚目", pixels: [[null]] },
+        { name: "二枚目", pixels: [[null]] },
+      ],
+      "二枚目",
     );
     doc.paint(0, 0, "#00FF00");
     expect(doc.pixel(0, 0, "二枚目")).toBe("#00FF00");
     expect(doc.pixel(0, 0, "一枚目")).toBeNull();
+  });
+
+  it("別のレイヤーを指定して編集できる", () => {
+    const doc = docWithLayers(1, 1, [
+      { name: "一枚目", pixels: [[null]] },
+      { name: "二枚目", pixels: [[null]] },
+    ]);
+    doc.paint(0, 0, "#00FF00", { layer: "一枚目" });
+    expect(doc.pixel(0, 0, "一枚目")).toBe("#00FF00");
+    expect(doc.pixel(0, 0, "二枚目")).toBeNull();
   });
 });

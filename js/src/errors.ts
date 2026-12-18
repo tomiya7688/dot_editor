@@ -6,9 +6,9 @@
  *     "2: 利用者が種別名で分岐できるようにする"
  *   ],
  *   "フィールド": {
- *     "code": "種別名（usage・out_of_bounds・invalid_project・invalid_color・retained_detail_unsupported のいずれか）"
+ *     "code": "種別名（usage・out_of_bounds・invalid_project・invalid_color・resource_limit のいずれか）"
  *   },
- *   "補足": "種別名はCLI契約（docs/CLI契約.md）の error と同じ語を使う"
+ *   "補足": "種別名はCLI契約（docs/CLI契約.md）の error と同じ語を使う。resource_limit は上限超過（終了値1）"
  * }
  */
 export type DotEditorErrorCode =
@@ -16,7 +16,7 @@ export type DotEditorErrorCode =
   | "out_of_bounds"
   | "invalid_project"
   | "invalid_color"
-  | "retained_detail_unsupported";
+  | "resource_limit";
 
 export class DotEditorError extends Error {
   /**

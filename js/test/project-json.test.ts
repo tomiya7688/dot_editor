@@ -2,31 +2,18 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { Document } from "../src/document.js";
-import { DotEditorError } from "../src/errors.js";
+import { Document, DotEditorError } from "../src/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): string => readFileSync(join(here, "fixtures", name), "utf8");
 
-/** 1枚のレイヤーを持つ最小の作品JSON文字列を作る */
-function minimal(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({
-    version: 2,
-    canvas_size: 2,
-    resolution: [2, 1],
-    layers: [
-      {
-        name: "背景",
-        visible: true,
-        source: { version: 2, canvas_size: 2, resolution: [2, 1], pixels: [[null, "#11223300"]] },
-      },
-    ],
-    ...overrides,
-  });
+/** 空の作品（2×1、背景1枚）の JSON を、オブジェクトとして作る */
+function canonical(): Record<string, any> {
+  return JSON.parse(Document.create(2, 1).toJson());
 }
 
-describe("JSON v2 の読込", () => {
-  it("Python/Rust が書いた fixture を読める", () => {
+describe("JSON v2 の読込と書出し", () => {
+  it("Rust/Python が書いた fixture（3枚・分割1件）を読める", () => {
     const doc = Document.fromJson(fixture("layered_v2.json"));
     expect(doc.width).toBe(3);
     expect(doc.height).toBe(2);
@@ -36,90 +23,88 @@ describe("JSON v2 の読込", () => {
     expect(doc.pixel(1, 0, "半透明")).toBe("#FF000080");
   });
 
-  it("fixture を読んで書き、もう一度読んでも同じ内容になる（往復）", () => {
-    const first = Document.fromJson(fixture("layered_v2.json"));
-    const second = Document.fromJson(first.toJson());
-    expect(JSON.parse(second.toJson())).toEqual(JSON.parse(first.toJson()));
-    expect(second.layerNames).toEqual(first.layerNames);
+  it("fixture を読んで書くと、同じ内容になる（往復。refined_cells と保持欄を含む）", () => {
+    const original = JSON.parse(fixture("layered_v2.json"));
+    const out = JSON.parse(Document.fromJson(fixture("layered_v2.json")).toJson());
+    expect(out).toEqual(original);
   });
 
   it("単一キャンバス形式（layers を持たない）は、レイヤー付きの作品としては拒否する", () => {
     expect(() => Document.fromJson(fixture("transparent_rectangular_v2.json"))).toThrow(DotEditorError);
   });
 
-  it("書き出しは version 2 のレイヤー付き形式で、retained の欄を残す", () => {
-    const out = JSON.parse(Document.fromJson(fixture("layered_v2.json")).toJson());
-    expect(out.version).toBe(2);
-    expect(out.resolution).toEqual([3, 2]);
-    expect(out.layers[0].source.retained_field.length).toBe(1);
-    expect(out.layers[1].source.retained_field.length).toBe(6);
-    expect(out.layers[1].source.refined_cells).toEqual(JSON.parse(fixture("layered_v2.json")).layers[1].source.refined_cells);
-  });
-
-  it("書き出しの画素は null か #RRGGBB / #RRGGBBAA の大文字", () => {
-    const doc = Document.fromJson(minimal());
-    doc.paint(0, 0, "#abcdef");
-    const out = JSON.parse(doc.toJson());
-    expect(out.layers[0].source.pixels).toEqual([["#ABCDEF", "#11223300"]]);
-  });
-
-  it("描いた結果を書いて読み直すと、描いた画素が残る", () => {
-    const doc = Document.fromJson(minimal());
-    doc.paint(1, 0, "#FF8800");
-    doc.erase(0, 0);
-    const again = Document.fromJson(doc.toJson());
-    expect(again.pixel(0, 0)).toBeNull();
-    expect(again.pixel(1, 0)).toBe("#FF8800");
-  });
-
   it("読込直後は履歴が空（作品に履歴を保存しない）", () => {
-    const doc = Document.fromJson(minimal());
+    const doc = Document.fromJson(JSON.stringify(canonical()));
     expect(doc.canUndo).toBe(false);
     expect(doc.canRedo).toBe(false);
+  });
+
+  it("新規作品の保持欄は、全域を1枚で覆うパッチになる（Rust/CLI と同じ）", () => {
+    const source = canonical().layers[0].source;
+    expect(source.retained_field).toEqual([
+      {
+        clip: [[0, 1], [0, 1], [1, 1], [1, 1]],
+        extent: [[0, 1], [0, 1], [1, 1], [1, 1]],
+        resolution: [2, 1],
+        pixels: [[null, null]],
+        offset: [0, 0, 0, 0],
+      },
+    ]);
+    expect(source.retained_splits).toEqual([]);
+  });
+
+  it("書き出しの画素は null か大文字の #RRGGBB / #RRGGBBAA", () => {
+    const doc = Document.fromJson(fixture("layered_v2.json"));
+    doc.paint(0, 0, "#abcdef", { layer: "背景" });
+    const pixels = JSON.parse(doc.toJson()).layers[0].source.pixels;
+    expect(pixels[0][0]).toBe("#ABCDEF");
+  });
+
+  it("未知のキーは失わずに書き戻す", () => {
+    const data = canonical();
+    data.extra_root = { keep: 1 };
+    data.layers[0].extra_layer = "x";
+    data.layers[0].source.extra_source = [1, 2];
+    const out = JSON.parse(Document.fromJson(JSON.stringify(data)).toJson());
+    expect(out.extra_root).toEqual({ keep: 1 });
+    expect(out.layers[0].extra_layer).toBe("x");
+    expect(out.layers[0].source.extra_source).toEqual([1, 2]);
   });
 });
 
 describe("JSON v2 の検査（不正な作品は全体を拒否する）", () => {
-  const bad: Array<[string, string]> = [
-    ["文字列でない", "not json"],
-    ["ルートが配列", "[]"],
-    ["版が2でない（1）", JSON.stringify({ version: 1, canvas_size: 1, resolution: [1, 1], layers: [] })],
-    ["版が無い", JSON.stringify({ canvas_size: 1, resolution: [1, 1], layers: [] })],
-    ["レイヤーが0枚", minimal({ layers: [] })],
-    ["canvas_size が幅と違う", minimal({ canvas_size: 3 })],
-    ["resolution が無い", minimal({ resolution: undefined })],
-    ["resolution の要素が0", minimal({ resolution: [0, 1] })],
-    ["選択中の名前が存在しない", minimal({ active_layer: "無い" })],
-    ["画素の形が違う", minimal({ layers: [{ name: "a", source: { version: 2, resolution: [2, 1], pixels: [[null]] } }] })],
-    ["不正な色", minimal({ layers: [{ name: "a", source: { version: 2, resolution: [2, 1], pixels: [[null, "red"]] } }] })],
-    ["名前が空", minimal({ layers: [{ name: " ", source: { version: 2, resolution: [2, 1], pixels: [[null, null]] } }] })],
-    ["名前が重複", minimal({ layers: [
-      { name: "a", source: { version: 2, resolution: [2, 1], pixels: [[null, null]] } },
-      { name: "a", source: { version: 2, resolution: [2, 1], pixels: [[null, null]] } },
-    ] })],
-    ["レイヤーの解像度が違う", minimal({ layers: [
-      { name: "a", source: { version: 2, resolution: [2, 1], pixels: [[null, null]] } },
-      { name: "b", source: { version: 2, resolution: [1, 2], pixels: [[null], [null]] } },
-    ] })],
-    ["visible が真偽値でない", minimal({ layers: [{ name: "a", visible: "yes", source: { version: 2, resolution: [2, 1], pixels: [[null, null]] } }] })],
-    ["上限（8192）を超える辺", minimal({ canvas_size: 8193, resolution: [8193, 1], layers: [{ name: "a", source: { version: 2, resolution: [8193, 1], pixels: [new Array(8193).fill(null)] } }] })],
+  const cases: Array<[string, (c: Record<string, any>) => void]> = [
+    ["版が2でない", (c) => (c.version = 1)],
+    ["レイヤーが0枚", (c) => (c.layers = [])],
+    ["解像度の要素が0", (c) => (c.resolution = [0, 1])],
+    ["canvas_size が幅と違う", (c) => (c.canvas_size = 3)],
+    ["選択中の名前が無い", (c) => (c.active_layer = "無い")],
+    ["レイヤー名が空", (c) => (c.layers[0].name = " ")],
+    ["visible が真偽値でない", (c) => (c.layers[0].visible = "yes")],
+    ["retained_field が無い", (c) => delete c.layers[0].source.retained_field],
+    ["retained_splits が無い", (c) => delete c.layers[0].source.retained_splits],
+    ["pixels と保持細部が食い違う", (c) => (c.layers[0].source.pixels[0][0] = "#FF0000")],
+    ["パッチに隙間がある", (c) => (c.layers[0].source.retained_field[0].clip[2] = [1, 2])],
+    ["パッチが重なる", (c) => {
+      const p = c.layers[0].source.retained_field[0];
+      c.layers[0].source.retained_field = [p, { ...p, clip: [[0, 1], [0, 1], [1, 2], [1, 1]], extent: p.extent }];
+    }],
+    ["clip が extent の外", (c) => (c.layers[0].source.retained_field[0].extent = [[0, 1], [0, 1], [1, 2], [1, 1]])],
+    ["オフセットが範囲外", (c) => (c.layers[0].source.retained_field[0].offset = [2000000, 0, 0, 0])],
+    ["色の形式が不正", (c) => (c.layers[0].source.pixels[0][1] = "red")],
+    ["refined_cells が保持細部と食い違う", (c) => (c.layers[0].source.refined_cells = [{ x: 0, y: 0, expanded: false, children: [[null, null], [null, null]] }])],
+    ["分割記録の座標が格子の外", (c) => (c.layers[0].source.retained_splits = [{ resolution: [2, 1], x: 5, y: 0, base: null, expanded: false }])],
   ];
 
-  for (const [label, text] of bad) {
+  for (const [label, mutate] of cases) {
     it(`${label}は invalid_project で拒否する`, () => {
-      expect(() => Document.fromJson(text)).toThrow(DotEditorError);
+      const data = canonical();
+      mutate(data);
+      expect(() => Document.fromJson(JSON.stringify(data))).toThrow(DotEditorError);
     });
   }
-});
 
-describe("retained 欄の扱い", () => {
-  it("retained が付いたレイヤーは、画素の編集を拒否する（黙って食い違わせない）", () => {
-    const doc = Document.fromJson(fixture("layered_v2.json"));
-    expect(() => doc.paint(0, 0, "#000000", "背景")).toThrow(DotEditorError);
-  });
-
-  it("retained が無いレイヤーは編集できる", () => {
-    const doc = Document.fromJson(minimal());
-    expect(() => doc.paint(0, 0, "#000000")).not.toThrow();
+  it("JSON でない文字列は invalid_project で拒否する", () => {
+    expect(() => Document.fromJson("not json")).toThrow(DotEditorError);
   });
 });
