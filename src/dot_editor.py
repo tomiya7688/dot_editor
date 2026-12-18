@@ -40,6 +40,8 @@ from editor_colors import ColorMixin
 from editor_help import HelpMixin
 from editor_files import FilesMixin
 from editor_document import DocumentMixin
+from editor_launch import LaunchMixin
+import launch_args as launch
 
 
 # {
@@ -75,6 +77,7 @@ from editor_document import DocumentMixin
 #   ]
 # }
 class PixelEditor(
+    LaunchMixin,
     HistoryMixin,
     MenuMixin,
     PanelsMixin,
@@ -101,11 +104,13 @@ class PixelEditor(
     #     1: ウィンドウ・作品モデル・描画キャンバスを初期化する
     #     2: サイドバー、フォーカス移動、ショートカット、メニューを登録する
     #   ]
-    #   引数: [master: 編集画面を配置するTkウィンドウ]
-    #   戻り値: [なし。初期化済みインスタンスを構成する]
+    #   引数: [master: 編集画面を配置するTkウィンドウ, launch_args: 解析済みの起動引数（省略時は従来の起動）]
+    #   戻り値: [なし。初期化済みインスタンスを構成する。起動引数の対象が読めなければLaunchArgsErrorを送出する]
     # }
-    def __init__(self, master):
+    def __init__(self, master, launch_args=None):
         self.master = master
+        # メニュー構築より前に起動引数を持つ（書き出して終了の項目の有無を決めるため）
+        self.launch_args = launch_args
         self.master.title("ドット絵エディタ")
         self.master.configure(bg="#0b0f14")
         self.master.geometry("1040x740")
@@ -178,6 +183,8 @@ class PixelEditor(
         self.current_path = None
         self.mark_saved()
         self.master.protocol("WM_DELETE_WINDOW", self.on_close)
+        if launch_args is not None:
+            self.apply_launch_args(launch_args)
 
     # {
     #   責務: [initialize_canvas_input: 初期表示を整え、キャンバスのマウス入力を登録する]
@@ -211,15 +218,17 @@ class PixelEditor(
 #   責務: [main: GUIエディターを起動するかヘッドレス起動確認を実行する]
 #   処理: [
 #     1: --smoke-test指定時はTkインタープリターとバックエンドの最低限の処理を確認する
-#     2: 通常時はTkウィンドウを作成してPixelEditorを実行する
+#     2: 引数なしはTkウィンドウを作成してPixelEditorを実行する
+#     3: 起動引数ありは解析・書き出し先・読込を開始前に確かめ、誤りは終了値2で終了する
 #   ]
 #   引数: []
-#   戻り値: [正常終了コード0]
+#   戻り値: [終了値。引数なしは0、起動引数ありは0（書き出して終了）・2（誤り）・3（書き出さずに閉じた）]
 # }
 def main():
     import sys
 
-    if sys.argv[1:] == ["--smoke-test"]:
+    argv = sys.argv[1:]
+    if argv == ["--smoke-test"]:
         # GUIウィンドウを作らず、同梱Tclとバックエンドの基本処理を確認する。
         interpreter = tk.Tcl()
         assert interpreter.eval("expr {2 + 2}") == "4"
@@ -227,10 +236,56 @@ def main():
         model.paint(0, 0, (255, 0, 0, 255))
         assert model.sample(0, 0) == (255, 0, 0, 255)
         return 0
+    if not argv:
+        root = tk.Tk()
+        editor = PixelEditor(root)
+        root.mainloop()
+        return 0
+    return run_with_launch_args(argv)
+
+
+# {
+#   責務: [report_launch_error: 開始前の誤りをstderrへ出し、結果ファイルにerrorを書く]
+#   処理: [理由を標準エラーへ出し、結果ファイルの指定があれば書く（書けなくても終了値は変えない）]
+#   引数: [message: 理由, result_path: 結果ファイルのパスまたはNone]
+#   戻り値: [終了値2]
+# }
+def report_launch_error(message, result_path):
+    import sys
+
+    print(message, file=sys.stderr)
+    if result_path:
+        try:
+            launch.write_result_file(result_path, "error", message=message)
+        except OSError as error:
+            print(f"結果ファイルを書けません: {error}", file=sys.stderr)
+    return launch.EXIT_ERROR
+
+
+# {
+#   責務: [run_with_launch_args: 起動引数ありのGUIを起動し、終了値を返す]
+#   処理: [
+#     1: 引数を解析し、書き出し先の既存ファイルを確かめる（誤りは画面を作らず終了値2）
+#     2: 作品を読み込んだエディタを実行する。読めなければ終了値2
+#     3: 閉じた後、エディタの終了値を返す
+#   ]
+#   引数: [argv: プログラム名を除いた引数]
+#   戻り値: [終了値0・2・3]
+# }
+def run_with_launch_args(argv):
+    try:
+        args = launch.parse_launch_args(argv)
+        launch.check_export_target(args)
+    except launch.LaunchArgsError as error:
+        return report_launch_error(str(error), launch.find_result_path(argv))
     root = tk.Tk()
-    editor = PixelEditor(root)
+    try:
+        editor = PixelEditor(root, launch_args=args)
+    except launch.LaunchArgsError as error:
+        root.destroy()
+        return report_launch_error(str(error), args.result_path)
     root.mainloop()
-    return 0
+    return editor.launch_exit_code
 
 
 if __name__ == "__main__":

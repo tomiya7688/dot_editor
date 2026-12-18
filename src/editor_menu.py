@@ -55,7 +55,7 @@ class MenuMixin:
         self.menu_command_entries = {}
         self.layer_select_menu = None
         self.palette_menu = None
-        for label, access_key, entries in menu_spec():
+        for label, access_key, entries in menu_spec(self.launch_export_name()):
             visible_label, underline = self.access_label(label, access_key)
             menu = tk.Menu(self.menu_bar, tearoff=False, postcommand=self.update_menu_state)
             self.populate_menu(menu, entries)

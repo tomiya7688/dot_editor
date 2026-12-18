@@ -101,11 +101,19 @@ def widget_exists(widget):
 
 # {
 #   責務: [menu_spec: メニューバーと各操作項目の構造を一元定義する]
-#   処理: [ファイル・編集・描画・レイヤー・色・表示メニューをアクセスキーと操作名付きで返す]
-#   引数: []
+#   処理: [ファイル・編集・描画・レイヤー・色・表示メニューをアクセスキーと操作名付きで返す。書き出し先名があればファイルメニューへ「書き出して終了」を足す]
+#   引数: [export_name: --export指定時の書き出し先のファイル名。省略時は「書き出して終了」を出さない]
 #   戻り値: [メニュー階層を表すタプル]
 # }
-def menu_spec():
+def menu_spec(export_name=None):
+    export_entries = (
+        (
+            ("separator",),
+            ("command", f"{export_name} へ書き出して終了", "X", "export_and_exit"),
+        )
+        if export_name
+        else ()
+    )
     return (
         (
             "ファイル (F)",
@@ -119,6 +127,7 @@ def menu_spec():
                 ("command", "PNGを保存", "P", "save_image"),
                 ("separator",),
                 ("command", "作品をリセット", "R", "reset_canvas"),
+                *export_entries,
             ),
         ),
         (
