@@ -1,11 +1,9 @@
 """FilesMixin を持つ、PixelEditor の一部（作品とPNGの読み込み・保存、未保存の確認、終了時の処理を受け持つ）。"""
 
-import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
 
-import recent_files
 from pixel_backend import PixelCanvas
 from pixel_commands import PixelCommandAPI
 from pixel_layers import LayeredPixelCanvas
@@ -112,10 +110,10 @@ class FilesMixin:
             self.master.destroy()
 
     # {
-    #   責務: [write_project: 指定のパスへ作品をJSONで保存し、確定した場合だけ基準・現在パス・最近の一覧を更新する]
+    #   責務: [write_project: 指定のパスへ作品をJSONで保存し、確定した場合だけ基準・現在パスを更新する]
     #   処理: [
     #     1: 共有APIで保存し、I/O・形式エラーは通知して偽を返す
-    #     2: 保存できたときだけ保存済みの基準・現在のパス・最近の一覧を更新する
+    #     2: 保存できたときだけ保存済みの基準・現在のパスを更新する
     #   ]
     #   引数: [path: 保存先のパス]
     #   戻り値: [保存できたら真。失敗時は基準・現在のパスを変えず偽]
@@ -128,7 +126,6 @@ class FilesMixin:
             return False
         self.current_path = str(path)
         self.mark_saved()
-        recent_files.remember(path)
         return True
 
     # {
@@ -182,38 +179,6 @@ class FilesMixin:
         return True
 
     # {
-    #   責務: [populate_recent_menu: 最近使った作品の一覧をメニューへ反映する]
-    #   処理: [
-    #     1: 古い項目を消し、設定フォルダの一覧から項目を作る
-    #     2: 一覧が空なら、選べない説明の項目を1つ置く
-    #   ]
-    #   引数: [menu: 項目を表示するTkメニュー]
-    #   戻り値: [なし。メニュー内容を更新する]
-    # }
-    def populate_recent_menu(self, menu):
-        menu.delete(0, tk.END)
-        paths = recent_files.load_recent()
-        if not paths:
-            menu.add_command(label="（まだありません）", state="disabled")
-            return
-        for index, path in enumerate(paths, start=1):
-            menu.add_command(
-                label=f"{index}  {Path(path).name}　{path}",
-                command=lambda selected=path: self.open_recent(selected),
-            )
-
-    # {
-    #   責務: [open_recent: 最近使った作品を、保存確認のうえで開く]
-    #   処理: [未保存の変更を確認し、続行できるときだけ指定の作品を読み込む]
-    #   引数: [path: 開く作品のパス]
-    #   戻り値: [なし。キャンセルや読み込み失敗では既存の作品を維持する]
-    # }
-    def open_recent(self, path):
-        if not self.confirm_discard("別の作品を開く"):
-            return
-        self.open_project_path(path)
-
-    # {
     #   責務: [load_project: JSONプロジェクトを検証後に作品へ読み込む]
     #   処理: [
     #     1: 読込先を選び、共有APIで一時的にプロジェクトを読み込む
@@ -237,8 +202,8 @@ class FilesMixin:
     #   責務: [open_project_path: 指定のJSONプロジェクトを検証して作品へ読み込む]
     #   処理: [
     #     1: 共有APIで一時的に読み込み、単一キャンバス形式は背景レイヤーへ包む
-    #     2: 失敗時は既存状態を保って通知し、最近の一覧から外す（ファイルは削除しない）
-    #     3: 成功後に作品・履歴・表示を置き換え、保存済みの基準を更新し、最近の一覧へ加える
+    #     2: 失敗時は既存状態を保って通知し、偽を返す
+    #     3: 成功後に作品・履歴・表示を置き換え、保存済みの基準を更新する
     #   ]
     #   引数: [path: 読み込むプロジェクトのパス]
     #   戻り値: [読み込めたら真。失敗時は既存の作品を維持して偽]
@@ -252,7 +217,6 @@ class FilesMixin:
                 loaded = layered
         except (OSError, UnicodeError, ValueError, TypeError, KeyError) as error:
             self.report_error(error)
-            recent_files.forget(path)
             return False
         self.backend = loaded
         # 作品を置き換えた直後に保存先も切り替え、表示更新の失敗で食い違わないようにする
@@ -264,7 +228,6 @@ class FilesMixin:
         self.refresh_layer_list()
         self.update_canvas_size()
         self.mark_saved()
-        recent_files.remember(path)
         return True
 
     # {

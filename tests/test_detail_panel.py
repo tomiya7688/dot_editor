@@ -212,7 +212,7 @@ class RealTkSmokeTests(unittest.TestCase):
     # {
     #   責務: [test_each_submenu_postcommand_targets_its_own_menu: サブメニューごとの更新が自分自身を対象にする]
     #   処理: [
-    #     1: レイヤー・パレット・最近のメニュー更新を記録用に差し替えてエディタを作る
+    #     1: レイヤー・パレットのメニュー更新を記録用に差し替えてエディタを作る
     #     2: 各メニューのpostcommandを実行し、呼ばれた対象が自分のメニューか確認する
     #   ]
     #   引数: []

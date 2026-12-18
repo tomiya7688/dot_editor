@@ -132,19 +132,6 @@ class MenuMixin:
                     menu=submenu,
                 )
                 self.palette_menu = submenu
-            elif kind == "recent":
-                _, label, access_key = entry
-                submenu = tk.Menu(menu, tearoff=False)
-                # ループで submenu が上書きされるため、既定引数で今のメニューを束縛する。
-                submenu.configure(
-                    postcommand=lambda target=submenu: self.populate_recent_menu(target)
-                )
-                visible_label, underline = self.access_label(label, access_key)
-                menu.add_cascade(
-                    label=visible_label,
-                    underline=underline,
-                    menu=submenu,
-                )
             else:
                 raise ValueError(f"unknown menu entry type: {kind}")
 

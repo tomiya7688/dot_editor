@@ -116,7 +116,6 @@ def menu_spec():
                 ("command", "プロジェクトを読み込む", "O", "load_project"),
                 ("command", "プロジェクトを保存", "S", "save_project"),
                 ("command", "名前を付けて保存", "A", "save_project_as"),
-                ("recent", "最近使った作品", "E"),
                 ("command", "PNGを保存", "P", "save_image"),
                 ("separator",),
                 ("command", "作品をリセット", "R", "reset_canvas"),
