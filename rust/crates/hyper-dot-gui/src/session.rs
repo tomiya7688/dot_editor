@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hyper_dot_core::canvas_limits::{
     DEFAULT_MAX_PIXELS, default_canvas_limits_path, read_canvas_limits,
 };
+use hyper_dot_core::image_fit::add_image_layer;
 use hyper_dot_core::layered_canvas::LayeredCanvas;
 use hyper_dot_core::raster::{Color, Raster};
 use hyper_dot_core::resolution::Resolution;
@@ -16,12 +17,17 @@ use hyper_dot_core::resolution_field::DetailPolicy;
 ///    責務: [Session: 編集中の作品と現在のファイルパスを保持する]
 ///    フィールド: [
 ///   canvas: 編集中の作品（変更は必ずLayeredCanvasのメソッドを通す）,
-///   path: 直近に保存または読込したファイルパス（まだ無いときはNone）
+///   path: 直近に保存または読込したファイルパス（まだ無いときはNone）,
+///   revision: 作品を変えるたびに増える版番号,
+///   saved_revision: 保存・読込・新規作成の時点の版番号（revision と違えば未保存の変更あり）
 ///   ]
+///    補足: [取り消しで保存時点に戻っても未保存として扱う（安全側。Python版は版番号が戻れば保存済みに戻る）]
 /// }
 pub struct Session {
     canvas: LayeredCanvas,
     path: Option<PathBuf>,
+    revision: u64,
+    saved_revision: u64,
 }
 
 impl Session {
@@ -33,7 +39,12 @@ impl Session {
     /// }
     pub fn new(resolution: Resolution) -> Result<Self, String> {
         let canvas = LayeredCanvas::new(resolution).map_err(|error| error.to_string())?;
-        Ok(Self { canvas, path: None })
+        Ok(Self {
+            canvas,
+            path: None,
+            revision: 0,
+            saved_revision: 0,
+        })
     }
 
     ///  {
@@ -50,6 +61,7 @@ impl Session {
             .paint(x, y, color, DetailPolicy::Preserve)
             .map(|_| ())
             .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
     }
 
     ///  {
@@ -66,6 +78,7 @@ impl Session {
             .erase(x, y, DetailPolicy::Preserve)
             .map(|_| ())
             .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
     }
 
     ///  {
@@ -79,6 +92,7 @@ impl Session {
             .undo()
             .map(|_| ())
             .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
     }
 
     ///  {
@@ -92,6 +106,7 @@ impl Session {
             .redo()
             .map(|_| ())
             .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
     }
 
     ///  {
@@ -104,6 +119,7 @@ impl Session {
         let text = self.canvas.to_json().map_err(|error| error.to_string())?;
         write_atomically(path, text.as_bytes())?;
         self.path = Some(path.to_path_buf());
+        self.saved_revision = self.revision;
         Ok(())
     }
 
@@ -134,6 +150,8 @@ impl Session {
         Ok(Self {
             canvas,
             path: Some(path.to_path_buf()),
+            revision: 0,
+            saved_revision: 0,
         })
     }
 
@@ -178,7 +196,9 @@ impl Session {
     ///    戻り値: [変更したらOk(true)、不要ならOk(false)。失敗は説明の文字列]
     /// }
     pub fn upscale(&mut self) -> Result<bool, String> {
-        self.canvas.upscale().map_err(|error| error.to_string())
+        let result = self.canvas.upscale().map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
     }
 
     ///  {
@@ -188,7 +208,9 @@ impl Session {
     ///    戻り値: [変更したらOk(true)、不要ならOk(false)。失敗は説明の文字列]
     /// }
     pub fn halve(&mut self) -> Result<bool, String> {
-        self.canvas.halve().map_err(|error| error.to_string())
+        let result = self.canvas.halve().map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
     }
 
     ///  {
@@ -199,9 +221,12 @@ impl Session {
     /// }
     pub fn resize(&mut self, width: u32, height: u32) -> Result<bool, String> {
         let resolution = Resolution::new(width, height).map_err(|error| error.to_string())?;
-        self.canvas
+        let result = self
+            .canvas
             .resize_within_limits(resolution)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
     }
 
     ///  {
@@ -242,6 +267,53 @@ impl Session {
     /// }
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    ///  {
+    ///    責務: [is_dirty: 保存・読込・新規作成のあとに作品が変わったかを返す]
+    ///    処理: [版番号を保存時点の版番号と比べる]
+    ///    引数: []
+    ///    戻り値: [未保存の変更があれば真]
+    /// }
+    pub fn is_dirty(&self) -> bool {
+        self.revision != self.saved_revision
+    }
+
+    ///  {
+    ///    責務: [blank_like: 同じ解像度・同じ上限で、保存先のない空の新しい作品を作る]
+    ///    処理: [今の解像度で新しいSessionを作り、合計画素数の上限を引き継ぐ。今の作品は変えない]
+    ///    引数: []
+    ///    戻り値: [保存済みの基準を持つ空のSession。作れなければ説明の文字列]
+    /// }
+    pub fn blank_like(&self) -> Result<Self, String> {
+        let mut fresh = Self::new(self.resolution())?;
+        fresh.set_max_pixels(self.max_pixels());
+        Ok(fresh)
+    }
+
+    ///  {
+    ///    責務: [import_image: 画像ファイルを通常のレイヤーとして最上位へ追加する]
+    ///    処理: [image_file の読込（CLIと同じ復号器）で復号し、Coreの add_image_layer で縮小・中央配置して加える。失敗時は作品を変えない]
+    ///    引数: [path: 画像ファイルのパス]
+    ///    戻り値: [成功はOk(())。失敗は説明の文字列]
+    /// }
+    pub fn import_image(&mut self, path: &Path) -> Result<(), String> {
+        let image = crate::image_file::read_image(path)?;
+        add_image_layer(&mut self.canvas, &image)
+            .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
+    }
+
+    ///  {
+    ///    責務: [note_change: 解像度を変える操作が実際に変えた時だけ版番号を進める]
+    ///    処理: [結果が Ok(true) なら版番号を1つ進める]
+    ///    引数: [result: 操作の結果]
+    ///    戻り値: [なし]
+    /// }
+    fn note_change(&mut self, result: &Result<bool, String>) {
+        if matches!(result, Ok(true)) {
+            self.revision += 1;
+        }
     }
 
     ///  {

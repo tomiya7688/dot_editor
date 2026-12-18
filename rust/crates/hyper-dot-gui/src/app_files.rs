@@ -14,13 +14,28 @@ impl GuiApp {
     ///    責務: [save: 作品をJSON v2としてファイルへ保存する]
     ///    処理: [作品をJSONへ変換し、ファイルへ書く。失敗は説明を画面へ出し、作品は変えない]
     ///    引数: []
-    ///    戻り値: [なし。結果はmessageへ入る]
+    ///    戻り値: [保存できたら真。結果はmessageへ入る]
     /// }
-    pub(super) fn save(&mut self) {
+    pub(super) fn save(&mut self) -> bool {
         let result = self.session.save(Path::new(&self.path));
+        let ok = result.is_ok();
         self.message = match result {
             Ok(()) => format!("保存しました: {}", self.shown_path()),
             Err(error) => format!("保存できません: {error}"),
+        };
+        ok
+    }
+
+    ///  {
+    ///    責務: [import_image: 画像ファイル欄のパスの画像を、通常のレイヤーとして最上位へ追加する]
+    ///    処理: [Sessionの画像取り込み（CLIと同じ復号器）を呼ぶ。失敗は説明を画面へ出し、作品は変えない]
+    ///    引数: []
+    ///    戻り値: [なし。結果はmessageへ入る]
+    /// }
+    pub(super) fn import_image(&mut self) {
+        self.message = match self.session.import_image(Path::new(&self.image_path)) {
+            Ok(()) => format!("画像を読み込みました: {}", self.image_path),
+            Err(error) => format!("画像を読み込めません: {error}"),
         };
     }
 
@@ -122,7 +137,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [file_buttons: 作品ファイルとPNGの欄と操作を描く]
-    ///    処理: [作品の保存先の欄と保存・読込、PNGの保存先の欄とPNG書き出しを、上から順に描く]
+    ///    処理: [作品の保存先の欄と保存・読込、画像の欄と画像の読込、PNGの保存先の欄とPNG書き出しを、上から順に描く]
     ///    引数: [ui: 右側の設定パネルのファイルグループの描画先]
     ///    戻り値: [なし。操作の結果はmessageへ入る]
     ///    エラー: [なし（各操作の失敗はmessageへ入る）]
@@ -137,6 +152,10 @@ impl GuiApp {
                 self.load();
             }
         });
+        ui.text_edit_singleline(&mut self.image_path);
+        if ui.button("画像を読み込む").clicked() {
+            self.import_image();
+        }
         ui.text_edit_singleline(&mut self.png_path);
         if self.alt_button(ui, "save_button", true, "PNG書き出し") {
             self.export_png();

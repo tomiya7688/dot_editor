@@ -3,6 +3,7 @@ use hyper_dot_core::resolution::Resolution;
 use hyper_dot_core::ui_prefs::{self, GroupsOpen};
 
 use crate::alt_keys::{self, ALT_KEY_TABLE};
+use crate::app_discard::{DiscardAction, DiscardChoice, discard_allowed, needs_confirm};
 use crate::app_settings::{current_color_label, group_summary, initial_groups_open};
 use crate::default_palette::DEFAULT_PALETTE;
 use crate::session::Session;
@@ -194,6 +195,8 @@ fn test_app() -> GuiApp {
         palette_name_input: String::new(),
         palette_choice: 0,
         palette_confirm: PaletteConfirm::Nothing,
+        discard_confirm: None,
+        image_path: "image.png".to_owned(),
         color_dialog: None,
         canvas_limit: None,
         limits_file: None,
@@ -282,4 +285,155 @@ fn hidden_hints_do_not_consume() {
     assert!(!app.begin_alt_frame(&ctx));
     assert_eq!(app.alt_fired, None);
     assert_eq!(ctx.input(|input| input.events.len()), 1);
+}
+
+///  {
+///    責務: [confirm_only_when_dirty: 未保存の変更があるときだけ確認が必要になることを確かめる]
+///    処理: [needs_confirm に真と偽を渡して比べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn confirm_only_when_dirty() {
+    assert!(needs_confirm(true));
+    assert!(!needs_confirm(false));
+}
+
+///  {
+///    責務: [discard_choice_rules: 保存・破棄・キャンセルの選択ごとの続行の判定を確かめる]
+///    処理: [保存は保存の成否に従い、破棄は続行し、キャンセルは保存の成否によらず続行しない]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn discard_choice_rules() {
+    assert!(discard_allowed(DiscardChoice::Save, true));
+    assert!(!discard_allowed(DiscardChoice::Save, false));
+    assert!(discard_allowed(DiscardChoice::Discard, false));
+    assert!(!discard_allowed(DiscardChoice::Cancel, true));
+}
+
+///  {
+///    責務: [session_dirty_tracks_edits: 編集で未保存になり、保存・新規で戻ることを確かめる]
+///    処理: [塗る→未保存、保存→保存済み、塗る→未保存、空の作品へ作り直す→保存済みを順に調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn session_dirty_tracks_edits() {
+    let mut app = test_app();
+    assert!(!app.session.is_dirty());
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    assert!(app.session.is_dirty());
+    let path = std::env::temp_dir().join(format!("hdgui-dirty-{}.json", std::process::id()));
+    app.session.save(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(!app.session.is_dirty());
+    app.session.paint(1, 1, [1, 2, 3, 255]).unwrap();
+    assert!(app.session.is_dirty());
+    let fresh = app.session.blank_like().unwrap();
+    assert!(!fresh.is_dirty());
+    assert_eq!(fresh.resolution(), app.session.resolution());
+    assert!(fresh.path().is_none());
+}
+
+///  {
+///    責務: [new_project_clean_runs_now: 未保存でなければ確認なしに空の作品になることを確かめる]
+///    処理: [保存済みの状態で request_discard を呼び、確認待ちにならず作品が空になることを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn new_project_clean_runs_now() {
+    let mut app = test_app();
+    app.request_discard(DiscardAction::NewProject);
+    assert!(app.discard_confirm.is_none());
+    assert!(!app.session.can_undo());
+}
+
+///  {
+///    責務: [new_project_dirty_asks_and_cancel_keeps: 未保存なら確認を出し、キャンセルで作品を保つことを確かめる]
+///    処理: [塗ってから request_discard を呼び、確認待ちになること、キャンセルで作品・確認が元のままになることを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn new_project_dirty_asks_and_cancel_keeps() {
+    let mut app = test_app();
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.request_discard(DiscardAction::NewProject);
+    assert_eq!(app.discard_confirm, Some(DiscardAction::NewProject));
+    assert!(app.session.can_undo());
+    app.apply_discard_choice(DiscardChoice::Cancel);
+    assert!(app.discard_confirm.is_none());
+    assert!(app.session.can_undo());
+    assert!(app.session.is_dirty());
+}
+
+///  {
+///    責務: [new_project_discard_resets: 破棄を選ぶと空の作品になることを確かめる]
+///    処理: [塗ってから確認を出し、破棄を選んで、履歴が消え保存済みになることを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn new_project_discard_resets() {
+    let mut app = test_app();
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.request_discard(DiscardAction::NewProject);
+    app.apply_discard_choice(DiscardChoice::Discard);
+    assert!(app.discard_confirm.is_none());
+    assert!(!app.session.can_undo());
+    assert!(!app.session.is_dirty());
+}
+
+///  {
+///    責務: [new_project_save_failure_keeps_work: 保存に失敗したら新規作品にならず作品を保つことを確かめる]
+///    処理: [保存先をフォルダにして保存を選び、作品が残り未保存のままで確認も閉じることを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn new_project_save_failure_keeps_work() {
+    let mut app = test_app();
+    app.path = std::env::temp_dir().to_string_lossy().into_owned();
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.request_discard(DiscardAction::NewProject);
+    app.apply_discard_choice(DiscardChoice::Save);
+    assert!(app.session.can_undo());
+    assert!(app.session.is_dirty());
+    assert!(app.message.contains("保存できません"));
+}
+
+///  {
+///    責務: [import_image_adds_top_layer: 画像の読込が最上位の通常レイヤーを足し、失敗は作品を変えないことを確かめる]
+///    処理: [PNGを書いて読み込み、レイヤーと未保存を確かめる。壊れた入力は画面へ出て作品が変わらない]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn import_image_adds_top_layer() {
+    let mut app = test_app();
+    let mut raster = hyper_dot_core::raster::Raster::new(app.session.resolution()).unwrap();
+    raster.paint(0, 0, [9, 8, 7, 255]);
+    let path = std::env::temp_dir().join(format!("hdgui-import-{}.png", std::process::id()));
+    std::fs::write(&path, raster.to_png().unwrap()).unwrap();
+    app.image_path = path.to_string_lossy().into_owned();
+    app.import_image();
+    assert!(app.session.is_dirty(), "{}", app.message);
+    assert_eq!(
+        app.session.composite().unwrap().sample(0, 0).unwrap(),
+        [9, 8, 7, 255]
+    );
+    std::fs::write(&path, b"broken").unwrap();
+    let mut other = test_app();
+    other.image_path = path.to_string_lossy().into_owned();
+    other.import_image();
+    let _ = std::fs::remove_file(&path);
+    assert!(!other.session.is_dirty());
+    assert!(
+        other.message.contains("読み込めません"),
+        "{}",
+        other.message
+    );
 }

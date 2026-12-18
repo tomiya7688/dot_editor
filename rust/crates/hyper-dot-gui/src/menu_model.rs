@@ -19,6 +19,8 @@ pub enum MenuTitle {
 ///  {
 ///    責務: [MenuCommand: メニュー項目が呼ぶ既存の処理]
 ///    フィールド: [
+///   NewProject: 新規作品（未保存の確認のうえ、空の作品にする）,
+///   ImportImage: 画像を読み込む（通常のレイヤーとして最上位へ追加）,
 ///   Load: 読込（作品の読み込み）,
 ///   Save: 保存（作品の保存）,
 ///   SaveAs: 名前を付けて保存（保存先のパス欄を使う既存の保存を呼ぶ）,
@@ -31,6 +33,8 @@ pub enum MenuTitle {
 /// }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
+    NewProject,
+    ImportImage,
     Load,
     Save,
     SaveAs,
@@ -75,8 +79,18 @@ pub struct MenuGroup {
     pub items: &'static [MenuItem],
 }
 
-// ファイル (F) の項目。Rust版にない処理（新規作品・画像の読込・最近使った作品）は、既存の処理がないため含めない。
+// ファイル (F) の項目。Rust版にない処理（最近使った作品・作品をリセット）は含めない。
 const FILE_ITEMS: &[MenuItem] = &[
+    MenuItem {
+        label: "新規作品",
+        key: 'N',
+        command: MenuCommand::NewProject,
+    },
+    MenuItem {
+        label: "画像を読み込む",
+        key: 'I',
+        command: MenuCommand::ImportImage,
+    },
     MenuItem {
         label: "プロジェクトを読み込む",
         key: 'O',
@@ -488,6 +502,29 @@ mod tests {
         let mut state = MenuState::default();
         assert!(state.alt_letter('F'));
         assert_eq!(state.plain_letter('a'), Step::Run(MenuCommand::SaveAs));
+    }
+
+    ///  {
+    ///    責務: [file_group_has_new_and_import: ファイル (F) の先頭に 新規作品 (N)・画像を読み込む (I) があり、押す文字で実行できることを確かめる]
+    ///    処理: [項目の表と、Alt＋F のあとの N・I の実行を調べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    ///    エラー: [違えばテストが失敗する]
+    /// }
+    #[test]
+    fn file_group_has_new_and_import() {
+        let file = group_for(MenuTitle::File);
+        assert_eq!(file.items[0].label, "新規作品");
+        assert_eq!(file.items[0].key, 'N');
+        assert_eq!(file.items[0].command, MenuCommand::NewProject);
+        assert_eq!(file.items[1].label, "画像を読み込む");
+        assert_eq!(file.items[1].key, 'I');
+        assert_eq!(file.items[1].command, MenuCommand::ImportImage);
+        let mut state = MenuState::default();
+        assert!(state.alt_letter('F'));
+        assert_eq!(state.plain_letter('n'), Step::Run(MenuCommand::NewProject));
+        assert!(state.alt_letter('F'));
+        assert_eq!(state.plain_letter('i'), Step::Run(MenuCommand::ImportImage));
     }
 
     ///  {
