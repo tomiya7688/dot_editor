@@ -5,6 +5,7 @@
 mod alt_keys;
 mod app_alt;
 mod app_dialogs;
+mod app_discard;
 mod app_files;
 mod app_menu;
 mod app_palette;
@@ -14,6 +15,7 @@ mod canvas_limit_dialog;
 mod color_dialog;
 mod color_model;
 mod default_palette;
+mod image_file;
 mod menu_model;
 mod session;
 #[cfg(test)]
@@ -22,6 +24,7 @@ mod tests;
 use std::path::PathBuf;
 
 use alt_keys::ALT_KEY_TABLE;
+use app_discard::DiscardAction;
 use app_settings::initial_groups_open;
 use canvas_limit_dialog::CanvasLimitState;
 use color_dialog::ColorDialogState;
@@ -120,6 +123,8 @@ enum PaletteConfirm {
 ///   palette_name_input: 保存時に入力するパレット名,
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
 ///   palette_confirm: 上書きや削除の確認待ち,
+///   discard_confirm: 未保存の変更を失う操作の確認待ち（無ければNone）,
+///   image_path: 画像を読み込むファイルのパス,
 ///   color_dialog: 任意の色を選ぶダイアログの状態（開いている間だけSome。閉じるとNone）,
 ///   canvas_limit: 作品の上限の窓の状態（開いている間だけSome。閉じるとNone）,
 ///   limits_file: 上限の設定ファイル canvas_limits.json の場所（決められなければNone）,
@@ -146,6 +151,8 @@ struct GuiApp {
     palette_name_input: String,
     palette_choice: usize,
     palette_confirm: PaletteConfirm,
+    discard_confirm: Option<DiscardAction>,
+    image_path: String,
     color_dialog: Option<ColorDialogState>,
     canvas_limit: Option<CanvasLimitState>,
     limits_file: Option<PathBuf>,
@@ -193,6 +200,8 @@ impl GuiApp {
             palette_name_input: String::new(),
             palette_choice: 0,
             palette_confirm: PaletteConfirm::Nothing,
+            discard_confirm: None,
+            image_path: "image.png".to_owned(),
             color_dialog: None,
             canvas_limit: None,
             limits_file: canvas_limits::default_canvas_limits_path(),
@@ -322,6 +331,8 @@ impl eframe::App for GuiApp {
         {
             self.apply_color_dialog_event(event);
         }
+        // 未保存の確認は、選択が出た時だけ反映して閉じる
+        self.show_discard_dialog(ui.ctx());
         // 作品の上限の窓は、保存成功かキャンセルで閉じる理由が出た時だけ反映して閉じる
         if let Some(state) = self.canvas_limit.as_mut()
             && let Some(event) =

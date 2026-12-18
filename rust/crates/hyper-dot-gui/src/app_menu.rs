@@ -5,6 +5,7 @@ use eframe::egui;
 use crate::GuiApp;
 use crate::PaletteConfirm;
 use crate::alt_keys::draw_hint;
+use crate::app_discard::DiscardAction;
 use crate::menu_model::{self, MenuCommand, MenuTitle, Step, group_for};
 
 ///  {
@@ -48,6 +49,7 @@ impl GuiApp {
     pub(super) fn menu_frame(&mut self, ctx: &egui::Context) -> Option<MenuCommand> {
         let dialog_open = self.color_dialog.is_some()
             || self.canvas_limit.is_some()
+            || self.discard_confirm.is_some()
             || self.palette_confirm != PaletteConfirm::Nothing;
         let menu = &mut self.menu;
         ctx.input_mut(|input| {
@@ -116,7 +118,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [menu_command_enabled: 項目の処理が今の作品で使えるかを返す]
-    ///    処理: [元に戻す・やり直すは履歴の有無で決め、読込・保存・名前を付けて保存・PNG書き出しは常に使える]
+    ///    処理: [元に戻す・やり直すは履歴の有無で決め、新規作品・画像を読み込む・読込・保存・名前を付けて保存・PNG書き出しは常に使える]
     ///    引数: [self: 現在の状態, command: 項目の処理]
     ///    戻り値: [使えれば真]
     ///    エラー: [なし]
@@ -125,7 +127,9 @@ impl GuiApp {
         match command {
             MenuCommand::Undo => self.session.can_undo(),
             MenuCommand::Redo => self.session.can_redo(),
-            MenuCommand::Load
+            MenuCommand::NewProject
+            | MenuCommand::ImportImage
+            | MenuCommand::Load
             | MenuCommand::Save
             | MenuCommand::SaveAs
             | MenuCommand::ExportPng => true,
@@ -134,7 +138,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [run_menu_command: メニューの項目から、既存の処理を呼ぶ]
-    ///    処理: [使えない項目は何もしない。使えれば読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直しの既存のメソッドを呼ぶ]
+    ///    処理: [使えない項目は何もしない。使えれば新規作品（確認つき）・画像の読込・読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直しの既存のメソッドを呼ぶ]
     ///    引数: [self: 現在の状態, command: 実行する項目の処理]
     ///    戻り値: [なし。結果はmessageへ入る（既存のメソッドと同じ）]
     ///    エラー: [なし（各処理の失敗はmessageへ入る）]
@@ -144,8 +148,12 @@ impl GuiApp {
             return;
         }
         match command {
+            MenuCommand::NewProject => self.request_discard(DiscardAction::NewProject),
+            MenuCommand::ImportImage => self.import_image(),
             MenuCommand::Load => self.load(),
-            MenuCommand::Save | MenuCommand::SaveAs => self.save(),
+            MenuCommand::Save | MenuCommand::SaveAs => {
+                self.save();
+            }
             MenuCommand::ExportPng => self.export_png(),
             MenuCommand::Undo => self.undo(),
             MenuCommand::Redo => self.redo(),

@@ -1,0 +1,147 @@
+//! 未保存の変更を失う操作（新規作品など）の前の確認。保存・破棄・キャンセルの3択で、既定はキャンセル（Python版の confirm_discard と同じ）。
+
+use eframe::egui;
+
+use crate::GuiApp;
+
+///  {
+///    責務: [DiscardAction: 確認のあとに行う、未保存の変更を失う操作を表す]
+///    フィールド: [NewProject: 新規作品（今は作品のリセットも同じ仕組みで足せる）]
+///    副作用: [なし]
+///    エラー: [なし]
+/// }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardAction {
+    NewProject,
+}
+
+///  {
+///    責務: [DiscardChoice: 確認の窓での利用者の選択を表す]
+///    フィールド: [Save: 保存してから続ける, Discard: 変更を捨てて続ける, Cancel: 続けない]
+///    副作用: [なし]
+///    エラー: [なし]
+/// }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardChoice {
+    Save,
+    Discard,
+    Cancel,
+}
+
+///  {
+///    責務: [needs_confirm: 確認が必要かを返す]
+///    処理: [未保存の変更があるときだけ必要とする]
+///    引数: [dirty: 未保存の変更があるか]
+///    戻り値: [確認が必要なら真]
+/// }
+pub fn needs_confirm(dirty: bool) -> bool {
+    dirty
+}
+
+///  {
+///    責務: [discard_allowed: 選択から、操作を続けてよいかを決める]
+///    処理: [保存は保存できた時だけ続ける。破棄は続ける。キャンセルは続けない]
+///    引数: [choice: 利用者の選択, saved_ok: 保存を試みた結果（保存しない選択では無視する）]
+///    戻り値: [続けてよければ真]
+/// }
+pub fn discard_allowed(choice: DiscardChoice, saved_ok: bool) -> bool {
+    match choice {
+        DiscardChoice::Save => saved_ok,
+        DiscardChoice::Discard => true,
+        DiscardChoice::Cancel => false,
+    }
+}
+
+impl GuiApp {
+    ///  {
+    ///    責務: [request_discard: 未保存の変更を失う操作を、必要なら確認のうえで行う]
+    ///    処理: [未保存でなければすぐ実行し、未保存なら確認待ちにする]
+    ///    引数: [action: 行う操作]
+    ///    戻り値: [なし。確認待ちなら discard_confirm が Some になる]
+    /// }
+    pub(super) fn request_discard(&mut self, action: DiscardAction) {
+        if needs_confirm(self.session.is_dirty()) {
+            self.discard_confirm = Some(action);
+        } else {
+            self.run_discard_action(action);
+        }
+    }
+
+    ///  {
+    ///    責務: [apply_discard_choice: 確認の窓の選択を反映し、続けてよければ操作を行う]
+    ///    処理: [確認待ちを閉じ、保存を選んだ時は保存し、続けてよければ操作を行う。保存に失敗したら作品はそのまま]
+    ///    引数: [choice: 利用者の選択]
+    ///    戻り値: [なし。結果は message へ入る]
+    /// }
+    pub(super) fn apply_discard_choice(&mut self, choice: DiscardChoice) {
+        let Some(action) = self.discard_confirm.take() else {
+            return;
+        };
+        let saved_ok = choice == DiscardChoice::Save && self.save();
+        if discard_allowed(choice, saved_ok) {
+            self.run_discard_action(action);
+        }
+    }
+
+    ///  {
+    ///    責務: [run_discard_action: 確認を済ませた操作を行う]
+    ///    処理: [新規作品なら、同じ解像度・上限の空の作品に置き換え、保存先を外して保存済みの基準にする]
+    ///    引数: [action: 行う操作]
+    ///    戻り値: [なし。結果は message へ入る]
+    /// }
+    fn run_discard_action(&mut self, action: DiscardAction) {
+        match action {
+            DiscardAction::NewProject => match self.session.blank_like() {
+                Ok(session) => {
+                    self.session = session;
+                    self.message = "新しい作品を作りました".to_owned();
+                }
+                Err(error) => self.message = format!("新規作品を作れません: {error}"),
+            },
+        }
+    }
+
+    ///  {
+    ///    責務: [show_discard_dialog: 保存確認の窓を描き、選択を反映する]
+    ///    処理: [確認待ちの間だけ窓を出す。キャンセルのボタンを初期の選択にし、Escもキャンセル]
+    ///    引数: [ctx: 描画の文脈]
+    ///    戻り値: [なし]
+    /// }
+    pub(super) fn show_discard_dialog(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.discard_confirm else {
+            return;
+        };
+        let what = match action {
+            DiscardAction::NewProject => "新規作品",
+        };
+        let mut choice = None;
+        egui::Window::new("未保存の変更")
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "保存されていない変更があります。{what}の前に保存しますか？"
+                ));
+                ui.label("「破棄」を選ぶと、変更を捨てて続けます。");
+                ui.horizontal(|ui| {
+                    if ui.button("保存").clicked() {
+                        choice = Some(DiscardChoice::Save);
+                    }
+                    if ui.button("破棄").clicked() {
+                        choice = Some(DiscardChoice::Discard);
+                    }
+                    let cancel = ui.button("キャンセル");
+                    cancel.request_focus();
+                    if cancel.clicked() {
+                        choice = Some(DiscardChoice::Cancel);
+                    }
+                });
+            });
+        if choice.is_none() && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            choice = Some(DiscardChoice::Cancel);
+        }
+        if let Some(choice) = choice {
+            self.apply_discard_choice(choice);
+        }
+    }
+}
