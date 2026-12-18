@@ -6,13 +6,14 @@ use crate::GuiApp;
 
 ///  {
 ///    責務: [DiscardAction: 確認のあとに行う、未保存の変更を失う操作を表す]
-///    フィールド: [NewProject: 新規作品（今は作品のリセットも同じ仕組みで足せる）]
+///    フィールド: [NewProject: 新規作品（今は作品のリセットも同じ仕組みで足せる）, CloseWindow: 起動引数つきの起動で、書き出さずに窓を閉じる]
 ///    副作用: [なし]
 ///    エラー: [なし]
 /// }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiscardAction {
     NewProject,
+    CloseWindow,
 }
 
 ///  {
@@ -98,6 +99,7 @@ impl GuiApp {
                 }
                 Err(error) => self.message = format!("新規作品を作れません: {error}"),
             },
+            DiscardAction::CloseWindow => self.close_without_export(),
         }
     }
 
@@ -113,6 +115,7 @@ impl GuiApp {
         };
         let what = match action {
             DiscardAction::NewProject => "新規作品",
+            DiscardAction::CloseWindow => "ウィンドウを閉じる",
         };
         let mut choice = None;
         egui::Window::new("未保存の変更")

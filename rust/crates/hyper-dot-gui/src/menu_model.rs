@@ -25,6 +25,7 @@ pub enum MenuTitle {
 ///   Save: 保存（作品の保存）,
 ///   SaveAs: 名前を付けて保存（保存先のパス欄を使う既存の保存を呼ぶ）,
 ///   ExportPng: PNG書き出し,
+///   ExportAndQuit: 書き出して終了（--export つきの起動の時だけ出す。キーは X）,
 ///   Undo: 元に戻す（取り消し）,
 ///   Redo: やり直す
 ///   ]
@@ -39,6 +40,7 @@ pub enum MenuCommand {
     Save,
     SaveAs,
     ExportPng,
+    ExportAndQuit,
     Undo,
     Redo,
 }
@@ -128,6 +130,12 @@ const EDIT_ITEMS: &[MenuItem] = &[
 ];
 
 ///  {
+///    責務: [EXPORT_QUIT_KEY: 「書き出して終了」を選ぶ文字（Alt＋F のあと X。Python版と同じ）]
+///    フィールド: [なし（定数）]
+/// }
+pub const EXPORT_QUIT_KEY: char = 'X';
+
+///  {
 ///    責務: [MENU_GROUPS: メニューバーの見出しと項目の正本（Python版の menu_spec と同じ文字）]
 ///    処理: [ファイル (F)、編集 (E) の順に並べる]
 ///    フィールド: [各要素は MenuGroup]
@@ -201,7 +209,8 @@ pub enum Step {
 ///   open: 開いている見出し（閉じていればNone）,
 ///   bar: メニューバーの操作を待っている状態（Altを離した後など。見出しの印を出す）,
 ///   alt_down: Altを押しているか（押している間は見出しの印を出す）,
-///   alt_chord: Altを押している間に別の文字が押されたか（押されていれば離しても単独押しにしない）
+///   alt_chord: Altを押している間に別の文字が押されたか（押されていれば離しても単独押しにしない）,
+///   export_quit: 「書き出して終了」の項目（ファイル メニューの X）を出しているか
 ///   ]
 ///    副作用: [なし]
 ///    エラー: [なし]
@@ -212,6 +221,7 @@ pub struct MenuState {
     bar: bool,
     alt_down: bool,
     alt_chord: bool,
+    export_quit: bool,
 }
 
 impl fmt::Display for MenuState {
@@ -228,6 +238,16 @@ impl fmt::Display for MenuState {
 }
 
 impl MenuState {
+    ///  {
+    ///    責務: [enable_export_quit: ファイル メニューに「書き出して終了」（X）を出す]
+    ///    処理: [フラグを立てる。--export つきの起動の時だけ呼ぶ]
+    ///    引数: [self: 現在の状態]
+    ///    戻り値: [なし]
+    /// }
+    pub fn enable_export_quit(&mut self) {
+        self.export_quit = true;
+    }
+
     ///  {
     ///    責務: [open: 今開いている見出しを返す]
     ///    処理: [保持している開いた見出しをそのまま返す]
@@ -342,6 +362,13 @@ impl MenuState {
             if let Some(next) = title_for_key(key) {
                 self.open = Some(next);
                 return Step::Consumed;
+            }
+            if title == MenuTitle::File
+                && self.export_quit
+                && key.eq_ignore_ascii_case(&EXPORT_QUIT_KEY)
+            {
+                self.close();
+                return Step::Run(MenuCommand::ExportAndQuit);
             }
             let item = group_for(title)
                 .items
@@ -601,5 +628,26 @@ mod tests {
         state.set_alt(true);
         state.set_alt(false);
         assert!(!state.is_active(), "{state}");
+    }
+
+    ///  {
+    ///    責務: [export_quit_key_runs_only_when_enabled: ファイル メニューの X が、有効な時だけ「書き出して終了」を実行することを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn export_quit_key_runs_only_when_enabled() {
+        let mut state = MenuState::default();
+        assert!(state.alt_letter('F'));
+        assert_eq!(state.plain_letter('X'), Step::Consumed);
+        state.enable_export_quit();
+        assert!(state.alt_letter('F'));
+        assert_eq!(
+            state.plain_letter('x'),
+            Step::Run(MenuCommand::ExportAndQuit)
+        );
+        assert!(!state.is_active());
+        assert!(state.alt_letter('E'));
+        assert_eq!(state.plain_letter('X'), Step::Consumed);
     }
 }
