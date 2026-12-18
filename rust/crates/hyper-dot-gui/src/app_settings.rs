@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui;
+use eframe::egui::{self, Color32};
 use hyper_dot_core::ui_prefs::{self, GroupsOpen};
 
 use crate::GuiApp;
@@ -58,9 +58,9 @@ impl GuiApp {
     /// }
     pub(super) fn settings_groups(&mut self, ui: &mut egui::Ui) {
         let open = self.groups_open;
-        let palette_label = self.palette_label();
+        let color_label = current_color_label(self.color);
         let resolution_label = self.resolution_label();
-        let summary = |id: &str| group_summary(id, &palette_label, &resolution_label);
+        let summary = |id: &str| group_summary(id, &color_label, &resolution_label);
         self.groups_open.tools = self.settings_group(
             ui,
             "tools",
@@ -132,22 +132,33 @@ impl GuiApp {
 
 ///  {
 ///    責務: [group_summary: 閉じた設定グループの見出しの下に出す要約を、Python版と同じ元の表示文字から作る]
-///    処理: [グループIDで分岐する。色はパレット名、表示と細部は画素数の文字を使う。元の表示が無いグループは空にする]
+///    処理: [グループIDで分岐する。色は現在の色の文字、表示と細部は画素数の文字を使う。元の表示が無いグループは空にする]
 ///    引数: [
 ///      group_id: 固定ID（tools・color・layer・file・view・detail のどれか）,
-///      palette_label: パレット名の表示文字,
+///      color_label: 現在の色の表示文字（「現在: #rrggbb」）,
 ///      resolution_label: 画素数の表示文字
 ///    ]
 ///    戻り値: [要約の1行（空なら出さない）]
 ///    エラー: [なし]
 ///    補足: [Python版の細部の要約の保持・破棄の文字は、Rust版にその設定が無いため含めない]
 /// }
-pub(super) fn group_summary(group_id: &str, palette_label: &str, resolution_label: &str) -> String {
+pub(super) fn group_summary(group_id: &str, color_label: &str, resolution_label: &str) -> String {
     match group_id {
-        "color" => palette_label.to_owned(),
+        "color" => color_label.to_owned(),
         "view" | "detail" => resolution_label.to_owned(),
         _ => String::new(),
     }
+}
+
+///  {
+///    責務: [current_color_label: 現在の描画色を、Python版と同じ「現在: #rrggbb」の表示文字にする]
+///    処理: [赤・緑・青の各値を2桁の小文字の16進にして、「現在: #」の後ろに続ける]
+///    引数: [color: 現在の描画色]
+///    戻り値: [「現在: #rrggbb」の1行（16進は小文字）]
+///    エラー: [なし]
+/// }
+pub(super) fn current_color_label(color: Color32) -> String {
+    format!("現在: #{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
 }
 
 ///  {

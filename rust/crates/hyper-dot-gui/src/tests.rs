@@ -3,7 +3,7 @@ use hyper_dot_core::resolution::Resolution;
 use hyper_dot_core::ui_prefs::{self, GroupsOpen};
 
 use crate::alt_keys::{self, ALT_KEY_TABLE};
-use crate::app_settings::{group_summary, initial_groups_open};
+use crate::app_settings::{current_color_label, group_summary, initial_groups_open};
 use crate::default_palette::DEFAULT_PALETTE;
 use crate::session::Session;
 use crate::{
@@ -100,21 +100,40 @@ fn rust_targets_have_no_duplicate_keys() {
 
 ///  {
 ///    責務: [summary_follows_python_mapping: 要約の文言がグループIDと元の表示文字の対応どおりかを確かめる]
-///    処理: [色は パレット名、表示と細部は 画素数、元の表示が無いグループは空、を確かめる]
+///    処理: [色は現在の色の文字、表示と細部は画素数、元の表示が無いグループは空、を確かめる]
 ///    引数: []
 ///    戻り値: [なし。失敗はテストの失敗]
 ///    エラー: [対応が違えばテストが失敗する]
 /// }
 #[test]
 fn summary_follows_python_mapping() {
-    let palette = "パレット: 標準";
+    let color = "現在: #ff0000";
     let resolution = "画素数: 16 × 16";
-    assert_eq!(group_summary("color", palette, resolution), palette);
-    assert_eq!(group_summary("view", palette, resolution), resolution);
-    assert_eq!(group_summary("detail", palette, resolution), resolution);
+    assert_eq!(group_summary("color", color, resolution), color);
+    assert_eq!(group_summary("view", color, resolution), resolution);
+    assert_eq!(group_summary("detail", color, resolution), resolution);
     for id in ["tools", "layer", "file"] {
-        assert_eq!(group_summary(id, palette, resolution), "", "{id}");
+        assert_eq!(group_summary(id, color, resolution), "", "{id}");
     }
+}
+
+///  {
+///    責務: [color_label_is_hex_of_current_color: 現在の色の表示文字が「現在: #rrggbb」になることを確かめる]
+///    処理: [赤と、各成分が1桁を含む色の2つで変換結果を比べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+///    エラー: [変換結果が違えばテストが失敗する]
+/// }
+#[test]
+fn color_label_is_hex_of_current_color() {
+    assert_eq!(
+        current_color_label(Color32::from_rgb(255, 0, 0)),
+        "現在: #ff0000"
+    );
+    assert_eq!(
+        current_color_label(Color32::from_rgb(1, 2, 3)),
+        "現在: #010203"
+    );
 }
 
 ///  {
