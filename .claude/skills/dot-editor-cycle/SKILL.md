@@ -19,6 +19,7 @@ description: dot_editorの1回の作業（選ぶ→設計→実装→評価→�
 
 ## 守ること
 
+- 依存していない単位（Issueを跨いでも、変更ファイルが重ならず、互いの入力にならないもの）は並列に進める。手順は `doc/ワークフロー/1回の作業.md` の「並列作業」に従う。共有ファイル（`docs/design/README.md`、`docs/README.md`、`docs/agents/model-usage.csv`、`scripts/pick_work_exclude.txt`）は並列に含めず、直列の最後に一度だけ更新する。
 - 長い待ちは `run_in_background`。前景の `sleep` は使わない。GitHubは `gh api` のRESTのみ。
 - 作業ブランチは `claude/festive-davinci-kzdpsk`。強制pushはしない。古い履歴と食い違ったら `git merge -s ours origin/<そのブランチ>` で取り込む。
 - コミットメッセージとPR本文の末尾の署名行は、その時点の指示に従う。個人情報・ローカルの絶対パスを入れない。
