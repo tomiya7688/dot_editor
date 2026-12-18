@@ -1,0 +1,14 @@
+[package]
+name = "hyper-dot-ffi"
+version = "0.1.0"
+description = "C ABI embedding library for Hyper Dot (separate artifact; the only crate allowed to use unsafe)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "hyper_dot_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+hyper-dot-core = { path = "../hyper-dot-core" }

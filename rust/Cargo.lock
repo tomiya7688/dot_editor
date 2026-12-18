@@ -1481,6 +1481,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyper-dot-ffi"
+version = "0.1.0"
+dependencies = [
+ "hyper-dot-core",
+]
+
+[[package]]
 name = "hyper-dot-gui"
 version = "0.1.0"
 dependencies = [
