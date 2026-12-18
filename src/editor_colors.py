@@ -27,7 +27,17 @@ class ColorMixin:
         initial = RgbColor(*self.current_color[:3])
         color = self.run_dialog(ask_color, initial)
         if color is not None:
-            self.current_color = color.as_tuple()
+            self.set_current_color(color.as_tuple())
+
+    # {
+    #   責務: [set_current_color: 現在色を設定し、色グループの要約を現在の色へ合わせる]
+    #   処理: [現在色を指定値に置き換え、refresh_group_summary("color") で要約欄を更新する]
+    #   引数: [color: RGBまたはRGBA色のタプル]
+    #   戻り値: [なし。現在色と要約欄の文字を更新する]
+    # }
+    def set_current_color(self, color):
+        self.current_color = color
+        self.refresh_group_summary("color")
 
     # {
     #   責務: [rgb_to_hex: RGB色をHTML形式の16進表記へ変換する]
@@ -45,7 +55,7 @@ class ColorMixin:
     #   戻り値: [なし。色とツール状態を更新する]
     # }
     def set_palette_color(self, color):
-        self.current_color = color
+        self.set_current_color(color)
         self.set_tool("brush")
 
     # {

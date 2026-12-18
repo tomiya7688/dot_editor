@@ -43,3 +43,4 @@ date,target,agent,model,task,reason
 2026-12-17,docs,implementer,haiku,docs要約の整備,haiku基準内
 2026-12-17,alt-key-scheme,implementer,haiku,Altキーを1段（表）と2段（メニュー）に分ける,目標内の担当
 2026-12-18,rust-gui-menu,implementer,haiku,Rust版のメニューバー（ファイル・編集の2段操作）,目標内の担当
+2026-12-18,color-summary,implementer,haiku,色グループの要約を現在の色（#rrggbb）にする,目標内の担当
