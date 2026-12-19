@@ -1,0 +1,8 @@
+; Godot 4 の最小プロジェクト。アドオンのテストをヘッドレスで実行するための設定だけを持つ。
+
+config_version=5
+
+[application]
+
+config/name="Dot Editor Godot Addon"
+config/features=PackedStringArray("4.3")
