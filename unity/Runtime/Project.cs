@@ -48,6 +48,55 @@ namespace HyperDot
             public void Redo(Project p) { Target.Visible = After; }
         }
 
+        sealed class ResolutionEntry
+        {
+            public PixelCanvas Canvas; public CanvasState Before, After;
+        }
+
+        sealed class ResolutionEdit : IEdit
+        {
+            public int BeforeWidth, BeforeHeight, AfterWidth, AfterHeight;
+            public readonly List<ResolutionEntry> Entries = new List<ResolutionEntry>();
+            public void Undo(Project p)
+            {
+                foreach (var e in Entries) e.Canvas.Adopt(BeforeWidth, BeforeHeight, e.Before);
+                p.Width = BeforeWidth;
+                p.Height = BeforeHeight;
+            }
+            public void Redo(Project p)
+            {
+                foreach (var e in Entries) e.Canvas.Adopt(AfterWidth, AfterHeight, e.After);
+                p.Width = AfterWidth;
+                p.Height = AfterHeight;
+            }
+        }
+
+        sealed class RemoveLayerEdit : IEdit
+        {
+            public Layer Layer; public int Index; public string BeforeActive, AfterActive;
+            public void Undo(Project p) { p.layers.Insert(Index, Layer); p.ActiveLayer = BeforeActive; }
+            public void Redo(Project p) { p.layers.RemoveAt(Index); p.ActiveLayer = AfterActive; }
+        }
+
+        sealed class RenameLayerEdit : IEdit
+        {
+            public Layer Layer; public string Before, After; public bool WasActive;
+            public void Undo(Project p) { Layer.Name = Before; if (WasActive) p.ActiveLayer = Before; }
+            public void Redo(Project p) { Layer.Name = After; if (WasActive) p.ActiveLayer = After; }
+        }
+
+        sealed class MoveLayerEdit : IEdit
+        {
+            public int From, To;
+            public void Undo(Project p) { p.SwapAt(From, To); }
+            public void Redo(Project p) { p.SwapAt(From, To); }
+        }
+
+        // {
+        //   責務: [MoveDirection: レイヤーを並べ替える向き。Upは上（後ろ）へ、Downは下（前）へ1つ動かす]
+        // }
+        public enum MoveDirection { Up, Down }
+
         readonly List<Layer> layers = new List<Layer>();
         readonly List<IEdit> undoStack = new List<IEdit>();
         readonly List<IEdit> redoStack = new List<IEdit>();
@@ -169,6 +218,107 @@ namespace HyperDot
         public bool IsLayerVisible(string name) => Find(name).Visible;
 
         // {
+        //   責務: [RemoveLayer: 名前のレイヤーを削除する。選択中のレイヤーを消したら先頭のレイヤーを選ぶ。取り消せる]
+        //   処理: [
+        //     1: 名前を確かめ、最後の1層なら拒否する
+        //     2: レイヤーを外し、選択を直す
+        //     3: 位置と選択の前後を履歴に記録する
+        //   ]
+        //   引数: [name: 削除するレイヤーの名前]
+        //   エラー: [ArgumentException（存在しない名前）, InvalidOperationException（最後の1層は削除できない）]
+        // }
+        public void RemoveLayer(string name)
+        {
+            var target = Find(name);
+            if (layers.Count == 1) throw new InvalidOperationException("the last layer cannot be removed");
+            int index = layers.IndexOf(target);
+            string before = ActiveLayer;
+            layers.RemoveAt(index);
+            if (ActiveLayer == target.Name) ActiveLayer = layers[0].Name;
+            Record(new RemoveLayerEdit { Layer = target, Index = index, BeforeActive = before, AfterActive = ActiveLayer });
+        }
+
+        // {
+        //   責務: [RenameLayer: レイヤーの名前を変える。選択中のレイヤーなら選択も新しい名前に付く。取り消せる]
+        //   処理: [
+        //     1: 名前を確かめ、新しい名前の前後の空白を除く
+        //     2: 空名・重複は拒否し、同じ名前なら何もしない
+        //     3: 変更を履歴に記録する
+        //   ]
+        //   引数: [name: 対象の名前, newName: 新しい名前]
+        //   戻り値: [名前を変えたらtrue、同じ名前ならfalse]
+        //   エラー: [ArgumentException（存在しない名前・空名・重複）]
+        // }
+        public bool RenameLayer(string name, string newName)
+        {
+            var target = Find(name);
+            if (newName == null || newName.Trim().Length == 0) throw new ArgumentException("layer name must not be empty");
+            string clean = newName.Trim();
+            if (target.Name == clean) return false;
+            foreach (var l in layers) if (l.Name == clean) throw new ArgumentException("layer already exists: " + clean);
+            var edit = new RenameLayerEdit { Layer = target, Before = target.Name, After = clean, WasActive = ActiveLayer == target.Name };
+            target.Name = clean;
+            if (edit.WasActive) ActiveLayer = clean;
+            Record(edit);
+            return true;
+        }
+
+        // {
+        //   責務: [MoveLayer: レイヤーを1つ上または下へ入れ替える。選択は同じレイヤーに付く。取り消せる]
+        //   引数: [name: 動かすレイヤーの名前, direction: Upなら上へ、Downなら下へ]
+        //   戻り値: [動いたらtrue、端で動けなければfalse]
+        //   エラー: [ArgumentException（存在しない名前）]
+        // }
+        public bool MoveLayer(string name, MoveDirection direction)
+        {
+            int from = layers.IndexOf(Find(name));
+            int to = direction == MoveDirection.Up ? from + 1 : from - 1;
+            if (to < 0 || to >= layers.Count) return false;
+            SwapAt(from, to);
+            Record(new MoveLayerEdit { From = from, To = to });
+            return true;
+        }
+
+        // 2つの位置のレイヤーを入れ替える（並べ替えと取り消し・やり直しの共通処理）。
+        void SwapAt(int a, int b)
+        {
+            var t = layers[a];
+            layers[a] = layers[b];
+            layers[b] = t;
+        }
+
+        // {
+        //   責務: [SetResolution: 全層の論理解像度を一括で変える。細部を残すなら画像を保ち、捨てるなら表示色で作り直す。1回の編集として取り消せる]
+        //   処理: [
+        //     1: 上限（辺・総画素数）を確かめ、変更不要なら何もしない
+        //     2: 全層の変更後の状態を計算し、合計保持画素数が上限を超えれば何も変えずに拒否する
+        //     3: 全層を同時に置き換え、解像度を更新して履歴に記録する
+        //   ]
+        //   引数: [width/height: 新しい論理解像度, policy: 細部を保持または捨てる方針]
+        //   戻り値: [変更したらtrue、不要ならfalse]
+        //   エラー: [ArgumentException（寸法が上限外）, PixelBudgetExceededException（合計画素数の上限）]
+        // }
+        public bool SetResolution(int width, int height, DetailPolicy policy = DetailPolicy.Preserve)
+        {
+            CheckSize(width, height);
+            if (width == Width && height == Height && policy == DetailPolicy.Preserve) return false;
+            var edit = new ResolutionEdit { BeforeWidth = Width, BeforeHeight = Height, AfterWidth = width, AfterHeight = height };
+            long needed = 0;
+            foreach (var l in layers)
+            {
+                var after = l.Canvas.PlanResize(width, height, policy);
+                needed += after.Field.StoredPixels();
+                edit.Entries.Add(new ResolutionEntry { Canvas = l.Canvas, Before = l.Canvas.Capture(), After = after });
+            }
+            CheckBudget(needed);
+            foreach (var e in edit.Entries) e.Canvas.Adopt(width, height, e.After);
+            Width = width;
+            Height = height;
+            Record(edit);
+            return true;
+        }
+
+        // {
         //   責務: [Paint: 選択中レイヤーの親画素1つを指定色にする]
         //   戻り値: [画素が変わればtrue（同じ色なら履歴も積まない）]
         // }
@@ -207,6 +357,19 @@ namespace HyperDot
         //   責務: [CollapseCell: 分割を閉じる。discardDetailなら細部も捨てる]
         // }
         public bool CollapseCell(int x, int y, bool discardDetail) => EditActive(c => c.CollapseCell(x, y, discardDetail));
+
+        // {
+        //   責務: [Fill: 選択中レイヤーで、起点と同じ表示色の4近傍領域を指定色で塗る。全体を1回の取り消し単位にする]
+        //   引数: [x/y: 起点, color: 塗る色, policy: 細部を保持または捨てる方針]
+        //   戻り値: [対象にしたセル数（変更がなければ0）]
+        //   エラー: [PixelBudgetExceededException（合計画素数の上限）]
+        // }
+        public int Fill(int x, int y, Rgba color, DetailPolicy policy = DetailPolicy.Preserve)
+        {
+            int n = 0;
+            EditActive(c => { n = c.Fill(x, y, color, policy); return n > 0; });
+            return n;
+        }
 
         public bool IsSplit(int x, int y) => Active.IsSplit(x, y);
 
@@ -268,12 +431,13 @@ namespace HyperDot
         }
 
         // {
-        //   責務: [ExportPng: 表示中のレイヤーを合成し、ネイティブ解像度（展開した分割があれば2倍）のPNGにする]
-        //   戻り値: [PNGのバイト列]
+        //   責務: [CompositeNative: 表示中のレイヤーを、ネイティブ解像度（展開した分割があれば2倍）の画素列へ合成する]
+        //   引数: [tw/th: 合成後の幅と高さ（出力）]
+        //   戻り値: [行優先のRGBA画素列]
         // }
-        public byte[] ExportPng()
+        Rgba[] CompositeNative(out int tw, out int th)
         {
-            int tw = Width, th = Height;
+            tw = Width; th = Height;
             foreach (var l in layers)
             {
                 var n = l.Canvas.NativeSize();
@@ -289,7 +453,31 @@ namespace HyperDot
                     for (int x = 0; x < tw; x++)
                         acc[y * tw + x] = Over(acc[y * tw + x], px[(y * n.Item2 / th) * n.Item1 + x * n.Item1 / tw]);
             }
+            return acc;
+        }
+
+        // {
+        //   責務: [ExportPng: 表示中のレイヤーを合成し、ネイティブ解像度（展開した分割があれば2倍）のPNGにする]
+        //   戻り値: [PNGのバイト列]
+        // }
+        public byte[] ExportPng()
+        {
+            var acc = CompositeNative(out int tw, out int th);
             return PngWriter.Encode(acc, tw, th);
+        }
+
+        // {
+        //   責務: [ExportDotArtPng: 表示中のレイヤーを合成し、dtEd付きのPNG（完成絵形式）にする。色数が上限を超えるときは従来のPNGにする]
+        //   引数: [meta: ドット1つの大きさと作者表記（nullなら既定値）]
+        //   戻り値: [PNGのバイト列]
+        //   エラー: [DotArtException（metaの値が範囲外）]
+        //   補足: [合成の結果はExportPngと同じ画素。dtEdの色数の上限を超えるときだけdtEdを付けない]
+        // }
+        public byte[] ExportDotArtPng(DotArtMeta meta = null)
+        {
+            var acc = CompositeNative(out int tw, out int th);
+            if (DotArtPng.CountColors(acc) > DotArtPng.MaxPaletteColors) return PngWriter.Encode(acc, tw, th);
+            return DotArtPng.Encode(acc, tw, th, meta);
         }
 
         // {
