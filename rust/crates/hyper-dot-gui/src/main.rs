@@ -16,6 +16,7 @@ mod canvas_limit_dialog;
 mod color_dialog;
 mod color_model;
 mod default_palette;
+mod file_store;
 mod image_file;
 mod launch_args;
 mod menu_model;
@@ -32,6 +33,7 @@ use canvas_limit_dialog::CanvasLimitState;
 use color_dialog::ColorDialogState;
 use default_palette::DEFAULT_PALETTE;
 use eframe::egui::{self, Color32, Sense, Stroke};
+use file_store::{DesktopStore, PaletteStore, WorkStore};
 use hyper_dot_core::canvas_limits;
 use hyper_dot_core::palette_store::{self, SavedPalette};
 use hyper_dot_core::raster::Color;
@@ -121,6 +123,8 @@ enum PaletteConfirm {
 ///   palette: 現在のパレットの色（RGB）,
 ///   palette_name: 現在のパレットの保存名（Noneは標準パレット）,
 ///   saved_palettes: 設定フォルダから読んだ保存済みパレット,
+///   works: 作品の読み書きの差し替え口（デスクトップは std::fs の実装）,
+///   palettes: パレットの読み書きの差し替え口（デスクトップはCoreの保存関数の実装）,
 ///   palette_file: パレットの保存先（決められなければNone）,
 ///   palette_name_input: 保存時に入力するパレット名,
 ///   palette_choice: 選択中のパレット（0は標準、nは保存済みのn番目）,
@@ -150,6 +154,8 @@ struct GuiApp {
     palette: Vec<[u8; 3]>,
     palette_name: Option<String>,
     saved_palettes: Vec<SavedPalette>,
+    works: Box<dyn WorkStore>,
+    palettes: Box<dyn PaletteStore>,
     palette_file: Option<PathBuf>,
     palette_name_input: String,
     palette_choice: usize,
@@ -200,6 +206,8 @@ impl GuiApp {
             palette: DEFAULT_PALETTE.to_vec(),
             palette_name: None,
             saved_palettes: Vec::new(),
+            works: Box::new(DesktopStore),
+            palettes: Box::new(DesktopStore),
             palette_file: palette_store::default_palette_path(),
             palette_name_input: String::new(),
             palette_choice: 0,

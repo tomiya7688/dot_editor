@@ -19,7 +19,7 @@ impl GuiApp {
             self.saved_palettes.clear();
             return Err("保存先のフォルダが分かりません".to_owned());
         };
-        match palette_store::load_palettes(&path) {
+        match self.palettes.load_palettes(&path) {
             Ok(palettes) => {
                 self.saved_palettes = palettes;
                 if self.palette_choice > self.saved_palettes.len() {
@@ -45,7 +45,7 @@ impl GuiApp {
     ///    引数: [self: 現在の状態, replace: 同名を置き換えるなら真]
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
-    fn save_palette(&mut self, replace: bool) {
+    pub(super) fn save_palette(&mut self, replace: bool) {
         let name = self.palette_name_input.trim().to_owned();
         let mut colors = self.palette.clone();
         let current = [self.color.r(), self.color.g(), self.color.b()];
@@ -56,7 +56,7 @@ impl GuiApp {
             self.message = "パレットを保存できません: 保存先のフォルダが分かりません".to_owned();
             return;
         };
-        match palette_store::save_palette(&path, &name, &colors, replace) {
+        match self.palettes.save_palette(&path, &name, &colors, replace) {
             Ok(()) => {
                 self.palette = colors;
                 self.palette_name = Some(name.clone());
@@ -115,13 +115,13 @@ impl GuiApp {
     ///    引数: [self: 現在の状態, name: 削除するパレットの名前]
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
-    fn delete_saved_palette(&mut self, name: &str) {
+    pub(super) fn delete_saved_palette(&mut self, name: &str) {
         self.palette_confirm = PaletteConfirm::Nothing;
         let Some(path) = self.palette_file.clone() else {
             self.message = "パレットを削除できません: 保存先のフォルダが分かりません".to_owned();
             return;
         };
-        match palette_store::delete_palette(&path, name) {
+        match self.palettes.delete_palette(&path, name) {
             Ok(()) => {
                 if self.palette_name.as_deref() == Some(name) {
                     self.palette = DEFAULT_PALETTE.to_vec();
