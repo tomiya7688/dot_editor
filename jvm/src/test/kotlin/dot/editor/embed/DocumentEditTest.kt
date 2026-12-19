@@ -36,7 +36,8 @@ class DocumentEditTest {
         val doc = ProjectJson.fromJson(retainedProject)
         doc.paint(0, 0, red)
         val src = source(doc)
-        assertEquals(1, (src["retained_field"] as List<*>).size)
+        // 重なった元のパッチは消え、単色のパッチが並びの最後に足される（Rust版と同じ）
+        assertEquals(2, (src["retained_field"] as List<*>).size)
         val splits = (src["retained_splits"] as List<*>).map { it as Map<*, *> }
         // 2x2の(0,0)と、その内側の4x4の(0,0)は消え、2x2の(1,1)は残る。1x1の親は中心が対象外なので変わらず残る
         assertEquals(listOf(listOf(2L, 2L), listOf(1L, 1L)), splits.map { it["resolution"] })
@@ -65,15 +66,15 @@ class DocumentEditTest {
         assertEquals(before, ProjectJson.toJson(doc))
         assertTrue(doc.redo())
         assertEquals(red, doc.activeLayer.canvas.get(0, 0))
-        assertEquals(1, (source(doc)["retained_field"] as List<*>).size)
+        assertEquals(2, (source(doc)["retained_field"] as List<*>).size)
     }
 
     @Test
-    fun paintWithoutOverlapChangesNothingElse() {
+    fun paintOnCellWithoutPatchAddsOnlySolidPatch() {
         val doc = ProjectJson.fromJson(retainedProject)
         doc.paint(0, 1, red)
         val src = source(doc)
-        assertEquals(2, (src["retained_field"] as List<*>).size)
+        assertEquals(3, (src["retained_field"] as List<*>).size)
         assertEquals(2, (src["refined_cells"] as List<*>).size)
     }
 
@@ -82,7 +83,8 @@ class DocumentEditTest {
         // 3画素を同色にして、つながる領域を塗る
         val d2 = ProjectJson.fromJson(retainedProject.replace("#020202", "#010101").replace("#030303", "#010101"))
         assertEquals(3, d2.fill(0, 0, red))
-        assertEquals(1, (source(d2)["retained_field"] as List<*>).size)
+        // 元のパッチ（右下）は残り、塗った3セルの単色のパッチが足される
+        assertEquals(4, (source(d2)["retained_field"] as List<*>).size)
         assertTrue(d2.undo())
         assertEquals(2, (source(d2)["retained_field"] as List<*>).size)
     }
@@ -150,7 +152,10 @@ class DocumentEditTest {
         assertEquals(1, doc.width)
         assertFalse(doc.halve())
         assertTrue(doc.setResolution(2, 2, DetailPolicy.DISCARD))
-        assertEquals(0, (source(doc)["retained_field"] as List<*>).size)
+        // 破棄は画素から全域の1枚のパッチを作る（Rust版の from_raster と同じ）
+        val field = source(doc)["retained_field"] as List<*>
+        assertEquals(1, field.size)
+        assertEquals(listOf(2L, 2L), (field[0] as Map<*, *>)["resolution"])
         assertEquals(0, (source(doc)["retained_splits"] as List<*>).size)
     }
 

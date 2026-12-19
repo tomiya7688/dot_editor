@@ -205,7 +205,7 @@ class Document(width: Int, height: Int) {
         if (newWidth == width && newHeight == height && policy == DetailPolicy.PRESERVE) return false
         val before = snapshot()
         val resized = list.map {
-            Layer(it.name, it.visible, it.canvas.resampled(newWidth, newHeight, it.canvas.retained.forResolutionChange(policy)), it.extras)
+            Layer(it.name, it.visible, it.canvas.resampled(newWidth, newHeight, policy), it.extras)
         }
         list.clear()
         resized.forEach { list.add(owned(it)) }
