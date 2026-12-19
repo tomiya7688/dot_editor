@@ -8,10 +8,14 @@ enum class DetailPolicy { PRESERVE, DISCARD }
 
 // {
 //   責務: [Retained: 1レイヤーの保持細部（retained_field・retained_splits・refined_cells）を不変値として持つ]
-//   フィールド: [patches: 細部パッチ, splits: 分割記録, refined: 現在解像度の展開セル（導出値）]
-//   補足: [中身は検証済みのJSON値。画素編集で重なる部分だけを失効させ、描画には使わない]
+//   フィールド: [patches: 細部パッチの並び（全域を重なりなく覆う）, splits: 分割記録（検査済みのJSON値）, refined: 現在解像度の展開セル（導出値）]
+//   補足: [画素編集は Rust版の DetailPolicy::Discard の規則で、重なるパッチを切り詰めて単色のパッチを足す]
 // }
-class Retained(val patches: List<Any?>, val splits: List<Any?>, val refined: List<Any?>) {
+class Retained internal constructor(
+    internal val patches: List<FieldPatch>,
+    val splits: List<Any?>,
+    val refined: List<Any?>,
+) {
     // {
     //   責務: [equals / hashCode: 内容が同じなら等しいとする（履歴で変更有無を判定するため）]
     // }
@@ -20,42 +24,54 @@ class Retained(val patches: List<Any?>, val splits: List<Any?>, val refined: Lis
 
     override fun hashCode() = (patches.hashCode() * 31 + splits.hashCode()) * 31 + refined.hashCode()
 
-    val isEmpty: Boolean
-        get() = patches.isEmpty() && splits.isEmpty() && refined.isEmpty()
-
     // {
-    //   責務: [Frac: 単位区間内の有理数（分子・分母）]
-    // }
-    private class Frac(val n: Long, val d: Long) : Comparable<Frac> {
-        override fun compareTo(other: Frac) = (n * other.d).compareTo(other.n * d)
-    }
-
-    // {
-    //   責務: [Box: 単位正方形内の矩形（左・上・右・下）]
-    // }
-    private class Box(val l: Frac, val t: Frac, val r: Frac, val b: Frac) {
-        fun overlaps(o: Box) = maxOf(l, o.l) < minOf(r, o.r) && maxOf(t, o.t) < minOf(b, o.b)
-        fun inside(o: Box) = l >= o.l && t >= o.t && r <= o.r && b <= o.b
-        fun containsPoint(x: Frac, y: Frac) = x >= l && x < r && y >= t && y < b
-    }
-
-    // {
-    //   責務: [discardCell: 1セルの編集で重なる保持細部を失効させる（Rust版Discardの規則に揃える）]
+    //   責務: [hasDetailAt: セルに細部（2つ以上のパッチ、または元より細かい格子のパッチ）があるかを判定する]
     //   処理: [
-    //     1: セルと正の面積で重なる細部パッチを取り除く（部分重なりのパッチも丸ごと取り除く保守的な扱い）
-    //     2: 分割記録は、セルに完全に含まれるものを取り除き、はみ出すものは中心がセル内なら親色を置換色に変える
-    //     3: 同じセルの展開セル（導出値）を取り除く
+    //     1: セルと正の面積で重なるパッチを数える
+    //     2: 2つ以上、または最初のパッチの格子がセルの格子より大きければ細部あり
     //   ]
-    //   引数: [x, y: セル座標, width, height: 現在の解像度, replacement: 塗った色]
-    //   戻り値: [変更が無ければthis、あれば新しい値]
+    //   引数: [x: 横のセル座標, y: 縦のセル座標, width: 現在の幅, height: 現在の高さ]
+    //   戻り値: [細部があればtrue]
+    // }
+    fun hasDetailAt(x: Int, y: Int, width: Int, height: Int): Boolean {
+        val cell = Box.cell(x, y, width, height)
+        val overlapping = patches.filter { it.clip.intersection(cell) != null }
+        val first = overlapping.firstOrNull() ?: return false
+        return overlapping.size > 1 || first.gridWidth > width.toLong() || first.gridHeight > height.toLong()
+    }
+
+    // {
+    //   責務: [discardCell: 1セルを単色にし、重なる保持細部を Rust 版の Discard の規則で失効させる]
+    //   処理: [
+    //     1: 重なるパッチは、セル以外の残り（上・下・左・右の帯）に切り詰めて並びの位置に残す。重ならないパッチは変えない
+    //     2: セルを単色のパッチを並びの最後に足す（パッチ数・保存画素数の上限を超えれば失敗）
+    //     3: 分割記録は、セルに完全に含まれるものを取り除き、はみ出すものは中心がセル内なら親色を置換色に変える
+    //     4: 同じセルの展開セル（導出値）を取り除く
+    //   ]
+    //   引数: [x: 横のセル座標, y: 縦のセル座標, width: 現在の幅, height: 現在の高さ, replacement: 塗った色]
+    //   戻り値: [新しい保持細部（呼び出し側で変更有無を判定する）]
+    //   エラー: [上限超過は RetainedBudgetExceededException（何も変えない）]
     // }
     fun discardCell(x: Int, y: Int, width: Int, height: Int, replacement: Rgba): Retained {
-        if (isEmpty) return this
-        val target = Box(
-            Frac(x.toLong(), width.toLong()), Frac(y.toLong(), height.toLong()),
-            Frac(x + 1L, width.toLong()), Frac(y + 1L, height.toLong()),
-        )
-        val newField = patches.filter { !clipBox(it).overlaps(target) }
+        val target = Box.cell(x, y, width, height)
+        val newPatches = ArrayList<FieldPatch>()
+        var pixels = 0L
+        val push = { patch: FieldPatch ->
+            if (newPatches.size == MAX_PATCHES) throw RetainedBudgetExceededException("保持細部のパッチ数が上限を超えます")
+            pixels += patch.storedPixels
+            if (pixels > MAX_STORED_PIXELS) throw RetainedBudgetExceededException("保持細部の画素数が上限を超えます")
+            newPatches.add(patch)
+        }
+        for (patch in patches) {
+            val overlap = patch.clip.intersection(target)
+            if (overlap == null) {
+                push(patch)
+            } else {
+                for (piece in patch.clip.outside(overlap)) push(patch.cropped(piece))
+            }
+        }
+        push(FieldPatch.solid(target, width.toLong(), height.toLong(), replacement))
+
         val newSplits = ArrayList<Any?>()
         for (entry in splits) {
             val split = entry as Map<*, *>
@@ -63,13 +79,13 @@ class Retained(val patches: List<Any?>, val splits: List<Any?>, val refined: Lis
             val sh = (split["resolution"] as List<*>)[1] as Long
             val sx = split["x"] as Long
             val sy = split["y"] as Long
-            val box = Box(Frac(sx, sw), Frac(sy, sh), Frac(sx + 1, sw), Frac(sy + 1, sh))
-            if (!box.overlaps(target)) {
+            val box = Box(Frac.of(sx, sw), Frac.of(sy, sh), Frac.of(sx + 1, sw), Frac.of(sy + 1, sh))
+            if (box.intersection(target) == null) {
                 newSplits.add(entry)
                 continue
             }
             if (box.inside(target)) continue
-            val centerInside = target.containsPoint(Frac(2 * sx + 1, 2 * sw), Frac(2 * sy + 1, 2 * sh))
+            val centerInside = target.containsPoint(Frac.of(2 * sx + 1, 2 * sw), Frac.of(2 * sy + 1, 2 * sh))
             if (centerInside && split["base"] != replacement.toHex()) {
                 val copy = LinkedHashMap<Any?, Any?>(split)
                 copy["base"] = replacement.toHex()
@@ -78,63 +94,71 @@ class Retained(val patches: List<Any?>, val splits: List<Any?>, val refined: Lis
                 newSplits.add(entry)
             }
         }
-        val newRefined = refined.filter {
-            val cell = it as Map<*, *>
-            val same = cell["x"] == x.toLong() && cell["y"] == y.toLong()
-            !same
+        val newRefined = refined.filter { entry ->
+            val cell = entry as Map<*, *>
+            cell["x"] != x.toLong() || cell["y"] != y.toLong()
         }
-        val result = Retained(newField, newSplits, newRefined)
-        return if (result == this) this else result
+        return Retained(newPatches, newSplits, newRefined)
     }
 
     // {
     //   責務: [forResolutionChange: 解像度変更後の保持細部を返す]
-    //   処理: [PRESERVEは単位座標なので細部と分割記録を保ち、導出値の展開セルだけ捨てる。DISCARDは全て捨てる]
-    //   引数: [policy: 保持か破棄か]
+    //   処理: [
+    //     1: 保持（PRESERVE）は単位座標なので細部と分割記録を保ち、導出値の展開セルだけ捨てる
+    //     2: 破棄（DISCARD）は細部と分割記録を捨て、変更後の画素を全域の1枚のパッチにする（Rust版の from_raster と同じ）
+    //   ]
+    //   引数: [policy: 保持か破棄か, resized: 変更後のキャンバス（画素を使う）]
     //   戻り値: [新しい保持細部]
     // }
-    fun forResolutionChange(policy: DetailPolicy): Retained =
-        if (policy == DetailPolicy.DISCARD) EMPTY else Retained(patches, splits, emptyList())
-
-    private fun clipBox(patch: Any?): Box {
-        val clip = (patch as Map<*, *>)["clip"] as List<*>
-        fun f(i: Int): Frac {
-            val p = clip[i] as List<*>
-            return Frac(p[0] as Long, p[1] as Long)
+    fun forResolutionChange(policy: DetailPolicy, resized: PixelCanvas): Retained =
+        if (policy == DetailPolicy.DISCARD) {
+            fromRaster(resized.width, resized.height, resized.rawPixels())
+        } else {
+            Retained(patches, splits, emptyList())
         }
-        return Box(f(0), f(1), f(2), f(3))
-    }
+
+    // {
+    //   責務: [fieldJson: retained_field の保存形式（パッチの並び）を作る]
+    //   戻り値: [パッチごとのMapの並び]
+    // }
+    fun fieldJson(): List<Map<String, Any?>> = patches.map { it.toJson() }
 
     companion object {
         // {
-        //   責務: [EMPTY: 保持細部が無い状態]
+        //   責務: [MAX_PATCHES: 保持細部のパッチ数の上限（Rust版と同じ）]
         // }
-        val EMPTY = Retained(emptyList(), emptyList(), emptyList())
+        const val MAX_PATCHES = 4096
 
-        private fun invalid(message: String): Nothing = throw ProjectFormatException(message)
-
-        private fun fraction(value: Any?) {
-            val p = value as? List<*> ?: invalid("retained coordinate must be a fraction")
-            val n = p.getOrNull(0) as? Long
-            val d = p.getOrNull(1) as? Long
-            if (p.size != 2 || n == null || d == null || d <= 0 || n < 0 || n > d || d > MAX_DENOMINATOR) {
-                invalid("retained coordinate must be a fraction")
-            }
-        }
-
-        private const val MAX_DENOMINATOR = 1L shl 30
+        // {
+        //   責務: [fromRaster: 画素の配列を、全域を覆う1枚のパッチにした保持細部を作る（新規作品・読込の初期状態）]
+        //   引数: [width: 幅, height: 高さ, pixels: 行優先のARGB]
+        //   戻り値: [保持細部（分割記録・展開セルなし）]
+        // }
+        fun fromRaster(width: Int, height: Int, pixels: IntArray): Retained =
+            Retained(listOf(FieldPatch.fullRaster(width, height, pixels)), emptyList(), emptyList())
 
         // {
         //   責務: [parse: 作品のsourceから保持細部を取り出し、形を検証する]
-        //   引数: [source: レイヤーまたは単一キャンバスのsource]
-        //   戻り値: [検証済みの保持細部。形が不正ならProjectFormatException]
+        //   処理: [
+        //     1: retained_field が無い旧形式は、画素から全域の1枚のパッチを作る
+        //     2: retained_field の各要素を検査してパッチにする。件数と画素数の上限を確かめる
+        //     3: 分割記録・展開セルの形を検査する
+        //   ]
+        //   引数: [source: レイヤーまたは単一キャンバスのsource, canvas: 画素を読込んだキャンバス]
+        //   戻り値: [検査済みの保持細部。形が不正ならProjectFormatException]
         // }
-        fun parse(source: Map<*, *>): Retained {
-            val field = list(source, "retained_field")
-            for (patch in field) {
-                val clip = (patch as? Map<*, *>)?.get("clip") as? List<*>
-                if (clip == null || clip.size != 4) invalid("retained_field patch needs a clip")
-                clip.forEach { fraction(it) }
+        fun parse(source: Map<*, *>, canvas: PixelCanvas): Retained {
+            val patches = if (!source.containsKey("retained_field")) {
+                listOf(FieldPatch.fullRaster(canvas.width, canvas.height, canvas.rawPixels()))
+            } else {
+                val entries = list(source, "retained_field")
+                if (entries.size > MAX_PATCHES) invalid("too many retained patches")
+                val parsed = entries.map { entry ->
+                    val map = entry as? Map<*, *> ?: invalid("retained_field patch must be an object")
+                    FieldPatch.parse(map)
+                }
+                if (parsed.sumOf { it.storedPixels } > MAX_STORED_PIXELS) invalid("retained_field exceeds its stored pixel budget")
+                parsed
             }
             val splits = list(source, "retained_splits")
             for (entry in splits) {
@@ -158,8 +182,12 @@ class Retained(val patches: List<Any?>, val splits: List<Any?>, val refined: Lis
                 val c = entry as? Map<*, *> ?: invalid("refined_cells entry must be an object")
                 if (c["x"] !is Long || c["y"] !is Long || c["children"] !is List<*>) invalid("invalid refined_cells entry")
             }
-            return Retained(field, splits, refined)
+            return Retained(patches, splits, refined)
         }
+
+        private const val MAX_DENOMINATOR = 1L shl 30
+
+        private fun invalid(message: String): Nothing = throw ProjectFormatException(message)
 
         private fun list(source: Map<*, *>, key: String): List<Any?> {
             if (!source.containsKey(key)) return emptyList()
