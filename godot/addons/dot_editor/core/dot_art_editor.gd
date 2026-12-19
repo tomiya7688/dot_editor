@@ -1,7 +1,8 @@
 extends RefCounted
 # 作品の編集（レイヤー・描画・塗りつぶし・解像度変更・取り消し・保存と読込）をまとめる部品。
 # 画面に依存しないので、ゲームや制作ツールの処理からそのまま呼べる。
-# 取り消しの対象は描画と塗りつぶしだけ。レイヤーの操作と解像度変更の後は履歴を空にする。
+# 取り消しの対象は描画・塗りつぶし・レイヤーの追加・削除・並べ替え・解像度変更。
+# 表示切替と選択は履歴に残さない。読込と新規作成では履歴を空にする。
 
 const DocScript = preload("res://addons/dot_editor/core/dot_art_document.gd")
 const HistoryScript = preload("res://addons/dot_editor/core/dot_art_history.gd")
@@ -98,7 +99,7 @@ func layer_visible(index: int) -> bool:
 #   処理: [
 #     1: 名前を前後の空白を除いて確認する（空・重複・上限を拒否）,
 #     2: 現在と同じ解像度の透明な作品を作って末尾へ足す,
-#     3: 選択をそのレイヤーへ移し、履歴を空にする
+#     3: 追加の前後の状態を取り消し履歴へ積む
 #   ]
 #   引数: [name: レイヤー名]
 #   戻り値: [成功なら空文字、失敗ならエラー文言]
@@ -115,9 +116,10 @@ func add_layer(name: String) -> String:
 	if base == null:
 		return "作品がありません"
 	end_stroke()
+	var before := _snapshot_state()
 	_layers.append(_make_layer(clean, DocScript.new(base.width, base.height)))
 	_active = _layers.size() - 1
-	history.clear()
+	_record_state_edit(before)
 	return ""
 
 
@@ -126,7 +128,7 @@ func add_layer(name: String) -> String:
 #   処理: [
 #     1: 最後の1枚は削除できないと判定する,
 #     2: 削除し、選択番号を保つ（削除したものが選択中なら先頭へ移す）,
-#     3: 履歴を空にする
+#     3: 削除の前後の状態を取り消し履歴へ積む
 #   ]
 #   引数: [index: 削除するレイヤーの番号]
 #   戻り値: [成功なら空文字、失敗ならエラー文言]
@@ -137,13 +139,43 @@ func remove_layer(index: int) -> String:
 	if _layers.size() == 1:
 		return "少なくとも1枚のレイヤーが必要です"
 	end_stroke()
+	var before := _snapshot_state()
 	_layers.remove_at(index)
 	if index == _active:
 		_active = 0
 	elif index < _active:
 		_active -= 1
-	history.clear()
+	_record_state_edit(before)
 	return ""
+
+
+# {
+#   責務: [レイヤーを隣の位置へ1段入れ替える（上層へ・下層へ）]
+#   処理: [
+#     1: 移動先が範囲内か確認する。端なら何もせず履歴にも残さない,
+#     2: 前後の状態を取って隣と入れ替え、選択が同じレイヤーを指すよう補正する,
+#     3: 並べ替えの前後の状態を取り消し履歴へ積む
+#   ]
+#   引数: [index: 動かすレイヤーの番号, up: 上層へ動かすならtrue]
+#   戻り値: [動かせたらtrue]
+# }
+func move_layer(index: int, up: bool) -> bool:
+	if index < 0 or index >= _layers.size():
+		return false
+	var destination := index + 1 if up else index - 1
+	if destination < 0 or destination >= _layers.size():
+		return false
+	end_stroke()
+	var before := _snapshot_state()
+	var moved = _layers[index]
+	_layers[index] = _layers[destination]
+	_layers[destination] = moved
+	if _active == index:
+		_active = destination
+	elif _active == destination:
+		_active = index
+	_record_state_edit(before)
+	return true
 
 
 # {
@@ -259,8 +291,8 @@ func fill(x: int, y: int, rgba: Array) -> int:
 #   責務: [作品全体の解像度を変える（代表色は最近傍のセル中心）]
 #   処理: [
 #     1: 解像度を確認する,
-#     2: 全レイヤーを新しい解像度へ変換し置き換える,
-#     3: 取り消し履歴を空にする（細部は保持しない）
+#     2: 変更前の状態を取り、全レイヤーを新しい解像度へ変換して置き換える,
+#     3: 変更の前後の状態を取り消し履歴へ積む（変換前の作品は取り消し用に残す）
 #   ]
 #   引数: [w: 新しい横幅, h: 新しい縦幅]
 #   戻り値: [成功なら空文字、失敗ならエラー文言]
@@ -271,9 +303,10 @@ func resize(w: int, h: int) -> String:
 	if _layers.is_empty():
 		return "作品がありません"
 	end_stroke()
+	var before := _snapshot_state()
 	for entry in _layers:
 		entry["document"] = entry["document"].resampled(w, h)
-	history.clear()
+	_record_state_edit(before)
 	return ""
 
 
@@ -318,8 +351,8 @@ func end_stroke() -> void:
 
 
 # {
-#   責務: [直前の描画・塗りつぶしを取り消す]
-#   処理: [途中のストロークを確定し、履歴から取り出して各画素を編集前の色へ戻す]
+#   責務: [直前の編集（描画・塗りつぶし・レイヤー操作・解像度変更）を取り消す]
+#   処理: [途中のストロークを確定し、履歴から取り出して編集前へ戻す]
 #   引数: []
 #   戻り値: [取り消せたらtrue]
 # }
@@ -327,14 +360,13 @@ func undo() -> bool:
 	end_stroke()
 	if not history.can_undo():
 		return false
-	for change in history.take_undo():
-		change["document"].set_pixel(change["x"], change["y"], change["from"])
+	_apply_entry(history.take_undo(), true)
 	return true
 
 
 # {
-#   責務: [取り消した描画・塗りつぶしをやり直す]
-#   処理: [やり直し履歴から取り出して各画素を編集後の色へ戻す]
+#   責務: [取り消した編集をやり直す]
+#   処理: [やり直し履歴から取り出して編集後へ進める]
 #   引数: []
 #   戻り値: [やり直せたらtrue]
 # }
@@ -342,8 +374,7 @@ func redo() -> bool:
 	end_stroke()
 	if not history.can_redo():
 		return false
-	for change in history.take_redo():
-		change["document"].set_pixel(change["x"], change["y"], change["to"])
+	_apply_entry(history.take_redo(), false)
 	return true
 
 
@@ -432,6 +463,68 @@ func _write(doc, x: int, y: int, rgba: Array) -> void:
 	else:
 		_stroke[key] = {"document": doc, "x": x, "y": y, "from": before, "to": rgba.duplicate()}
 	doc.set_pixel(x, y, rgba)
+
+
+# {
+#   責務: [取り消し・やり直しの1件を、画素の変更か状態の辞書かに応じて適用する]
+#   処理: [
+#     1: 状態の辞書なら前の状態（取り消し）か後の状態（やり直し）へ戻す,
+#     2: 画素の変更の配列なら、各画素を編集前の色（取り消し）か編集後の色（やり直し）へ書く
+#   ]
+#   引数: [entry: 履歴の1件, backward: 取り消しならtrue、やり直しならfalse]
+#   戻り値: [なし]
+# }
+func _apply_entry(entry: Variant, backward: bool) -> void:
+	if typeof(entry) == TYPE_DICTIONARY:
+		_restore_state(entry["before"] if backward else entry["after"])
+		return
+	for change in entry:
+		var value: Array = change["from"] if backward else change["to"]
+		change["document"].set_pixel(change["x"], change["y"], value)
+
+
+# {
+#   責務: [現在のレイヤー一覧と選択を、履歴に残す状態として取る]
+#   処理: [レイヤーの辞書を複製して配列にし、選択番号と合わせて返す（作品の参照は共有する）]
+#   引数: []
+#   戻り値: [{"layers": レイヤーの辞書の配列, "active": 選択番号}]
+# }
+func _snapshot_state() -> Dictionary:
+	return {"layers": _copy_layers(_layers), "active": _active}
+
+
+# {
+#   責務: [履歴の状態をレイヤー一覧と選択へ戻す]
+#   処理: [レイヤーの辞書を複製して置き換え、選択番号を戻す（履歴の中身を後から書き換えないため複製する）]
+#   引数: [state: _snapshot_stateで取った状態]
+#   戻り値: [なし]
+# }
+func _restore_state(state: Dictionary) -> void:
+	_layers = _copy_layers(state["layers"])
+	_active = state["active"]
+
+
+# {
+#   責務: [編集の前後の状態を1件として取り消し履歴へ積む]
+#   処理: [前の状態と、今の状態（編集後）を辞書にして履歴へ積む]
+#   引数: [before: 編集の前に_snapshot_stateで取った状態]
+#   戻り値: [なし]
+# }
+func _record_state_edit(before: Dictionary) -> void:
+	history.push({"before": before, "after": _snapshot_state()})
+
+
+# {
+#   責務: [レイヤーの辞書の配列を、辞書ごとに複製して返す]
+#   処理: [各辞書をduplicateし、作品の参照はそのまま保つ（画素の内容は複製しない）]
+#   引数: [source: 複製元のレイヤーの配列]
+#   戻り値: [複製したレイヤーの配列]
+# }
+func _copy_layers(source: Array) -> Array:
+	var out: Array = []
+	for entry in source:
+		out.append(entry.duplicate())
+	return out
 
 
 # {

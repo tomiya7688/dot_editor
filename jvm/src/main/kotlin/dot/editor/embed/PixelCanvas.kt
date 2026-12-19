@@ -14,9 +14,9 @@ class PixelCanvas(val width: Int, val height: Int) {
     private var pixels = IntArray(width * height)
 
     // {
-    //   責務: [retained: 読込んだ保持細部。画素編集で重なる部分だけ失効する]
+    //   責務: [retained: 保持細部。新規は全域を覆う1枚のパッチ、読込んだ値は検査済みのもの。画素編集は Rust 版の Discard の規則で変える]
     // }
-    var retained: Retained = Retained.EMPTY
+    var retained: Retained = Retained.fromRaster(width, height, pixels)
         internal set
 
     // {
@@ -52,9 +52,9 @@ class PixelCanvas(val width: Int, val height: Int) {
         return y * width + x
     }
 
-    private fun pack(c: Rgba) = (c.a shl 24) or (c.r shl 16) or (c.g shl 8) or c.b
+    private fun pack(c: Rgba) = packArgb(c)
 
-    private fun unpack(v: Int) = Rgba((v shr 16) and 255, (v shr 8) and 255, v and 255, (v ushr 24) and 255)
+    private fun unpack(v: Int) = unpackArgb(v)
 
     // {
     //   責務: [get: 指定画素の色を返す]
@@ -70,6 +70,7 @@ class PixelCanvas(val width: Int, val height: Int) {
     // }
     fun paint(x: Int, y: Int, color: Rgba) {
         val i = offset(x, y)
+        if (pixels[i] == pack(color) && !retained.hasDetailAt(x, y, width, height)) return
         val r = retained.discardCell(x, y, width, height, color)
         apply(Change(intArrayOf(i), intArrayOf(pixels[i]), intArrayOf(pack(color)), retained, r))
     }
@@ -194,10 +195,10 @@ class PixelCanvas(val width: Int, val height: Int) {
 
     // {
     //   責務: [resampled: 最近傍法（Pillow NEAREST）で大きさを変えた新しいキャンバスを作る]
-    //   引数: [newWidth, newHeight: 新しい大きさ, detail: 新しい保持細部]
+    //   引数: [newWidth, newHeight: 新しい大きさ, policy: 保持細部の方針（PRESERVEは細部を残し、DISCARDは画素から作り直す）]
     //   戻り値: [履歴の無い新しいキャンバス]
     // }
-    internal fun resampled(newWidth: Int, newHeight: Int, detail: Retained): PixelCanvas {
+    internal fun resampled(newWidth: Int, newHeight: Int, policy: DetailPolicy): PixelCanvas {
         val out = PixelCanvas(newWidth, newHeight)
         for (y in 0 until newHeight) {
             val sy = ((2L * y + 1) * height / (2L * newHeight)).toInt()
@@ -206,7 +207,7 @@ class PixelCanvas(val width: Int, val height: Int) {
                 out.pixels[y * newWidth + x] = pixels[sy * width + sx]
             }
         }
-        out.retained = detail
+        out.retained = retained.forResolutionChange(policy, out)
         return out
     }
 

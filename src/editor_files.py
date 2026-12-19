@@ -4,9 +4,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
 
-from pixel_backend import PixelCanvas
-from pixel_commands import PixelCommandAPI
-from pixel_layers import LayeredPixelCanvas
+from launch_args import load_project_backend
 
 
 # {
@@ -210,11 +208,7 @@ class FilesMixin:
     # }
     def open_project_path(self, path):
         try:
-            loaded = PixelCommandAPI.load(Path(path), max_pixels=self.pixel_budget()).canvas
-            if isinstance(loaded, PixelCanvas):
-                layered = self.apply_pixel_budget(LayeredPixelCanvas(*loaded.resolution))
-                layered.layers = {"背景": loaded}
-                loaded = layered
+            loaded = load_project_backend(path, self.pixel_budget())
         except (OSError, UnicodeError, ValueError, TypeError, KeyError) as error:
             self.report_error(error)
             return False

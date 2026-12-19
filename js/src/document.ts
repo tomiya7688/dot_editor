@@ -1,8 +1,12 @@
+import { blendOver } from "./alpha.js";
 import { CanvasState } from "./canvas-state.js";
 import { decodeColor, encodeColor, normalizeColor, type Pixel } from "./color.js";
+import { dotArtData } from "./dot-art.js";
 import { DotEditorError } from "./errors.js";
+import { DEFAULT_MAX_PIXELS, MAX_LAYERS } from "./limits.js";
+import { encodePng } from "./png.js";
 import { parseProject, serializeProject, checkResolution, type LayerRecord, type ProjectData } from "./project-json.js";
-import { Raster, type Color } from "./raster.js";
+import { Raster, type Color, type Size } from "./raster.js";
 import type { DetailPolicy } from "./resolution-field.js";
 
 /** 取り消しの履歴の上限（Rust Core と Python 版の HISTORY_LIMIT と同じ 50） */
@@ -27,28 +31,41 @@ export interface EditOptions {
 
 /**
  * {
- *   "責務": "1回の編集の前後の状態を、取り消し・やり直しのために記録する",
+ *   "責務": "作品の状態（寸法・選択中のレイヤー・レイヤーの並び）を、取り消し用に写す",
  *   "フィールド": {
- *     "layer": "変更したレイヤー名",
- *     "before": "変更前の状態",
- *     "after": "変更後の状態"
+ *     "width": "横幅", "height": "縦幅", "activeLayer": "選択中のレイヤー名", "layers": "レイヤーの記録の写し"
  *   },
- *   "補足": "状態は変更されないため、参照を保持するだけでよい"
+ *   "補足": "Rust Core の DocumentState と同じく、作品全体を単位にする"
  * }
  */
-interface Edit {
-  layer: string;
-  before: CanvasState;
-  after: CanvasState;
+interface DocState {
+  width: number;
+  height: number;
+  activeLayer: string;
+  layers: LayerRecord[];
 }
 
 /**
  * {
- *   "責務": "作品（レイヤー付きの JSON v2）を保持し、描画・消去・取り消し・やり直し・合成を行う",
+ *   "責務": "1回の編集の前後の状態を、取り消し・やり直しのために記録する",
+ *   "フィールド": {
+ *     "before": "変更前の状態", "after": "変更後の状態"
+ *   },
+ *   "補足": "状態は写しとして持つため、後から変わらない"
+ * }
+ */
+interface Edit {
+  before: DocState;
+  after: DocState;
+}
+
+/**
+ * {
+ *   "責務": "作品（レイヤー付きの JSON v2）を保持し、描画・編集・取り消し・やり直し・合成・書き出しを行う",
  *   "処理": [
  *     "1: 作品の記録（ProjectData）を保持し、履歴は作品に保存しない（メモリ上だけ）",
- *     "2: 編集は選んだレイヤーの状態を差し替え、変更前後を履歴に積む（上限は HISTORY_LIMIT）",
- *     "3: 保持細部は CanvasState の規則（Rust Core と同じ）で編集する"
+ *     "2: 編集は作品全体の状態を写して履歴に積む（上限は HISTORY_LIMIT）",
+ *     "3: 保持細部・分割・格子の変更は CanvasState の規則（Rust Core と同じ）で行う"
  *   ],
  *   "フィールド": {
  *     "data": "作品の記録",
@@ -131,6 +148,24 @@ export class Document {
    */
   toJson(): string {
     return serializeProject(this.data);
+  }
+
+  /**
+   * {
+   *   "責務": "作品を PNG（RGBA、8bit）のバイト列にする。使った色があれば完成絵の補助チャンク dtEd を付ける",
+   *   "処理": [
+   *     "1: 表示中のレイヤーを、表示の寸法（子セルを含む）で合成する",
+   *     "2: 色数が上限以内なら、dtEd（解像度・パレット・拡大率1）を IHDR の直後に入れて PNG にする"
+   *   ],
+   *   "引数": {},
+   *   "戻り値": "PNG のバイト列（CLI の export render の既定と同じバイト列）",
+   *   "エラー": "なし"
+   * }
+   */
+  toPng(): Uint8Array {
+    const image = this.composite();
+    const extra = dotArtData(image.width, image.height, image.data);
+    return encodePng(image.width, image.height, image.data, extra ? { kind: "dtEd", data: extra } : undefined);
   }
 
   /** 横幅（画素数） */
@@ -240,6 +275,170 @@ export class Document {
 
   /**
    * {
+   *   "責務": "選択中のレイヤーのセルを展開する（子セルを表示する）",
+   *   "処理": [
+   *     "1: 座標を確かめる",
+   *     "2: 展開済みなら変更なし、それ以外は展開して履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "x": "横の座標", "y": "縦の座標"
+   *   },
+   *   "戻り値": "変わったら true",
+   *   "エラー": "範囲外は out_of_bounds、子の格子が上限を超えれば resource_limit"
+   * }
+   */
+  splitCell(x: number, y: number): boolean {
+    this.checkBounds(x, y);
+    const layer = this.findLayer(this.data.activeLayer);
+    return this.commitLayer(layer.name, layer.canvas.splitCell(x, y));
+  }
+
+  /**
+   * {
+   *   "責務": "選択中のレイヤーの長方形の範囲のセルを、まとめて展開する（1回の編集）",
+   *   "処理": [
+   *     "1: 範囲を Canvas の規則で検査し、展開する",
+   *     "2: 新しく展開したセルが1つ以上あれば履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "x": "左上の横の座標", "y": "左上の縦の座標", "width": "幅", "height": "高さ"
+   *   },
+   *   "戻り値": "新しく展開したセル数（変わらなければ 0）",
+   *   "エラー": "範囲が不正・格子の外は usage、上限超えは resource_limit"
+   * }
+   */
+  splitRegion(x: number, y: number, width: number, height: number): number {
+    const layer = this.findLayer(this.data.activeLayer);
+    const { canvas, expanded } = layer.canvas.splitRegion(x, y, width, height);
+    return this.commitLayer(layer.name, canvas) ? expanded : 0;
+  }
+
+  /**
+   * {
+   *   "責務": "選択中のレイヤーで、セルの表示色を保ったまま保持細部を捨てる",
+   *   "処理": [
+   *     "1: 座標を確かめる",
+   *     "2: 細部が無ければ変更なし、あれば破棄して履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "x": "横の座標", "y": "縦の座標"
+   *   },
+   *   "戻り値": "変わったら true",
+   *   "エラー": "範囲外は out_of_bounds"
+   * }
+   */
+  discardDetail(x: number, y: number): boolean {
+    this.checkBounds(x, y);
+    const layer = this.findLayer(this.data.activeLayer);
+    return this.commitLayer(layer.name, layer.canvas.discardDetail(x, y));
+  }
+
+  /**
+   * {
+   *   "責務": "作品の格子（解像度）を、全レイヤーについて変える",
+   *   "処理": [
+   *     "1: 寸法の上限と正の整数を確かめる",
+   *     "2: 同じ寸法で細部を残す指定なら変更なしにする",
+   *     "3: 全レイヤーを、細部の方針に従って変え、作品全体の寸法を変えて履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "width": "新しい横幅", "height": "新しい縦幅",
+   *     "options": "discardDetail が true なら細部を捨てる（CLI の --discard-detail と同じ）"
+   *   },
+   *   "戻り値": "変わったら true",
+   *   "エラー": "寸法が不正・上限超えは usage"
+   * }
+   */
+  setResolution(width: number, height: number, options: { discardDetail?: boolean } = {}): boolean {
+    checkResolution(width, height);
+    const policy: DetailPolicy = options.discardDetail ? "discard" : "preserve";
+    const grid: Size = { width, height };
+    if (width === this.width && height === this.height && policy === "preserve") {
+      return false;
+    }
+    const before = this.snapshot();
+    this.data.layers = this.data.layers.map((layer) => ({
+      ...layer,
+      canvas: layer.canvas.setResolution(grid, policy) ?? layer.canvas,
+    }));
+    this.data.width = width;
+    this.data.height = height;
+    this.record(before);
+    return true;
+  }
+
+  /**
+   * {
+   *   "責務": "最上層に空のレイヤーを追加し、それを選択中にする",
+   *   "処理": [
+   *     "1: 名前の前後の空白を除き、空でなく重複しないことを確かめる",
+   *     "2: レイヤー数と合計画素数（現在の合計＋追加分の w×h）の上限を確かめる",
+   *     "3: 透明な1枚を最上層に加え、履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "name": "レイヤー名"
+   *   },
+   *   "戻り値": "なし",
+   *   "エラー": "名前が不正・重複は usage、レイヤー数や画素数の上限超えは resource_limit"
+   * }
+   */
+  addLayer(name: string): void {
+    const clean = name.trim();
+    if (clean === "") {
+      throw new DotEditorError("usage", "レイヤー名は空にできません");
+    }
+    if (this.data.layers.some((layer) => layer.name === clean)) {
+      throw new DotEditorError("usage", `レイヤー「${clean}」は既にあります`);
+    }
+    if (this.data.layers.length >= MAX_LAYERS) {
+      throw new DotEditorError("resource_limit", "レイヤー数が上限を超えます");
+    }
+    const { width, height } = this;
+    if (this.totalStoredPixels() + width * height > DEFAULT_MAX_PIXELS) {
+      throw new DotEditorError("resource_limit", "合計画素数が上限を超えます");
+    }
+    const before = this.snapshot();
+    this.data.layers.push({
+      name: clean,
+      visible: true,
+      canvas: CanvasState.fromRaster(new Raster(width, height)),
+      extraSource: {},
+      extraLayer: {},
+    });
+    this.data.activeLayer = clean;
+    this.record(before);
+  }
+
+  /**
+   * {
+   *   "責務": "指定のレイヤー（省略時は選択中）を削除する",
+   *   "処理": [
+   *     "1: 最後の1枚でないことと、名前が存在することを確かめる",
+   *     "2: レイヤーを取り除き、削除したものが選択中だった場合は先頭のレイヤーを選択する",
+   *     "3: 履歴に積む"
+   *   ],
+   *   "引数": {
+   *     "name": "削除するレイヤー名（省略時は選択中）"
+   *   },
+   *   "戻り値": "なし",
+   *   "エラー": "最後の1枚・存在しない名前は usage"
+   * }
+   */
+  removeLayer(name?: string): void {
+    const target = this.findLayer(name ?? this.data.activeLayer).name;
+    if (this.data.layers.length === 1) {
+      throw new DotEditorError("usage", "レイヤーは最低1枚必要です（最後の1枚は削除できません）");
+    }
+    const before = this.snapshot();
+    this.data.layers = this.data.layers.filter((layer) => layer.name !== target);
+    if (target === this.data.activeLayer) {
+      this.data.activeLayer = this.data.layers[0]!.name;
+    }
+    this.record(before);
+  }
+
+  /**
+   * {
    *   "責務": "直前の編集を1回取り消す",
    *   "処理": [
    *     "1: 履歴が無ければ何もしない",
@@ -255,7 +454,7 @@ export class Document {
     if (!edit) {
       return;
     }
-    this.findLayer(edit.layer).canvas = edit.before;
+    this.restore(edit.before);
     this.redoStack.push(edit);
   }
 
@@ -276,54 +475,44 @@ export class Document {
     if (!edit) {
       return;
     }
-    this.findLayer(edit.layer).canvas = edit.after;
+    this.restore(edit.after);
     this.undoStack.push(edit);
   }
 
   /**
    * {
-   *   "責務": "表示中のレイヤーを下から上へ合成し、RGBA の画素列を作る",
+   *   "責務": "表示中のレイヤーを合成した RGBA の画素列を返す（表示の寸法は nativeResolution と同じ）",
    *   "処理": [
-   *     "1: 背景を透明黒（0,0,0,0）にする",
-   *     "2: 表示中のレイヤーの画像を、下の順から、アルファ合成（source over、直線アルファ）で重ねる",
-   *     "3: 結果を0〜255の整数にまるめる"
+   *     "1: 合成の寸法（子セルを含む表示の寸法）を求める",
+   *     "2: 表示中のレイヤーを下から上へ、Rust と同じ整数の重ね合わせで合成する"
    *   ],
    *   "引数": {},
-   *   "戻り値": "幅×高さ×4 バイトの RGBA（行優先、左上から）",
-   *   "エラー": "なし"
+   *   "戻り値": "幅×高さ×4 バイトの RGBA（行優先、左上から）。背景は透明黒",
+   *   "エラー": "子の格子が上限を超えれば resource_limit"
    * }
    */
   renderRgba(): Uint8Array {
-    const { width, height } = this;
-    // 内部のアルファは0〜1、色は0〜255で持つ
-    const out = new Float64Array(width * height * 4);
+    return this.composite().data;
+  }
+
+  /**
+   * {
+   *   "責務": "表示（合成）の寸法を返す。展開済みのセルがあれば、子セルの寸法になる",
+   *   "処理": ["1: 各レイヤーの表示の寸法を調べ、格子と違うものがあればそれを返す"],
+   *   "引数": {},
+   *   "戻り値": "寸法（幅・高さ）",
+   *   "エラー": "子の格子が上限を超えれば resource_limit"
+   * }
+   */
+  nativeResolution(): Size {
+    const logical = { width: this.width, height: this.height };
     for (const layer of this.data.layers) {
-      if (!layer.visible) {
-        continue;
-      }
-      const src = layer.canvas.render().data;
-      for (let i = 0; i < out.length; i += 4) {
-        const sa8 = src[i + 3]!;
-        if (sa8 === 0) {
-          continue;
-        }
-        const sa = sa8 / 255;
-        const da = out[i + 3]!;
-        const outA = sa + da * (1 - sa);
-        out[i] = (src[i]! * sa + out[i]! * da * (1 - sa)) / outA;
-        out[i + 1] = (src[i + 1]! * sa + out[i + 1]! * da * (1 - sa)) / outA;
-        out[i + 2] = (src[i + 2]! * sa + out[i + 2]! * da * (1 - sa)) / outA;
-        out[i + 3] = outA;
+      const native = layer.canvas.nativeResolution();
+      if (native.width !== logical.width || native.height !== logical.height) {
+        return native;
       }
     }
-    const result = new Uint8Array(out.length);
-    for (let i = 0; i < out.length; i += 4) {
-      result[i] = Math.round(out[i]!);
-      result[i + 1] = Math.round(out[i + 1]!);
-      result[i + 2] = Math.round(out[i + 2]!);
-      result[i + 3] = Math.round(out[i + 3]! * 255);
-    }
-    return result;
+    return logical;
   }
 
   /**
@@ -346,18 +535,138 @@ export class Document {
     const name = options.layer ?? this.data.activeLayer;
     const layer = this.findLayer(name);
     const policy: DetailPolicy = options.discardDetail ? "discard" : "preserve";
-    const before = layer.canvas;
-    const after = before.paint(x, y, color, policy);
-    if (!after) {
+    return this.commitLayer(name, layer.canvas.paint(x, y, color, policy));
+  }
+
+  /**
+   * {
+   *   "責務": "レイヤーの新しい状態を確定し、変更前の作品の状態を履歴に積む",
+   *   "処理": [
+   *     "1: 新しい状態が無ければ変更なし（false）",
+   *     "2: 変更前の状態を写し、レイヤーを差し替え、履歴に積む（やり直しの履歴は消す）"
+   *   ],
+   *   "引数": {
+   *     "name": "対象のレイヤー名", "next": "新しい状態（変更がなければ null）"
+   *   },
+   *   "戻り値": "変わったら true",
+   *   "エラー": "なし"
+   * }
+   */
+  private commitLayer(name: string, next: CanvasState | null): boolean {
+    if (!next) {
       return false;
     }
-    layer.canvas = after;
-    this.undoStack.push({ layer: name, before, after });
+    const before = this.snapshot();
+    this.findLayer(name).canvas = next;
+    this.record(before);
+    return true;
+  }
+
+  /**
+   * {
+   *   "責務": "現在の作品の状態を写す（取り消し用、レイヤーの記録は複製する）",
+   *   "処理": ["1: 寸法・選択中の名前・レイヤーの記録（浅い複製）を返す"],
+   *   "引数": {},
+   *   "戻り値": "状態の写し",
+   *   "エラー": "なし"
+   * }
+   */
+  private snapshot(): DocState {
+    return {
+      width: this.data.width,
+      height: this.data.height,
+      activeLayer: this.data.activeLayer,
+      layers: this.data.layers.map((layer) => ({ ...layer })),
+    };
+  }
+
+  /**
+   * {
+   *   "責務": "写した状態を作品に戻す（戻した後も、履歴の写しは変わらない）",
+   *   "処理": ["1: 寸法・選択中の名前・レイヤーの記録を複製して格納する"],
+   *   "引数": {
+   *     "state": "戻す状態の写し"
+   *   },
+   *   "戻り値": "なし",
+   *   "エラー": "なし"
+   * }
+   */
+  private restore(state: DocState): void {
+    this.data.width = state.width;
+    this.data.height = state.height;
+    this.data.activeLayer = state.activeLayer;
+    this.data.layers = state.layers.map((layer) => ({ ...layer }));
+  }
+
+  /**
+   * {
+   *   "責務": "取り消し用の履歴に1件積み、やり直しの履歴を消す（上限を超えたら古い順に捨てる）",
+   *   "処理": [
+   *     "1: 変更前の写しと、現在の状態の写しを履歴に積む",
+   *     "2: 上限を超えたら先頭（古い方）を捨て、やり直しの履歴を空にする"
+   *   ],
+   *   "引数": {
+   *     "before": "変更前の状態の写し"
+   *   },
+   *   "戻り値": "なし",
+   *   "エラー": "なし"
+   * }
+   */
+  private record(before: DocState): void {
+    this.undoStack.push({ before, after: this.snapshot() });
     if (this.undoStack.length > HISTORY_LIMIT) {
       this.undoStack.shift();
     }
     this.redoStack = [];
-    return true;
+  }
+
+  /**
+   * {
+   *   "責務": "表示中のレイヤーを下から上へ、Rust と同じ整数の重ね合わせで合成する",
+   *   "処理": [
+   *     "1: 表示の寸法を求め、透明黒の画像を作る",
+   *     "2: 表示中のレイヤーを、表示の寸法の画像にして、下の順から重ねる（最近傍で拡大する）"
+   *   ],
+   *   "引数": {},
+   *   "戻り値": "合成した画像",
+   *   "エラー": "子の格子が上限を超えれば resource_limit"
+   * }
+   */
+  private composite(): Raster {
+    const target = this.nativeResolution();
+    const out = new Raster(target.width, target.height);
+    for (const layer of this.data.layers) {
+      if (!layer.visible) {
+        continue;
+      }
+      const source = scaleNearest(layer.canvas.renderNative(), target).data;
+      const dest = out.data;
+      for (let i = 0; i < dest.length; i += 4) {
+        // 上の画素が透明なら、blendOver は下の色をそのまま返すため、書き込みを省く
+        if (source[i + 3] === 0) {
+          continue;
+        }
+        const blended = blendOver(
+          [source[i]!, source[i + 1]!, source[i + 2]!, source[i + 3]!],
+          [dest[i]!, dest[i + 1]!, dest[i + 2]!, dest[i + 3]!],
+        );
+        dest.set(blended, i);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * {
+   *   "責務": "全レイヤーの保持する画素数（保存のための量）の合計を求める",
+   *   "処理": ["1: 各レイヤーの保持細部の画素数を足す"],
+   *   "引数": {},
+   *   "戻り値": "合計の画素数",
+   *   "エラー": "なし"
+   * }
+   */
+  private totalStoredPixels(): number {
+    return this.data.layers.reduce((sum, layer) => sum + layer.canvas.field.storedPixels(), 0);
   }
 
   /**
@@ -396,4 +705,33 @@ export class Document {
     }
     return layer;
   }
+}
+
+/**
+ * {
+ *   "責務": "画像を、最近傍法で目標の寸法に拡大・縮小する（Rust の scale_nearest と同じ位置の選び方）",
+ *   "処理": [
+ *     "1: 寸法が同じならそのまま返す",
+ *     "2: 出力画素の中心が属する元の画素を選んで色を写す"
+ *   ],
+ *   "引数": {
+ *     "source": "元の画像", "target": "目標の寸法"
+ *   },
+ *   "戻り値": "目標の寸法の画像",
+ *   "エラー": "なし"
+ * }
+ */
+function scaleNearest(source: Raster, target: Size): Raster {
+  if (source.width === target.width && source.height === target.height) {
+    return source;
+  }
+  const out = new Raster(target.width, target.height);
+  for (let y = 0; y < target.height; y++) {
+    for (let x = 0; x < target.width; x++) {
+      const sx = Math.floor(((2 * x + 1) * source.width) / (2 * target.width));
+      const sy = Math.floor(((2 * y + 1) * source.height) / (2 * target.height));
+      out.paint(x, y, source.sample(sx, sy));
+    }
+  }
+  return out;
 }

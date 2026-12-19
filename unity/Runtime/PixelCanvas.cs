@@ -116,15 +116,25 @@ namespace HyperDot
 
         static bool Contains(Box b, (Frac, Frac) c) => b.X0 <= c.Item1 && c.Item1 < b.X1 && b.Y0 <= c.Item2 && c.Item2 < b.Y1;
 
+        // {
+        //   責務: [ProjectionAt: 指定の解像度での表示用画素列を作る。その解像度と一致する分割セルは親の色で上書きする]
+        //   引数: [w/h: 表示する解像度]
+        //   戻り値: [行優先のRGBA画素列（新しい配列）]
+        // }
+        Rgba[] ProjectionAt(int w, int h)
+        {
+            var o = field.Render(w, h);
+            foreach (var kv in splits)
+                if (kv.Key.W == w && kv.Key.H == h) o[kv.Key.Y * w + kv.Key.X] = kv.Value.Base;
+            return o;
+        }
+
         // 現在の論理解像度での表示用画素列（分割セルの親の色を上書き）。
         Rgba[] Projection()
         {
             if (viewCache != null) return viewCache;
-            var o = field.Render(Width, Height);
-            foreach (var kv in splits)
-                if (kv.Key.W == Width && kv.Key.H == Height) o[kv.Key.Y * Width + kv.Key.X] = kv.Value.Base;
-            viewCache = o;
-            return o;
+            viewCache = ProjectionAt(Width, Height);
+            return viewCache;
         }
 
         // {
@@ -343,6 +353,110 @@ namespace HyperDot
             }
             Commit(f, s);
             return targets.Count;
+        }
+
+        // {
+        //   責務: [Fill: 起点と同じ表示色の4近傍領域を指定色で塗る。細部の扱いは方針に従う（Rust版のfillと同じ規則）]
+        //   処理: [
+        //     1: 範囲外、または同色を保持方針で塗るだけなら何もしない
+        //     2: 表示画素から4近傍の同色領域を求め、捨てる方針では細部のあるセルだけを対象にする
+        //     3: 全面を単色にできるなら1枚の単色フィールドにし、それ以外は対象セルを1つずつ編集する
+        //   ]
+        //   引数: [x/y: 起点, color: 塗る色, policy: 細部を保持または捨てる方針]
+        //   戻り値: [対象にしたセル数（変更がなければ0）]
+        //   補足: [履歴は作品（Project）が1回分として記録する]
+        // }
+        public int Fill(int x, int y, Rgba color, DetailPolicy policy = DetailPolicy.Preserve)
+        {
+            if (!InBounds(x, y)) return 0;
+            var original = Sample(x, y);
+            if (original == color && policy == DetailPolicy.Preserve) return 0;
+            var region = FloodRegion(Projection(), x, y);
+            // 分割が1つでもあれば、全面単色化の前に細部ありとして扱う（Rust版と同じ）
+            bool hasDetail = splits.Count > 0;
+            var targets = new List<int>();
+            foreach (int index in region)
+            {
+                bool detail = HasDetailAt(index % Width, index / Width);
+                hasDetail |= detail;
+                if (original != color || detail) targets.Add(index);
+            }
+            if (targets.Count == 0) return 0;
+            if (targets.Count == Width * Height && (policy == DetailPolicy.Discard || !hasDetail))
+            {
+                Commit(ResolutionField.FromImage(new[] { color }, 1, 1), new Dictionary<SplitKey, SplitState>());
+            }
+            else
+            {
+                var f = field;
+                var s = new Dictionary<SplitKey, SplitState>(splits);
+                foreach (int index in targets)
+                {
+                    var r = Edited(f, s, index % Width, index / Width, color, null, policy);
+                    f = r.Item1;
+                    s = r.Item2;
+                }
+                Commit(f, s);
+            }
+            return targets.Count;
+        }
+
+        // {
+        //   責務: [FloodRegion: 起点と同じ表示色の4近傍を、幅優先で列挙する]
+        //   引数: [view: 行優先の表示画素列（読むだけで変えない）, x/y: 起点]
+        //   戻り値: [領域の線形インデックス（y * Width + x）の列。起点を含む]
+        // }
+        List<int> FloodRegion(Rgba[] view, int x, int y)
+        {
+            var original = view[y * Width + x];
+            var visited = new bool[Width * Height];
+            var queue = new List<int>();
+            int start = y * Width + x;
+            visited[start] = true;
+            queue.Add(start);
+            void Visit(int n)
+            {
+                if (visited[n]) return;
+                visited[n] = true;
+                if (view[n] == original) queue.Add(n);
+            }
+            for (int cursor = 0; cursor < queue.Count; cursor++)
+            {
+                int index = queue[cursor];
+                int px = index % Width, py = index / Width;
+                if (px > 0) Visit(index - 1);
+                if (px + 1 < Width) Visit(index + 1);
+                if (py > 0) Visit(index - Width);
+                if (py + 1 < Height) Visit(index + Width);
+            }
+            return queue;
+        }
+
+        // {
+        //   責務: [PlanResize: 解像度を変えた後の状態を計算する。自分の状態は変えない（作品側が全層を揃えて置き換える）]
+        //   処理: [
+        //     1: 細部を保持するなら保持フィールドと分割をそのまま写す
+        //     2: 細部を捨てるなら、新しい解像度の表示画素から保持フィールドを作り直し、分割を空にする
+        //   ]
+        //   引数: [w/h: 新しい論理解像度（上限内であること）, policy: 細部を保持または捨てる方針]
+        //   戻り値: [変更後の状態]
+        // }
+        public CanvasState PlanResize(int w, int h, DetailPolicy policy)
+        {
+            if (policy == DetailPolicy.Preserve)
+                return new CanvasState(field, new Dictionary<SplitKey, SplitState>(splits));
+            return new CanvasState(ResolutionField.FromImage(ProjectionAt(w, h), w, h), new Dictionary<SplitKey, SplitState>());
+        }
+
+        // {
+        //   責務: [Adopt: 論理解像度と状態を同時に置き換える。解像度変更の適用・取り消し・やり直しに使う]
+        //   引数: [w/h: 置き換える論理解像度, s: 置き換える状態]
+        // }
+        public void Adopt(int w, int h, CanvasState s)
+        {
+            Width = w;
+            Height = h;
+            Restore(s);
         }
 
         // {

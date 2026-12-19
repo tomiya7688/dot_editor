@@ -83,7 +83,7 @@ object ProjectJson {
         checkShape(source, source["version"] == 2L, width, rows.size)
         @Suppress("UNCHECKED_CAST")
         val extras = (source as Map<String, Any?>).filterKeys { it !in SOURCE_OWN_KEYS }
-        canvas.retained = Retained.parse(source)
+        canvas.retained = Retained.parse(source, canvas)
         return Layer(name, visible, canvas, extras)
     }
 
@@ -111,7 +111,7 @@ object ProjectJson {
             source["canvas_size"] = doc.width.toLong()
             source["resolution"] = listOf(doc.width.toLong(), doc.height.toLong())
             source["pixels"] = (0 until doc.height).map { y -> (0 until doc.width).map { x -> layer.canvas.get(x, y).toHex() } }
-            source["retained_field"] = layer.canvas.retained.patches
+            source["retained_field"] = layer.canvas.retained.fieldJson()
             source["retained_splits"] = layer.canvas.retained.splits
             if (layer.canvas.retained.refined.isNotEmpty()) source["refined_cells"] = layer.canvas.retained.refined
             source.putAll(layer.extras)
