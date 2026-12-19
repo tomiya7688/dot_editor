@@ -1,8 +1,8 @@
 # JavaScript版（JavaScript だけで動く組み込みライブラリ）の設計
 
 > 目的: 作品データ（JSON v2）の読み書き、画素の描画・消去、保持細部の編集、取り消し・やり直し、表示の合成を、JavaScript（TypeScript）だけで行う npm パッケージの仕様を定める。ブラウザと Node.js で動く。WebAssembly 版（[ブラウザ版](web-version.md)）とは別の成果物。
-> 状態: 実装済み（初版）。ただし PNG 書き出し・格子の変更・分割の操作は未実装（[未実装](#8-未実装と既知の制限)）。
-> 最終確認日: 2026-12-18
+> 状態: 実装済み（初版）。格子の変更・分割・細部の破棄・レイヤーの追加と削除・PNG 書き出しを含む。未実装の操作は [未実装](#8-未実装と既知の制限) を参照。
+> 最終確認日: 2026-12-19
 > 関連: [CLI契約](../CLI契約.md)（保存形式 JSON v2）、[ブラウザ版](web-version.md)、[組み込みライブラリ](library-embedding.md)（C ABI の方針）、[画像形式](image-formats.md)、[8K 設計](canvas-size-8k.md)
 > 対象: [Issue #200](https://github.com/tomiya7688/dot_editor/issues/200)。パッケージの場所は `js/`。
 
@@ -26,6 +26,14 @@
 | `doc.undo()` / `doc.redo()` | 直前の編集を取り消す・やり直す（上限50件） | なし |
 | `doc.renderRgba()` | 表示中のレイヤーを合成した RGBA（幅×高さ×4 バイト） | なし |
 | `doc.setActiveLayer(name)` | 編集の対象のレイヤーを選ぶ | `usage` |
+| `doc.splitCell(x, y)` | 選択中のレイヤーのセルを展開する（CLI の `detail split`） | `out_of_bounds`・`resource_limit` |
+| `doc.splitRegion(x, y, w, h)` | 範囲のセルをまとめて展開し、新たに展開した数を返す（`detail split-region`） | `usage`・`resource_limit` |
+| `doc.discardDetail(x, y)` | 表示色を保ったまま、そのセルの保持細部を捨てる（`detail discard`） | `out_of_bounds` |
+| `doc.setResolution(w, h, options?)` | 全レイヤーの格子を変える。`options` は `{ discardDetail? }`（`canvas resolution set`） | `usage`・`resource_limit` |
+| `doc.addLayer(name)` | 最上層に空のレイヤーを追加して選択する（`layer add`） | `usage`・`resource_limit` |
+| `doc.removeLayer(name?)` | レイヤーを削除する。省略時は選択中（`layer remove`） | `usage` |
+| `doc.toPng()` | 表示の寸法で合成した PNG（RGBA 8bit）。完成絵の `dtEd` を付ける（`export render`） | なし |
+| `doc.nativeResolution()` | 表示（合成）の寸法。展開済みのセルがあれば子セルの寸法 | `resource_limit` |
 
 - `discardDetail: true` は、CLI の `--discard-detail` と同じ意味です（細部を捨てて単色にする）。省略時は細部を残します（CLI の既定と同じ）。
 - 色の指定は `#RRGGBB` か `#RRGGBBAA` の文字列です。大文字・小文字は問いませんが、保存時は大文字になります。
@@ -69,6 +77,9 @@
 | 辺（幅・高さ各） | 8192 | [8K 設計](canvas-size-8k.md)（C2・C3 で Rust と Python に反映済み） |
 | 総画素数 | 33,177,600（7680×4320） | 同上 |
 | レイヤー数 | 256 | Rust Core と同じ |
+| 合計画素数（レイヤー追加時） | 1,090,519,040（4160 MiB × 262,144） | CLI の既定の上限（`canvas_limits`）。現在の保持画素の合計と、追加分の w×h を比べる |
+| 分割記録の数 | 4096 | Rust `MAX_SPLIT_CELLS` |
+| 子の格子 | 2倍の寸法が辺 8192・総画素数の上限以内 | Rust `child_resolution` |
 | 保持細部のパッチ数 | 4096 | Rust `MAX_PATCHES` |
 | 保持細部の保存画素数（1レイヤー） | 33,177,600 | Rust `MAX_STORED_PIXELS` |
 | 色の差分の絶対値 | 1,000,000 | Rust `MAX_OFFSET` |
@@ -78,15 +89,17 @@
 
 ## 4 検証
 
-- **遷移の照合（正解は Rust CLI）。** `js/test/oracle/generate.py` が `pixel-cli` を実行し、固定の手順と乱数の手順（格子の変更・分割・編集を含む）から、編集1手ごとの「前の作品・操作・後の作品」を `js/test/fixtures/oracle/transitions.json` に書きます。JS のテストは、その前の作品を読み、同じ操作をして、後の作品と JSON で一致することを確かめます（現在 99 件）。
+- **遷移の照合（正解は Rust CLI）。** `js/test/oracle/generate.py` が `pixel-cli` を実行し、固定の手順と乱数の手順から、操作1手ごとの「前の作品・操作・後の作品・changed」を `js/test/fixtures/oracle/transitions.json` に書きます。操作は、画素（paint・erase）、分割（split・split_region）、細部の破棄（discard）、格子の変更（resolution_set）、レイヤーの追加と削除（layer_add・layer_remove）です。JS のテストは、その前の作品を読み、同じ操作をして、後の作品と JSON で一致し、changed も一致することを確かめます（現在 302 件）。
+- **PNG の照合。** 最後の状態の `export render` の PNG（11 件）を記録し、`doc.toPng()` のバイト列が CLI の出力と一致することを確かめます（圧縮なしの zlib で、Rust と同じ並びのため一致します）。
 - **fixture。** `tests/fixtures/project_json/` の作品（Python/Rust が書いたもの）を読み、書き戻して同じ内容になることを確かめます。
-- **規則の単体テスト。** 分数の計算、編集の規則、検査の拒否（不正な作品の一覧）を個別に確かめます。
+- **規則の単体テスト。** 分数の計算、編集の規則、検査の拒否（不正な作品の一覧）、レイヤーの追加と削除、格子の変更、分割、PNG のチャンク（`test/structure.test.ts`）を個別に確かめます。
 - 生成スクリプトの再実行には、`pixel-cli` のビルドが要ります（`cargo build --release -p hyper-dot-cli`）。生成物は再実行で変わる可能性があるため、変えたときは差分を確認します。
 
 ## 5 表示の合成
 
-- 表示中のレイヤーを、保存形式の並び（先頭が一番下）の順に、直線アルファの source over で重ねます。
-- 出力は RGBA の 0〜255 の整数です。背景は透明黒です。
+- 表示の寸法（子セルを含む。`nativeResolution`）に、各レイヤーを最近傍で揃え、保存形式の並び（先頭が一番下）の順に重ねます。
+- 重ねる式は Rust の `alpha_composite::blend_over` と同じ整数計算です（浮動小数点を使わない）。出力は RGBA の 0〜255 の整数で、背景は透明黒です。
+- PNG（`toPng`）は、この合成の結果を使い、IHDR の直後に `dtEd`（解像度・パレット昇順・拡大率 1）を入れます。色数が 65,536 を超えるときは `dtEd` を入れません（CLI と同じ）。圧縮は行わず、圧縮なしの deflate ブロックで書きます（Rust の `stored_zlib` と同じ）。
 
 ## 6 配布
 
@@ -103,13 +116,14 @@
 
 ## 8 未実装と既知の制限
 
-- **未実装:** PNG 書き出し、格子の変更（`canvas resolution set`）、分割（`detail split`）、単独の細部の捨て（`detail discard`）、レイヤーの追加・削除・並べ替え。これらは作品の読込・保存と、画素の描画・消去で扱えます。
-- **性能:** 保持細部を使う描画は、セルごとにパッチを探します。8K の作品では、全域の描画・保存に時間がかかります（計測は未実施）。
+- **未実装:** レイヤーの名前変更（`layer rename`）・表示の切替（`layer visibility`）・並べ替え（`layer move`）・選択（`layer select`）、子セルの描画（`pixel paint --child`）・折りたたみ（細部の子セルを親へ戻す操作）、塗りつぶし（`pixel fill`）、`export render` の拡大（`--size`・`--resolution`）と非可逆・BMP・JPEG・GIF・WebP の書き出し、画像の取込（`import image`）。
+- **エラー種別名の対応:** Rust CLI の `invalid_region`・`last_layer`・`invalid_layer_name` は、JS では `usage` にまとめています（種別名の集合を増やさないため）。`canvas resolution set` の寸法超過は、Rust では `resource_limit`、JS の `setResolution` では `usage` です（`create` と同じ）。
+- **性能:** 保持細部を使う描画・書き出しは、セルごとにパッチを探すため遅いです。1024×1024 の作品で、`toJson` が約 0.9 秒、`toPng` が約 1.4 秒です（測定値）。8K の作品では数十秒以上を見込みます。主な時間は既存の `ResolutionField.render` で、合成の処理は透明な画素を飛ばしています。
 - **JSON の重複キー:** Rust Core は重複キーを拒否しますが、JS は `JSON.parse` の挙動に従い、後の値を採ります（未対応）。
 - **入力の上限:** 作品文字列の 256 MiB 上限は未実装です。
 
 ## 9 未決事項
 
 1. npm への公開の有無と、公開名（`@dot-editor/core` は仮）。
-2. 格子の変更・分割の操作を JS に入れるかどうか（入れる場合は、Rust の `canvas/edit.rs` の該当処理を同じ規則で移す）。
-3. PNG 書き出しを JS に入れるか（ブラウザでは `renderRgba` から作れる。Node.js の圧縮は依存が要る）。
+2. 8K の作品の描画・書き出しの速さ（`ResolutionField.render` の改善が必要か）。
+3. 残りの操作（レイヤーの名前変更・表示切替・並べ替え、子セルの描画・折りたたみ・塗りつぶし）を JS に入れるかどうか。
