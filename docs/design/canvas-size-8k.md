@@ -18,20 +18,20 @@ Python版（参照実装）も8Kに対応します。Rust版とPython版の定�
 
 | 項目 | 現在の値 | 場所 |
 | --- | --- | --- |
-| 辺の上限（Rust） | 4096 | `rust/crates/hyper-dot-core/src/raster.rs`（`MAX_DIMENSION`） |
-| 総画素数の上限（Rust） | 4,194,304（2048×2048相当） | 同（`MAX_PIXELS`） |
+| 辺の上限（Rust） | 8192 | `rust/crates/hyper-dot-core/src/raster.rs`（`MAX_DIMENSION`）。C2で変更済み |
+| 総画素数の上限（Rust） | 33,177,600（7680×4320相当） | 同（`MAX_PIXELS`）。C2で変更済み |
 | 辺・総画素数の判定 | `Raster::new` と `canvas.rs` の `child_resolution` が両方を検査 | `raster.rs`、`canvas.rs` |
-| 辺の上限（Python） | 4096 | `src/resolution_field.py`（`MAX_DIMENSION`）。`src/dot_art_png.py` にも同じ値 |
-| 総画素数の上限（Python） | 4,194,304 | 同（`MAX_PIXELS`） |
+| 辺の上限（Python） | 8192 | `src/resolution_field.py`（`MAX_DIMENSION`）。`src/dot_art_png.py` にも同じ値。C3で変更済み |
+| 総画素数の上限（Python） | 33,177,600 | 同（`MAX_PIXELS`）。C3で変更済み |
 | 保持細部のパッチ数 | 4096 | 両版（`MAX_TILES`） |
-| 保持細部の保存画素数 | 16,777,216（4096×4096相当） | 両版（`MAX_STORED_PIXELS`。Rustは`resolution_field.rs`） |
+| 保持細部の保存画素数 | 33,177,600（8K 1枚分） | 両版（`MAX_STORED_PIXELS`。Rustは`resolution_field.rs`）。C3で変更済み |
 | レイヤー数 | 256 | Rust `layered_canvas.rs`、Python `src/pixel_layers.py` |
 | 作業データの文字列上限 | 256 MiB | `rust/crates/hyper-dot-core/src/project_json_import.rs`（`parse_project`） |
 | 取込のファイル上限 | 64 MiB | `png_import.rs`（`MAX_PNG_FILE_BYTES`）、CLI契約の表 |
 | 取込・復号時の確保上限 | PNGの展開後 64 MiB（`MAX_PNG_DECODED_BYTES`）、BMP・JPEG・GIFは64 MiB（`image_import.rs`の`DECODE_ALLOCATION_LIMIT`）、WebPは64 MiB（`webp_codec.rs`の`DECODE_MEMORY_LIMIT`） | 各ファイル |
 | 取り消し履歴 | 50件（`HISTORY_LIMIT`）。コメントでは「全レイヤー状態」 | `src/pixel_layers.py` |
 
-上の値は、依頼文の値と一致することを確認しました。`docs/CLI契約.md` の取込の表（幅・高さ4096以下、総画素数4,194,304以下、入力64 MiB、復号後64 MiB）も、現在のコードに合わせた値です。
+上の値は、2026-12-18 時点のコード（C2・C3の完了後）で確認した値です。取込の上限も作品の上限と同じ定数を使うため、`docs/CLI契約.md` の取込の表（幅・高さ各8192以下、総画素数33,177,600以下）と一致します。
 
 ## 2 辺と総画素数の上限（固定値）
 

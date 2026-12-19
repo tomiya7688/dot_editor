@@ -56,6 +56,7 @@
 - [組み込みライブラリ（C ABI・Python・Unity・Godot）](design/library-embedding.md): Rust Coreを共有ライブラリとして公開する設計
 - [ブラウザ版（WebAssembly）](design/web-version.md): Rust版GUIをブラウザで動かす方式と、組み込みライブラリ hyper-dot-wasm の範囲
 - [JVM版（Kotlinライブラリ）](design/jvm-version.md): JNIなしで動く作品データ・描画・履歴の部品
+- [JavaScript版（npm 組み込みライブラリ）](design/js-version.md): JSだけで動く作品データの読み書き・描画・取り消しの部品。Rust の規則を移し、CLI との遷移の照合で確かめる
 - [タブレット・スマホ版](design/mobile-version.md): Android・iOS版の対象OS、作り方、初版の範囲
 
 ### 配布・品質・運用
