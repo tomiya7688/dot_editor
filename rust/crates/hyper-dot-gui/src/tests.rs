@@ -177,7 +177,7 @@ fn initial_open_states_follow_saved_file() {
 ///    戻り値: [テスト用のGuiApp]
 ///    エラー: [既定の解像度が作れなければパニックする（テストの失敗）]
 /// }
-fn test_app() -> GuiApp {
+pub(crate) fn test_app() -> GuiApp {
     let resolution = Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正");
     GuiApp {
         session: Session::new(resolution).expect("既定の作品は作れる"),
@@ -205,6 +205,7 @@ fn test_app() -> GuiApp {
         alt_fired: None,
         alt_targets: Vec::new(),
         menu: crate::menu_model::MenuState::default(),
+        launch: None,
     }
 }
 

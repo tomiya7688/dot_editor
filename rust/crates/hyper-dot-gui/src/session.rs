@@ -138,6 +138,27 @@ impl Session {
     }
 
     ///  {
+    ///    責務: [export_png_sized: 表示中の画像を指定の解像度のPNGとして書き出す]
+    ///    処理: [大きさの指定が無ければ export_png と同じ。あれば自然な解像度以上の大きさへ最近傍で拡大して、一時ファイル経由で置き換える]
+    ///    引数: [path: 書き出し先, size: 書き出す解像度（Noneは作品の大きさ）]
+    ///    戻り値: [書き出した画像の(幅, 高さ)。失敗は説明の文字列（既存のファイルは変えない）]
+    /// }
+    pub fn export_png_sized(
+        &self,
+        path: &Path,
+        size: Option<Resolution>,
+    ) -> Result<(u32, u32), String> {
+        let raster = match size {
+            Some(target) => self.canvas.composite_scaled(target),
+            None => self.canvas.composite(),
+        }
+        .map_err(|error| error.to_string())?;
+        let bytes = raster.to_png().map_err(|error| error.to_string())?;
+        write_atomically(path, &bytes)?;
+        Ok((raster.resolution().width(), raster.resolution().height()))
+    }
+
+    ///  {
     ///    責務: [load: JSON v2の作品をファイルから読み込み、新しいセッションを作る]
     ///    処理: [読込とJSON解釈が成功したときだけSessionを作る。失敗時は何も変えない]
     ///    引数: [path: 読込元のファイルパス]
@@ -334,7 +355,7 @@ impl Session {
 ///    引数: [path: 保存先のファイルパス, bytes: 書く内容]
 ///    戻り値: [成功はOk(())。失敗は説明の文字列]
 /// }
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let temp = temp_path_for(path);
     if let Err(error) = write_temp(&temp, bytes) {
         let _ = std::fs::remove_file(&temp);

@@ -6,13 +6,14 @@ use crate::GuiApp;
 
 ///  {
 ///    責務: [DiscardAction: 確認のあとに行う、未保存の変更を失う操作を表す]
-///    フィールド: [NewProject: 新規作品（今は作品のリセットも同じ仕組みで足せる）]
+///    フィールド: [NewProject: 新規作品（今は作品のリセットも同じ仕組みで足せる）, CloseWindow: 起動引数つきの起動で、書き出さずに窓を閉じる]
 ///    副作用: [なし]
 ///    エラー: [なし]
 /// }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiscardAction {
     NewProject,
+    CloseWindow,
 }
 
 ///  {
@@ -49,6 +50,41 @@ pub fn discard_allowed(choice: DiscardChoice, saved_ok: bool) -> bool {
         DiscardChoice::Save => saved_ok,
         DiscardChoice::Discard => true,
         DiscardChoice::Cancel => false,
+    }
+}
+
+///  {
+///    責務: [discard_question: 確認の窓の文言を決める]
+///    処理: [窓を閉じる確認は「保存せずに閉じますか」にする（書き出して終了の起動で、保存先を持たないため）。新規作品の確認は従来の文言にする]
+///    引数: [action: 確認の対象]
+///    戻り値: [文言]
+/// }
+pub fn discard_question(action: DiscardAction) -> String {
+    match action {
+        DiscardAction::NewProject => {
+            "保存されていない変更があります。新規作品の前に保存しますか？".to_owned()
+        }
+        DiscardAction::CloseWindow => "保存せずに閉じますか".to_owned(),
+    }
+}
+
+///  {
+///    責務: [discard_buttons: 確認の窓のボタンの表示名と選択を決める]
+///    処理: [新規作品は保存・破棄・キャンセルの3択。窓を閉じる確認は、はい（閉じる＝破棄して続ける）といいえ（閉じない＝キャンセル）の2択]
+///    引数: [action: 確認の対象]
+///    戻り値: [表示名と選択の並び。最後の項目が「続けない」の選択で、Escと初期の選択もこれ]
+/// }
+pub fn discard_buttons(action: DiscardAction) -> &'static [(&'static str, DiscardChoice)] {
+    match action {
+        DiscardAction::NewProject => &[
+            ("保存", DiscardChoice::Save),
+            ("破棄", DiscardChoice::Discard),
+            ("キャンセル", DiscardChoice::Cancel),
+        ],
+        DiscardAction::CloseWindow => &[
+            ("はい", DiscardChoice::Discard),
+            ("いいえ", DiscardChoice::Cancel),
+        ],
     }
 }
 
@@ -98,6 +134,7 @@ impl GuiApp {
                 }
                 Err(error) => self.message = format!("新規作品を作れません: {error}"),
             },
+            DiscardAction::CloseWindow => self.close_without_export(),
         }
     }
 
@@ -111,29 +148,24 @@ impl GuiApp {
         let Some(action) = self.discard_confirm else {
             return;
         };
-        let what = match action {
-            DiscardAction::NewProject => "新規作品",
-        };
         let mut choice = None;
         egui::Window::new("未保存の変更")
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "保存されていない変更があります。{what}の前に保存しますか？"
-                ));
-                ui.label("「破棄」を選ぶと、変更を捨てて続けます。");
+                ui.label(discard_question(action));
+                if action == DiscardAction::NewProject {
+                    ui.label("「破棄」を選ぶと、変更を捨てて続けます。");
+                }
                 ui.horizontal(|ui| {
-                    if ui.button("保存").clicked() {
-                        choice = Some(DiscardChoice::Save);
-                    }
-                    if ui.button("破棄").clicked() {
-                        choice = Some(DiscardChoice::Discard);
-                    }
-                    let cancel = ui.button("キャンセル");
-                    cancel.request_focus();
-                    if cancel.clicked() {
-                        choice = Some(DiscardChoice::Cancel);
+                    for (label, value) in discard_buttons(action) {
+                        let response = ui.button(*label);
+                        if *value == DiscardChoice::Cancel {
+                            response.request_focus();
+                        }
+                        if response.clicked() {
+                            choice = Some(*value);
+                        }
                     }
                 });
             });
@@ -143,5 +175,32 @@ impl GuiApp {
         if let Some(choice) = choice {
             self.apply_discard_choice(choice);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    ///  {
+    ///    責務: [close_confirm_is_yes_no: 窓を閉じる確認が「保存せずに閉じますか」のはい／いいえになることを確かめる]
+    ///    処理: [窓を閉じる確認の文言と、はい・いいえのボタンの組を取り出して比べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn close_confirm_is_yes_no() {
+        assert_eq!(
+            discard_question(DiscardAction::CloseWindow),
+            "保存せずに閉じますか"
+        );
+        assert_eq!(
+            discard_buttons(DiscardAction::CloseWindow),
+            &[
+                ("はい", DiscardChoice::Discard),
+                ("いいえ", DiscardChoice::Cancel)
+            ]
+        );
+        assert_eq!(discard_buttons(DiscardAction::NewProject).len(), 3);
     }
 }
