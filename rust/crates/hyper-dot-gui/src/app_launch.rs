@@ -105,13 +105,23 @@ fn file_label(path: &Path) -> String {
 
 ///  {
 ///    責務: [launch_startup: 起動引数から、開始前の確認を済ませた作品を作る]
-///    処理: [書き出し先の既存ファイルを確かめ、--open の対象を開く。どちらも開始前に行う]
+///    処理: [書き出し先の既存ファイルを確かめ、--open の対象を開く。--export-size が作品の大きさより小さければ誤りにする（拡大のみ）。どれも開始前に行う]
 ///    引数: [args: 解析済みの起動引数]
 ///    戻り値: [開いた作品。誤りは理由（呼び出し側が終了値2で終わる）]
 /// }
 pub fn launch_startup(args: &LaunchArgs) -> Result<Session, String> {
     check_export_target(args)?;
-    open_session(args)
+    let session = open_session(args)?;
+    if let Some((width, height)) = args.export_size
+        && (width < session.resolution().width() || height < session.resolution().height())
+    {
+        return Err(format!(
+            "--export-size は作品の大きさ（{}x{}）以上にしてください",
+            session.resolution().width(),
+            session.resolution().height()
+        ));
+    }
+    Ok(session)
 }
 
 impl GuiApp {
@@ -192,7 +202,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [finish_launch: 結果ファイルを書き、終了値を決めて、窓を閉じる準備をする]
-    ///    処理: [結果ファイルが指定されていれば一時ファイル経由で書く。書けなければstderrへ出す。終了値を置き場へ入れ、閉じてよいと記録する]
+    ///    処理: [結果ファイルが指定されていれば一時ファイル経由で書く。書けなければstderrへ出す（終了値は変えない。終了値は書き出しの結果で決まる）。終了値を置き場へ入れ、閉じてよいと記録する]
     ///    引数: [status: 終了の種類]
     ///    戻り値: [なし]
     /// }
@@ -200,16 +210,12 @@ impl GuiApp {
         let Some(launch) = self.launch.as_mut() else {
             return;
         };
-        let mut code = exit_code(&status);
         if let Some(path) = &launch.args.result
             && let Err(error) = write_result(path, &status)
         {
             eprintln!("結果ファイルを書けません: {error}");
-            if code == 0 {
-                code = 2;
-            }
         }
-        launch.exit.set(code);
+        launch.exit.set(exit_code(&status));
         launch.close_approved = true;
         launch.want_close = true;
     }
@@ -534,6 +540,43 @@ mod tests {
         assert_eq!(exit.get(), 3);
         let text = std::fs::read_to_string(dir.join("r.json")).unwrap();
         assert!(text.contains("\"cancelled\""), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    ///  {
+    ///    責務: [small_export_size_fails_at_startup: --export-size が作品より小さければ開始前の誤りになることを確かめる]
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn small_export_size_fails_at_startup() {
+        let dir = work_dir("small");
+        let image = dir.join("a.png");
+        write_png(&image, 4, 4);
+        let mut args = launch_for(&image);
+        args.export = Some(dir.join("o.png"));
+        args.export_size = Some((2, 2));
+        assert!(launch_startup(&args).is_err_and(|m| m.contains("--export-size")));
+        args.export_size = Some((8, 4));
+        assert!(launch_startup(&args).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    ///  {
+    ///    責務: [result_write_failure_keeps_exit_zero: 結果ファイルが書けなくても、書き出して終了の終了値は0のままであることを確かめる]
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn result_write_failure_keeps_exit_zero() {
+        let dir = work_dir("result-fail");
+        let image = dir.join("a.png");
+        write_png(&image, 4, 2);
+        let mut args = launch_for(&image);
+        args.export = Some(dir.join("o.png"));
+        args.result = Some(dir.join("none").join("r.json"));
+        let (mut app, exit) = launch_app(args);
+        app.export_and_quit();
+        assert!(dir.join("o.png").exists());
+        assert_eq!(exit.get(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
