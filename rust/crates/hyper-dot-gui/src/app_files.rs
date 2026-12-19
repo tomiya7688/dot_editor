@@ -7,7 +7,6 @@ use hyper_dot_core::resolution::Resolution;
 
 use crate::CELL_PIXELS;
 use crate::GuiApp;
-use crate::session::Session;
 
 impl GuiApp {
     ///  {
@@ -17,7 +16,9 @@ impl GuiApp {
     ///    戻り値: [保存できたら真。結果はmessageへ入る]
     /// }
     pub(super) fn save(&mut self) -> bool {
-        let result = self.session.save(Path::new(&self.path));
+        let result = self
+            .works
+            .save_work(&mut self.session, Path::new(&self.path));
         let ok = result.is_ok();
         self.message = match result {
             Ok(()) => format!("保存しました: {}", self.shown_path()),
@@ -60,7 +61,7 @@ impl GuiApp {
     ///    戻り値: [なし。結果はmessageへ入る]
     /// }
     pub(super) fn load(&mut self) {
-        match Session::load(Path::new(&self.path)) {
+        match self.works.load_work(Path::new(&self.path)) {
             Ok(session) => {
                 self.session = session;
                 self.message = format!("読み込みました: {}", self.shown_path());

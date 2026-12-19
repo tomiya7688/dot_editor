@@ -1,4 +1,9 @@
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
 use eframe::egui::{self, Color32};
+use hyper_dot_core::palette_store::{PaletteStoreError, SavedPalette};
 use hyper_dot_core::resolution::Resolution;
 use hyper_dot_core::ui_prefs::{self, GroupsOpen};
 
@@ -6,6 +11,7 @@ use crate::alt_keys::{self, ALT_KEY_TABLE};
 use crate::app_discard::{DiscardAction, DiscardChoice, discard_allowed, needs_confirm};
 use crate::app_settings::{current_color_label, group_summary, initial_groups_open};
 use crate::default_palette::DEFAULT_PALETTE;
+use crate::file_store::{DesktopStore, PaletteStore, WorkStore};
 use crate::session::Session;
 use crate::{
     DEFAULT_SIZE, GuiApp, PaletteConfirm, RUST_ALT_TARGETS, WINDOW_INNER_SIZE,
@@ -191,6 +197,8 @@ fn test_app() -> GuiApp {
         palette: DEFAULT_PALETTE.to_vec(),
         palette_name: None,
         saved_palettes: Vec::new(),
+        works: Box::new(DesktopStore),
+        palettes: Box::new(DesktopStore),
         palette_file: None,
         palette_name_input: String::new(),
         palette_choice: 0,
@@ -435,5 +443,257 @@ fn import_image_adds_top_layer() {
         other.message.contains("読み込めません"),
         "{}",
         other.message
+    );
+}
+
+///  {
+///    責務: [FakeWorks: 作品の差し替え口の試験用実装。保存を呼ばれた保存先を記録し、失敗を指定できる]
+///    フィールド: [
+///   saved: 保存を呼ばれた保存先の記録（テストと共有する）,
+///   fail: 読み書きを失敗させる理由（Noneなら成功する）
+///   ]
+/// }
+struct FakeWorks {
+    saved: Rc<RefCell<Vec<PathBuf>>>,
+    fail: Option<String>,
+}
+
+impl WorkStore for FakeWorks {
+    ///  {
+    ///    責務: [load_work: 失敗が指定されていれば失敗し、無ければ既定の大きさの新しい作品を返す]
+    ///    処理: [failがSomeならErr、Noneなら既定の解像度でSessionを作る]
+    ///    引数: [_path: 読込元（試験用では使わない）]
+    ///    戻り値: [作品、または失敗の説明]
+    /// }
+    fn load_work(&self, _path: &Path) -> Result<Session, String> {
+        match &self.fail {
+            Some(error) => Err(error.clone()),
+            None => {
+                Session::new(Resolution::new(DEFAULT_SIZE, DEFAULT_SIZE).expect("既定の解像度は正"))
+            }
+        }
+    }
+
+    ///  {
+    ///    責務: [save_work: 保存先を記録し、失敗が指定されていれば失敗する]
+    ///    処理: [pathを記録してからfailを見る。作品（session）は変えない]
+    ///    引数: [_session: 保存する作品（試験用では使わない）, path: 保存先]
+    ///    戻り値: [成功はOk(())、指定された失敗は説明の文字列]
+    /// }
+    fn save_work(&self, _session: &mut Session, path: &Path) -> Result<(), String> {
+        self.saved.borrow_mut().push(path.to_path_buf());
+        match &self.fail {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+}
+
+///  {
+///    責務: [FakePalettes: パレットの差し替え口の試験用実装。メモリ上の一覧で保存・削除の規則を真似する]
+///    フィールド: [items: 保存済みパレットの一覧（テストと共有する）]
+/// }
+struct FakePalettes {
+    items: Rc<RefCell<Vec<SavedPalette>>>,
+}
+
+impl PaletteStore for FakePalettes {
+    ///  {
+    ///    責務: [load_palettes: メモリ上の一覧を返す]
+    ///    処理: [一覧を複製して返す]
+    ///    引数: [_path: 保存先（試験用では使わない）]
+    ///    戻り値: [保存済みパレットの一覧]
+    /// }
+    fn load_palettes(&self, _path: &Path) -> Result<Vec<SavedPalette>, PaletteStoreError> {
+        Ok(self.items.borrow().clone())
+    }
+
+    ///  {
+    ///    責務: [save_palette: 同名がなければ追加し、同名があれば置き換えを求められた時だけ置き換える]
+    ///    処理: [同名を探し、無ければ追加、あってreplaceが偽ならNameExists、真なら置き換える]
+    ///    引数: [_path: 保存先, name: 名前, colors: 色の並び, replace: 同名を置き換えるなら真]
+    ///    戻り値: [成功は Ok(())、同名の拒否は NameExists]
+    /// }
+    fn save_palette(
+        &self,
+        _path: &Path,
+        name: &str,
+        colors: &[[u8; 3]],
+        replace: bool,
+    ) -> Result<(), PaletteStoreError> {
+        let mut items = self.items.borrow_mut();
+        let saved = SavedPalette {
+            name: name.to_owned(),
+            colors: colors.to_vec(),
+        };
+        match items.iter().position(|item| item.name == name) {
+            Some(index) if replace => {
+                items[index] = saved;
+                Ok(())
+            }
+            Some(_) => Err(PaletteStoreError::NameExists(name.to_owned())),
+            None => {
+                items.push(saved);
+                Ok(())
+            }
+        }
+    }
+
+    ///  {
+    ///    責務: [delete_palette: 同名の1件を一覧から消す]
+    ///    処理: [同名を除き、消えた数が0ならNotFoundにする]
+    ///    引数: [_path: 保存先, name: 消すパレットの名前]
+    ///    戻り値: [成功は Ok(())、無ければ NotFound]
+    /// }
+    fn delete_palette(&self, _path: &Path, name: &str) -> Result<(), PaletteStoreError> {
+        let mut items = self.items.borrow_mut();
+        let before = items.len();
+        items.retain(|item| item.name != name);
+        if items.len() == before {
+            Err(PaletteStoreError::NotFound(name.to_owned()))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+///  {
+///    責務: [save_goes_through_work_store: 保存が作品の差し替え口へ保存先を渡すことを確かめる]
+///    処理: [記録つきの試験用実装を入れて保存し、保存先の記録と案内の文を調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn save_goes_through_work_store() {
+    let saved = Rc::new(RefCell::new(Vec::new()));
+    let mut app = test_app();
+    app.works = Box::new(FakeWorks {
+        saved: Rc::clone(&saved),
+        fail: None,
+    });
+    app.path = "art.json".to_owned();
+    assert!(app.save());
+    assert_eq!(saved.borrow().as_slice(), [PathBuf::from("art.json")]);
+    assert!(app.message.starts_with("保存しました"), "{}", app.message);
+}
+
+///  {
+///    責務: [save_failure_through_work_store_keeps_work_dirty: 差し替え口が失敗したら作品は未保存のまま残ることを確かめる]
+///    処理: [描画して未保存にし、失敗する試験用実装で保存して、未保存と案内の文を調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn save_failure_through_work_store_keeps_work_dirty() {
+    let mut app = test_app();
+    app.works = Box::new(FakeWorks {
+        saved: Rc::new(RefCell::new(Vec::new())),
+        fail: Some("書けません".to_owned()),
+    });
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    assert!(!app.save());
+    assert!(app.session.is_dirty());
+    assert!(app.message.contains("保存できません"), "{}", app.message);
+}
+
+///  {
+///    責務: [load_through_work_store_replaces_or_keeps: 読込は成功時だけ作品を置き換え、失敗時は作品を変えないことを確かめる]
+///    処理: [成功する試験用実装で読み、未保存が消えることを見る。失敗する実装で読み、未保存が残ることを見る]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn load_through_work_store_replaces_or_keeps() {
+    let mut app = test_app();
+    app.works = Box::new(FakeWorks {
+        saved: Rc::new(RefCell::new(Vec::new())),
+        fail: None,
+    });
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.load();
+    assert!(!app.session.is_dirty(), "{}", app.message);
+    assert!(app.message.starts_with("読み込みました"), "{}", app.message);
+
+    app.works = Box::new(FakeWorks {
+        saved: Rc::new(RefCell::new(Vec::new())),
+        fail: Some("壊れています".to_owned()),
+    });
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.load();
+    assert!(app.session.is_dirty());
+    assert!(app.message.contains("読み込めません"), "{}", app.message);
+}
+
+///  {
+///    責務: [palettes_load_through_palette_store: パレットの読込が差し替え口の一覧を映すことを確かめる]
+///    処理: [1件入った試験用実装を入れて一覧を読み直し、名前が映ることを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn palettes_load_through_palette_store() {
+    let items = Rc::new(RefCell::new(vec![SavedPalette {
+        name: "mine".to_owned(),
+        colors: vec![[1, 2, 3]],
+    }]));
+    let mut app = test_app();
+    app.palettes = Box::new(FakePalettes {
+        items: Rc::clone(&items),
+    });
+    app.palette_file = Some(PathBuf::from("palettes.json"));
+    assert!(app.reload_saved_palettes().is_ok());
+    assert_eq!(app.saved_palettes.len(), 1);
+    assert_eq!(app.saved_palettes[0].name, "mine");
+}
+
+///  {
+///    責務: [palette_save_conflict_asks_through_store: 同名の保存は差し替え口の拒否を受けて上書きの確認に入ることを確かめる]
+///    処理: [同名が入った試験用実装に同名で保存し、確認待ちの種類と一覧が変わらないことを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn palette_save_conflict_asks_through_store() {
+    let items = Rc::new(RefCell::new(vec![SavedPalette {
+        name: "mine".to_owned(),
+        colors: vec![[1, 2, 3]],
+    }]));
+    let mut app = test_app();
+    app.palettes = Box::new(FakePalettes {
+        items: Rc::clone(&items),
+    });
+    app.palette_file = Some(PathBuf::from("palettes.json"));
+    app.palette_name_input = "mine".to_owned();
+    app.save_palette(false);
+    assert!(matches!(
+        &app.palette_confirm,
+        PaletteConfirm::Overwrite(name) if name == "mine"
+    ));
+    assert_eq!(items.borrow().len(), 1);
+}
+
+///  {
+///    責務: [palette_save_and_delete_go_through_store: 保存と削除が差し替え口を通ることを確かめる]
+///    処理: [空の試験用実装に保存して1件になることを見て、削除して空に戻ることを見る]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn palette_save_and_delete_go_through_store() {
+    let items = Rc::new(RefCell::new(Vec::new()));
+    let mut app = test_app();
+    app.palettes = Box::new(FakePalettes {
+        items: Rc::clone(&items),
+    });
+    app.palette_file = Some(PathBuf::from("palettes.json"));
+    app.palette_name_input = "new".to_owned();
+    app.save_palette(false);
+    assert_eq!(items.borrow().len(), 1, "{}", app.message);
+    app.delete_saved_palette("new");
+    assert!(items.borrow().is_empty());
+    assert!(
+        app.message.starts_with("パレットを削除しました"),
+        "{}",
+        app.message
     );
 }
