@@ -58,11 +58,29 @@ namespace HyperDot
 
         // {
         //   責務: [Encode: 行優先のRGBA画素列をPNG（RGBA 8ビット・フィルタ0）のバイト列にする]
+        //   引数: [pixels: 行優先の画素列, width/height: 寸法]
+        //   戻り値: [PNGのバイト列]
         //   エラー: [ArgumentException（寸法と画素数が合わない）]
         // }
         public static byte[] Encode(Rgba[] pixels, int width, int height)
         {
+            return Encode(pixels, width, height, null, null);
+        }
+
+        // {
+        //   責務: [Encode: RGBA 8ビットのPNGを書き、IHDRの直後に任意の補助チャンクを1つ置く（完成絵形式のdtEd用）]
+        //   処理: [
+        //     1: 寸法と画素数を検査する
+        //     2: IHDR・（指定があれば）補助チャンク・IDAT・IENDの順に書く
+        //   ]
+        //   引数: [pixels: 行優先の画素列, width/height: 寸法, extraType: 補助チャンクの種別4文字（nullなら無し）, extraBody: 補助チャンクの本体]
+        //   戻り値: [PNGのバイト列]
+        //   エラー: [ArgumentException（寸法と画素数が合わない・種別が4文字でない）]
+        // }
+        public static byte[] Encode(Rgba[] pixels, int width, int height, string extraType, byte[] extraBody)
+        {
             if (width < 1 || height < 1 || pixels.Length != width * height) throw new ArgumentException("pixel count does not match size");
+            if (extraType != null && (extraType.Length != 4 || extraBody == null)) throw new ArgumentException("chunk type must be 4 characters and body must be given");
             var raw = new byte[(width * 4 + 1) * height];
             int p = 0;
             for (int y = 0; y < height; y++)
@@ -90,6 +108,8 @@ namespace HyperDot
                 ihdr[4] = (byte)(height >> 24); ihdr[5] = (byte)(height >> 16); ihdr[6] = (byte)(height >> 8); ihdr[7] = (byte)height;
                 ihdr[8] = 8; ihdr[9] = 6;
                 Chunk(o, "IHDR", ihdr);
+                // 補助チャンクはIHDRの直後に置く（dtEdの位置の規則）
+                if (extraType != null) Chunk(o, extraType, extraBody);
                 Chunk(o, "IDAT", z);
                 Chunk(o, "IEND", new byte[0]);
                 return o.ToArray();
