@@ -1,6 +1,6 @@
 # 起動引数で画像を開き、PNGへ書き出して終了する詳細設計（未実装）
 
-> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 設計案。最終確認日: 2026-12-18
+> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 設計案。最終確認日: 2026-12-19
 
 対象: [Issue #149](https://github.com/tomiya7688/dot_editor/issues/149)（親）。子: [#249](https://github.com/tomiya7688/dot_editor/issues/249)（Python版）、[#250](https://github.com/tomiya7688/dot_editor/issues/250)（Rust版）、[#251](https://github.com/tomiya7688/dot_editor/issues/251)（READMEと両版の確認）。正本の契約は[CLI契約](../CLI契約.md)。状態: 設計案。確認した範囲は、Python版の`src/dot_editor.py`の起動処理（`--smoke-test`のみ）と、Rust版GUIの`main.rs`（起動引数の解析なし）、CLI契約の`import image`と書き出しの節。
 
@@ -41,6 +41,8 @@ pixel-cli-gui --open sprite.png --export sprite_out.png --result result.json
 
 - `--open`が無い場合、`--export`・`--export-size`・`--overwrite`・`--result`は使えません（使うと、引数の誤りとして終了します）。
 - 引数の値は、`--canvas`・`--export-size`で正の整数、8K（8192×8192・33,177,600画素）以下、メモリ上限の範囲内です（[8Kの設計](canvas-size-8k.md)の上限をそのまま使います）。
+- `--canvas`は画像を開くときだけ使います。作品JSONと一緒に指定した場合は無視します（誤りにしない。Rust版と同じ）。
+- `--export-size N`（正方形）は、CLIの`export --size N`と同じく、作品の大きさ（幅と高さの大きい方）以上に限ります。小さい場合は開始前に終了値2で終了します。`--export-size W H`は、CLIの`--resolution W H`と同じく縮小もできます。
 
 ### 終了値と結果ファイル
 

@@ -73,7 +73,6 @@ class ParseTests(unittest.TestCase):
             ["--open", "a.png", "--canvas", "1", "2", "3"],
             ["--open", "a.png", "--canvas", "8193"],
             ["--open", "a.png", "--canvas", "8192", "8192"],
-            ["--open", "a.json", "--canvas", "8"],
             ["--open", "a.png", "--export-size", "8"],
             ["--open", "a.png", "--overwrite"],
             ["--open", "a.png", "--export", "o.jpg"],
@@ -83,6 +82,58 @@ class ParseTests(unittest.TestCase):
         for argv in bad:
             with self.subTest(argv=argv), self.assertRaises(LaunchArgsError):
                 parse_launch_args(argv)
+
+    # {
+    #   責務: [test_export_size_square_flag: --export-sizeのNとW Hの違い（正方形の指定か）を解析結果で確認する]
+    #   処理: [N・W Hを解析し、export_size_is_squareを比べる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし]
+    # }
+    def test_export_size_square_flag(self):
+        square = parse_launch_args(["--open", "a.png", "--export", "o.png", "--export-size", "8"])
+        self.assertTrue(square.export_size_is_square)
+        rect = parse_launch_args(
+            ["--open", "a.png", "--export", "o.png", "--export-size", "8", "6"]
+        )
+        self.assertFalse(rect.export_size_is_square)
+
+    # {
+    #   責務: [test_canvas_ignored_for_project: 作品JSONと--canvasを一緒に指定しても、--canvasは無視されることを確認する]
+    #   処理: [作品JSONを--canvas 8付きで解析して読み、作品の大きさが保存どおりであることを調べる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし]
+    # }
+    def test_canvas_ignored_for_project(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder) / "w.json"
+            PixelCommandAPI(LayeredPixelCanvas(3, 3)).save(project)
+            args = parse_launch_args(["--open", str(project), "--canvas", "8"])
+            self.assertEqual(launch_args.load_launch_backend(args, 10**6).resolution, (3, 3))
+
+    # {
+    #   責務: [test_export_size_square_not_below_canvas: 正方形のN--export-sizeが作品より小さければ開始前に誤りにすることを確認する]
+    #   処理: [4x2の画像で、N=2は誤り、N=4は通り、W H=2 2は通る（CLIの--resolutionと同じく縮小可）ことを調べる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし]
+    # }
+    def test_export_size_square_not_below_canvas(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "a.png"
+            Image.new("RGBA", (4, 2), (255, 0, 0, 255)).save(source)
+            target = str(Path(folder) / "o.png")
+            small = launch_args.LaunchArgs(
+                str(source), export_path=target, export_size=(2, 2), export_size_is_square=True
+            )
+            with self.assertRaises(LaunchArgsError):
+                launch_args.load_launch_backend(small, 10**6)
+            same = launch_args.LaunchArgs(
+                str(source), export_path=target, export_size=(4, 4), export_size_is_square=True
+            )
+            self.assertEqual(launch_args.load_launch_backend(same, 10**6).resolution, (4, 2))
+            rect = launch_args.LaunchArgs(
+                str(source), export_path=target, export_size=(2, 2), export_size_is_square=False
+            )
+            self.assertEqual(launch_args.load_launch_backend(rect, 10**6).resolution, (4, 2))
 
     # {
     #   責務: [test_find_result_path: 誤った引数でも--resultの値を探せることを確認する]

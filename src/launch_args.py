@@ -41,6 +41,7 @@ class LaunchArgsError(ValueError):
 #     canvas: 画像を開くときの作品の大きさ（幅, 高さ）。省略時はNone
 #     export_path: 書き出し先のPNG。省略時はNone
 #     export_size: 書き出しの解像度（幅, 高さ）。省略時はNone
+#     export_size_is_square: --export-sizeがNの指定（正方形）か。W Hの指定ならFalse
 #     overwrite: 書き出し先の上書きを許すか
 #     result_path: 結果ファイルのパス。省略時はNone
 #   ]
@@ -51,6 +52,7 @@ class LaunchArgs:
     canvas: tuple[int, int] | None = None
     export_path: str | None = None
     export_size: tuple[int, int] | None = None
+    export_size_is_square: bool = False
     overwrite: bool = False
     result_path: str | None = None
 
@@ -79,7 +81,7 @@ def _parse_size(option, values):
 #   責務: [parse_launch_args: 起動引数を解析し、組合せの誤りを検出する（純粋な関数）]
 #   処理: [
 #     1: 引数を名前ごとに集め、不明な引数・重複・値の不足を拒否する
-#     2: --openが無い場合の他の引数、画像以外での--canvas、--export無しの--overwriteや--export-sizeを拒否する
+#     2: --openが無い場合の他の引数、--export無しの--overwriteや--export-sizeを拒否する（--canvasは作品JSONでは無視する）
 #     3: --open・--exportの拡張子を確かめる
 #   ]
 #   引数: [argv: プログラム名を除いた引数のリスト]
@@ -115,13 +117,12 @@ def parse_launch_args(argv):
     suffix = Path(open_path).suffix.lower()
     if suffix != PROJECT_SUFFIX and suffix not in IMAGE_SUFFIXES:
         raise LaunchArgsError(f"--openの形式に対応していません: {open_path}")
-    if "--canvas" in found and suffix == PROJECT_SUFFIX:
-        raise LaunchArgsError("--canvasは画像を開くときだけ使えます")
     if "--export" not in found and ("--export-size" in found or "--overwrite" in found):
         raise LaunchArgsError("--export-sizeと--overwriteは--exportと一緒に指定してください")
     export_path = found["--export"][0] if "--export" in found else None
     if export_path is not None and Path(export_path).suffix.lower() != ".png":
         raise LaunchArgsError(f"--exportはPNG（.png）を指定してください: {export_path}")
+    export_size_values = found.get("--export-size", [])
     return LaunchArgs(
         open_path=open_path,
         canvas=_parse_size("--canvas", found["--canvas"]) if "--canvas" in found else None,
@@ -131,6 +132,7 @@ def parse_launch_args(argv):
             if "--export-size" in found
             else None
         ),
+        export_size_is_square=len(export_size_values) == 1,
         overwrite="--overwrite" in found,
         result_path=found["--result"][0] if "--result" in found else None,
     )
@@ -261,10 +263,26 @@ def load_project_backend(path, max_pixels):
 
 
 # {
+#   責務: [check_export_size: 正方形のN指定の--export-sizeが作品より小さければ誤りにする（CLIの--sizeと同じ規則）]
+#   処理: [args.export_size_is_squareがTrueのときだけ、Nが作品の幅と高さの大きい方以上か確かめる]
+#   引数: [args: 解析済みのLaunchArgs, resolution: 読み込んだ作品の大きさ（幅, 高さ）]
+#   戻り値: [なし。小さければLaunchArgsErrorを送出する]
+# }
+def check_export_size(args, resolution):
+    if args.export_size is None or not args.export_size_is_square:
+        return
+    if args.export_size[0] < max(resolution):
+        raise LaunchArgsError(
+            f"--export-sizeは作品の大きさ（{max(resolution)}）以上にしてください: {args.export_size[0]}"
+        )
+
+
+# {
 #   責務: [load_launch_backend: --openの対象（作品JSONまたは画像）から作品を作る]
 #   処理: [
 #     1: JSONは既存の読込（load_project_backend）で読む
 #     2: 画像は--canvasまたは画像の大きさの作品を作り、既存のimport_imageで最上位のレイヤーへ取り込む
+#     3: 書き出しの解像度（N指定）が作品より小さくないか確かめる（check_export_size）
 #   ]
 #   引数: [args: 解析済みのLaunchArgs, max_pixels: 合計画素数の上限]
 #   戻り値: [LayeredPixelCanvas。読めない場合はLaunchArgsErrorで理由を通知する]
@@ -275,18 +293,9 @@ def load_launch_backend(args, max_pixels):
         raise LaunchArgsError(f"開く対象が見つかりません: {args.open_path}")
     try:
         if path.suffix.lower() == PROJECT_SUFFIX:
-            return load_project_backend(path, max_pixels)
-        size = args.canvas
-        if size is None:
-            with Image.open(path) as image:
-                size = image.size
-        width, height = size
-        if width > MAX_DIMENSION or height > MAX_DIMENSION or width * height > MAX_PIXELS:
-            raise LaunchArgsError(f"作品の大きさが上限（8K）を超えています: {width}x{height}")
-        check_pixel_budget(width * height, max_pixels)
-        backend = LayeredPixelCanvas(width, height, max_pixels=max_pixels)
-        PixelCommandAPI(backend).import_image(path)
-        return backend
+            backend = load_project_backend(path, max_pixels)
+        else:
+            backend = _load_image_backend(path, args.canvas, max_pixels)
     except LaunchArgsError:
         raise
     except (
@@ -298,3 +307,25 @@ def load_launch_backend(args, max_pixels):
         Image.DecompressionBombError,
     ) as error:
         raise LaunchArgsError(f"開く対象を読み込めません: {error}") from error
+    check_export_size(args, backend.resolution)
+    return backend
+
+
+# {
+#   責務: [_load_image_backend: 画像を--canvas（無ければ画像の大きさ）の作品へ最上位のレイヤーとして取り込む]
+#   処理: [大きさの上限と画素予算を確かめ、空の作品を作り、既存のimport_imageで取り込む]
+#   引数: [path: 画像のパス, canvas: --canvasの大きさ（幅, 高さ）またはNone, max_pixels: 合計画素数の上限]
+#   戻り値: [LayeredPixelCanvas。上限を超えればLaunchArgsErrorを送出する]
+# }
+def _load_image_backend(path, canvas, max_pixels):
+    size = canvas
+    if size is None:
+        with Image.open(path) as image:
+            size = image.size
+    width, height = size
+    if width > MAX_DIMENSION or height > MAX_DIMENSION or width * height > MAX_PIXELS:
+        raise LaunchArgsError(f"作品の大きさが上限（8K）を超えています: {width}x{height}")
+    check_pixel_budget(width * height, max_pixels)
+    backend = LayeredPixelCanvas(width, height, max_pixels=max_pixels)
+    PixelCommandAPI(backend).import_image(path)
+    return backend
