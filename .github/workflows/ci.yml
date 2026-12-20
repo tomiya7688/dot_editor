@@ -121,6 +121,8 @@ jobs:
 
       - name: Verify bidirectional project JSON compatibility
         run: python scripts/test_rust_json_compat.py
+      - name: Verify Rust image import matches Python import
+        run: python scripts/test_rust_import_compat.py
       - name: Verify bidirectional layered project JSON compatibility
         run: python scripts/test_rust_layered_json_compat.py
       - name: Verify the Rust CLI against the Python reference
