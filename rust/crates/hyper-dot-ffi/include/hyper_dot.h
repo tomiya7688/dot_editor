@@ -49,6 +49,20 @@ int32_t hd_doc_fill(HdDoc *doc, uint32_t x, uint32_t y,
                     uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 int32_t hd_doc_set_resolution(HdDoc *doc, uint32_t width, uint32_t height);
 
+/* 上限（辺8192・総画素33,177,600）つきの解像度変更、2倍、半分。戻り値は編集と同じ。 */
+int32_t hd_doc_resize(HdDoc *doc, uint32_t width, uint32_t height);
+int32_t hd_doc_upscale(HdDoc *doc);
+int32_t hd_doc_halve(HdDoc *doc);
+
+/* 画像（PNG/WebP/BMP/JPEG/GIF）を新しいレイヤーとして取り込む。1=追加, 負=エラー。 */
+int32_t hd_doc_import_image(HdDoc *doc, const uint8_t *data, size_t len);
+
+/* 比率プリセット（1:1,16:9,9:16,3:2,2:3）。name は静的文字列（解放不要）。size は 0=成功, -1=NULL, -2=未知。 */
+uint32_t hd_ratio_preset_count(void);
+const char *hd_ratio_preset_name(uint32_t index);
+int32_t hd_ratio_preset_size(const char *name, uint32_t *out_width, uint32_t *out_height);
+HdDoc *hd_doc_new_ratio(const char *name);
+
 /* 合成結果を RGBA8 で out へ書く。cap は 幅*高さ*4 以上。0=成功, 負=エラー。 */
 int32_t hd_doc_render_rgba(const HdDoc *doc, uint8_t *out, size_t cap);
 
@@ -56,6 +70,8 @@ int32_t hd_doc_render_rgba(const HdDoc *doc, uint8_t *out, size_t cap);
 HdDoc *hd_doc_from_json(const uint8_t *data, size_t len);
 HdBuffer hd_doc_to_json(const HdDoc *doc);
 HdBuffer hd_doc_to_png(const HdDoc *doc);
+/* dtEd チャンク付き完成絵PNG。scale は 1..1024、author は NULL 可。 */
+HdBuffer hd_doc_to_png_dot_art(const HdDoc *doc, uint32_t scale, const char *author);
 void hd_buffer_free(HdBuffer buf);
 
 #ifdef __cplusplus
