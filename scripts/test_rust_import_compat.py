@@ -1,4 +1,5 @@
 """Rust版 `import image` が Python版 `import_image` と同じ画素になることを確かめる。"""
+
 from __future__ import annotations
 
 from pathlib import Path
