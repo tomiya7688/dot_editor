@@ -1,10 +1,11 @@
 //! 利用者のパレット（名前付きの色の並び）を、設定フォルダのJSONとして保存・読込・削除する。
 //! 形式と制限は docs/design/gui-usability.md の「2 パレットの保存」に従い、Python版 `src/palette_store.py` と同じ規則にする。
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -24,6 +25,11 @@ pub const MAX_PALETTES: usize = 50;
 pub const MAX_NAME_CHARS: usize = 40;
 /// 1パレットの色数の上限。
 pub const MAX_COLORS: usize = 64;
+
+/// ロック取得を待つ既定の最長時間（5秒）。Python版と同じ値にする。
+pub const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+/// ロックを試す間隔。
+const LOCK_POLL: Duration = Duration::from_millis(10);
 
 /// RGBの3成分の色。
 pub type Rgb = [u8; 3];
@@ -58,7 +64,8 @@ pub struct SavedPalette {
 ///     NameExists: 同じ名前のパレットがある（名前）,
 ///     Limit: 件数またはサイズの上限を超える（説明の文）,
 ///     NotFound: 指定の名前のパレットが無い（名前）,
-///     Io: 読み書きに失敗した（説明の文）
+///     Io: 読み書きに失敗した（説明の文）,
+///     Busy: 別のプロセスが更新中で、期限までロックを取れなかった（説明の文。ファイルは変えていない）
 ///   ]
 ///   副作用: [なし]
 ///   エラー: [なし（この列挙体自体が失敗を表す）]
@@ -73,6 +80,7 @@ pub enum PaletteStoreError {
     Limit(String),
     NotFound(String),
     Io(String),
+    Busy(String),
 }
 
 impl std::fmt::Display for PaletteStoreError {
@@ -99,7 +107,9 @@ impl std::fmt::Display for PaletteStoreError {
             }
             Self::UnsupportedVersion(version) => write!(formatter, "未知の版です: {version}"),
             Self::NameExists(name) => write!(formatter, "同じ名前のパレットがあります: {name}"),
-            Self::Limit(detail) | Self::Io(detail) => write!(formatter, "{detail}"),
+            Self::Limit(detail) | Self::Io(detail) | Self::Busy(detail) => {
+                write!(formatter, "{detail}")
+            }
             Self::NotFound(name) => write!(formatter, "パレットが見つかりません: {name}"),
         }
     }
@@ -335,12 +345,8 @@ pub fn load_palettes(path: &Path) -> Result<Vec<SavedPalette>, PaletteStoreError
 }
 
 /// {
-///   責務: [save_palette: 名前付きパレットを保存する。同名は置き換えを明示された時だけ置き換える]
-///   処理: [
-///     1: 名前と色を検証し、既存のファイルを読む（壊れていれば何も書かずに失敗する）
-///     2: 同名があれば、replaceが偽ならNameExistsにし、真なら置き換える。無ければ50件の上限を確かめて追加する
-///     3: 原子的に書き込む
-///   ]
+///   責務: [save_palette: 名前付きでパレットを保存する（既定の待ち時間でロックを取る）]
+///   処理: [save_palette_with_timeout を LOCK_TIMEOUT で呼ぶ]
 ///   引数: [
 ///     path: 保存先のパレットファイル,
 ///     name: パレットの名前,
@@ -355,21 +361,66 @@ pub fn save_palette(
     colors: &[Rgb],
     replace: bool,
 ) -> Result<(), PaletteStoreError> {
+    save_palette_with_timeout(path, name, colors, replace, LOCK_TIMEOUT)
+}
+
+/// {
+///   責務: [save_palette_with_timeout: プロセス間で排他して、パレットを1件保存または置き換える]
+///   処理: [
+///     1: 名前と色を検証する
+///     2: 同じフォルダのロックファイルを期限まで待って取る（取れなければBusyで、何も書かない）
+///     3: ロック下でファイルを読み直す（壊れていれば何も書かずに失敗する）
+///     4: 同名があれば、replaceが偽ならNameExistsにし、真なら置き換える。無ければ50件の上限を確かめて追加する
+///     5: 原子的に書き込み、ロックを手放す
+///   ]
+///   引数: [
+///     path: 保存先のパレットファイル,
+///     name: パレットの名前,
+///     colors: RGBの色の並び,
+///     replace: 同名のパレットを置き換えるなら真,
+///     timeout: ロックを待つ最長時間
+///   ]
+///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
+/// }
+pub fn save_palette_with_timeout(
+    path: &Path,
+    name: &str,
+    colors: &[Rgb],
+    replace: bool,
+    timeout: Duration,
+) -> Result<(), PaletteStoreError> {
+    let _lock = PaletteLock::acquire(path, timeout)?;
     let mut palettes = load_palettes(path)?;
     upsert_palette(&mut palettes, name, colors, replace)?;
     write_palettes(path, &palettes)
 }
 
 /// {
-///   責務: [delete_palette: 名前の一致する保存済みパレットを1件消す]
-///   処理: [
-///     1: 既存のファイルを読み、同名が無ければNotFoundにする
-///     2: 同名の1件を除いて書き込む
-///   ]
+///   責務: [delete_palette: 名前の一致する保存済みパレットを1件消す（既定の待ち時間で排他する）]
+///   処理: [delete_palette_with_timeoutに既定の待ち時間を渡す]
 ///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前]
 ///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
 /// }
 pub fn delete_palette(path: &Path, name: &str) -> Result<(), PaletteStoreError> {
+    delete_palette_with_timeout(path, name, LOCK_TIMEOUT)
+}
+
+/// {
+///   責務: [delete_palette_with_timeout: プロセス間で排他して、名前の一致するパレットを1件消す]
+///   処理: [
+///     1: 同じフォルダのロックファイルを期限まで待って取る（取れなければBusyで、何も書かない）
+///     2: ロック下でファイルを読み直し、同名の1件を除く（同名が無ければNotFound）
+///     3: 原子的に書き込み、ロックを手放す
+///   ]
+///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前, timeout: ロックを待つ最長時間]
+///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
+/// }
+pub fn delete_palette_with_timeout(
+    path: &Path,
+    name: &str,
+    timeout: Duration,
+) -> Result<(), PaletteStoreError> {
+    let _lock = PaletteLock::acquire(path, timeout)?;
     let mut palettes = load_palettes(path)?;
     remove_palette(&mut palettes, name)?;
     write_palettes(path, &palettes)
@@ -423,6 +474,67 @@ pub fn remove_palette(
         return Err(PaletteStoreError::NotFound(name));
     }
     Ok(())
+}
+
+/// {
+///   責務: [PaletteLock: パレットファイル1つに対するプロセス間ロックの所有者。手放すと自動で解放される]
+///   フィールド: [_file: ロックを持つ同フォルダの `.palettes.json.lock`（削除しない）]
+///   副作用: [破棄時（プロセス終了を含む）にOSがロックを解放する]
+///   エラー: [なし]
+///   補足: [規則: ロックファイルは対象と同じフォルダの `.<ファイル名>.lock`、OSの助言ロック、既定5秒、取れなければBusy]
+/// }
+struct PaletteLock {
+    _file: File,
+}
+
+impl PaletteLock {
+    /// {
+    ///   責務: [acquire: ロックファイルを開き、期限までロックを試みる]
+    ///   処理: [
+    ///     1: フォルダを作り、`.<ファイル名>.lock` を作成または開く（削除しない）
+    ///     2: 10msごとに try_lock を試す
+    ///     3: 期限を過ぎたらBusyにする
+    ///   ]
+    ///   引数: [path: パレットファイルのパス, timeout: 待つ最長時間]
+    ///   戻り値: [ロック。取れなければBusy、開けなければIo]
+    /// }
+    fn acquire(path: &Path, timeout: Duration) -> Result<Self, PaletteStoreError> {
+        let directory = match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        fs::create_dir_all(directory)
+            .map_err(|error| io_error("パレットのフォルダを作れません", directory, &error))?;
+        let name = path.file_name().map_or_else(
+            || FILE_NAME.to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let sidecar = directory.join(format!(".{name}.lock"));
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&sidecar)
+            .map_err(|error| io_error("ロックファイルを開けません", &sidecar, &error))?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Err(PaletteStoreError::Busy(format!(
+                            "別のプロセスがパレットを更新中です。しばらくしてからやり直してください: {}",
+                            path.display()
+                        )));
+                    }
+                    std::thread::sleep(LOCK_POLL);
+                }
+                Err(TryLockError::Error(error)) => {
+                    return Err(io_error("ロックを取れません", &sidecar, &error));
+                }
+            }
+        }
+    }
 }
 
 /// {
