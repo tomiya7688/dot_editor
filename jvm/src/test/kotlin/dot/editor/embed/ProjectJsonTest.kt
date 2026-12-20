@@ -11,9 +11,9 @@ import kotlin.test.assertTrue
 class ProjectJsonTest {
     private val layered = """{"version":2,"canvas_size":2,"resolution":[2,2],"active_layer":"b","layers":[
       {"name":"a","visible":true,"source":{"version":2,"canvas_size":2,"resolution":[2,2],
-        "pixels":[["#FF0000",null],[null,"#00FF0080"]],"retained_field":[],"retained_splits":[]}},
+        "pixels":[["#FF0000",null],[null,"#00FF0080"]],"retained_field":[{"clip":[[0,1],[0,1],[1,1],[1,1]],"extent":[[0,1],[0,1],[1,1],[1,1]],"offset":[0,0,0,0],"resolution":[2,2],"pixels":[["#FF0000",null],[null,"#00FF0080"]]}],"retained_splits":[]}},
       {"name":"b","visible":false,"source":{"version":2,"canvas_size":2,"resolution":[2,2],
-        "pixels":[[null,null],[null,"#0000FF"]],"retained_field":[],"retained_splits":[]}}]}"""
+        "pixels":[[null,null],[null,"#0000FF"]],"retained_field":[{"clip":[[0,1],[0,1],[1,1],[1,1]],"extent":[[0,1],[0,1],[1,1],[1,1]],"offset":[0,0,0,0],"resolution":[2,2],"pixels":[[null,null],[null,"#0000FF"]]}],"retained_splits":[]}}]}"""
 
     @Test
     fun loadsLayeredV2() {
@@ -36,7 +36,8 @@ class ProjectJsonTest {
         val again = ProjectJson.fromJson(back)
         assertEquals(doc.layers[0].canvas.get(1, 1), again.layers[0].canvas.get(1, 1))
         val src = ((root["layers"] as List<*>)[0] as Map<*, *>)["source"] as Map<*, *>
-        assertEquals(listOf<Any?>(), src["retained_field"])
+        // 読込んだ保持細部（全域を覆う1枚）は、そのまま保存される
+        assertEquals(1, (src["retained_field"] as List<*>).size)
         assertEquals(listOf(listOf("#FF0000", null), listOf(null, "#00FF0080")), src["pixels"])
     }
 
