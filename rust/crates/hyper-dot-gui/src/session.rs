@@ -123,6 +123,37 @@ impl Session {
         Ok(())
     }
 
+    #[cfg(any(target_arch = "wasm32", test))]
+    ///  {
+    ///    責務: [save_to_text: 作品をJSON v2の文字列にし、保存済みとして記録する（ファイルに触れない）]
+    ///    処理: [JSONへ変換し、成功したら保存先名と保存済みの版番号を更新する。失敗時は何も変えない]
+    ///    引数: [path: 保存先の名前（ブラウザではダウンロード名）]
+    ///    戻り値: [JSON v2の文字列。失敗は説明の文字列]
+    /// }
+    pub fn save_to_text(&mut self, path: &Path) -> Result<String, String> {
+        let text = self.canvas.to_json().map_err(|error| error.to_string())?;
+        self.path = Some(path.to_path_buf());
+        self.saved_revision = self.revision;
+        Ok(text)
+    }
+
+    ///  {
+    ///    責務: [from_json_text: JSON v2の文字列から新しいセッションを作る（ファイルに触れない）]
+    ///    処理: [設定の上限内でJSONを解釈し、成功したときだけSessionを作る]
+    ///    引数: [text: JSON v2の文字列, path: 読込元の名前, max_pixels: 合計画素数の上限]
+    ///    戻り値: [読み込んだSession。失敗は説明の文字列]
+    /// }
+    pub fn from_json_text(text: &str, path: &Path, max_pixels: u64) -> Result<Self, String> {
+        let canvas =
+            LayeredCanvas::from_json_within(text, max_pixels).map_err(|error| error.to_string())?;
+        Ok(Self {
+            canvas,
+            path: Some(path.to_path_buf()),
+            revision: 0,
+            saved_revision: 0,
+        })
+    }
+
     ///  {
     ///    責務: [export_png: 表示中の画像をPNGとしてファイルへ書き出す]
     ///    処理: [全レイヤーを合成し、Coreのto_pngでPNGにしてから同じ場所の一時ファイルへ書いて置き換える。作品と保存先パスは変えない]
@@ -166,14 +197,7 @@ impl Session {
     /// }
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-        let canvas = LayeredCanvas::from_json_within(&text, pixel_budget()?)
-            .map_err(|error| error.to_string())?;
-        Ok(Self {
-            canvas,
-            path: Some(path.to_path_buf()),
-            revision: 0,
-            saved_revision: 0,
-        })
+        Self::from_json_text(&text, path, pixel_budget()?)
     }
 
     ///  {
