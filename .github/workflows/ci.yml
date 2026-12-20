@@ -32,6 +32,11 @@ jobs:
       - name: Require PR evidence and handoff
         if: github.event_name == 'pull_request'
         run: python scripts/check_agent_policy.py --pr-event "$GITHUB_EVENT_PATH"
+      - name: Check the subagent usage ledger against the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.ref }}"
+          python scripts/check_agent_policy.py --ledger-base "origin/${{ github.event.pull_request.base.ref }}"
 
       - name: Verify context-route evidence for three tasks
         run: python scripts/context_route_benchmark.py --check

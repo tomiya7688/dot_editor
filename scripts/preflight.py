@@ -202,7 +202,7 @@ def check_packaging():
 def check_policy(py):
     ok, detail = run_all(
         [
-            ([py, "scripts/check_agent_policy.py"], ROOT),
+            ([py, "scripts/check_agent_policy.py", "--ledger-base", "origin/main"], ROOT),
             ([py, "-m", "unittest", "discover", "-s", "tests", "-p", "test_agent_policy.py"], ROOT),
         ]
     )
