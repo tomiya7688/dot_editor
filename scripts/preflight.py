@@ -320,6 +320,7 @@ def check_compat(py, changed):
         [
             ([py, "scripts/test_rust_cli_compat.py"], ROOT),
             ([py, "scripts/test_rust_json_compat.py"], ROOT),
+            ([py, "scripts/test_rust_import_compat.py"], ROOT),
         ]
     )
     return (OK, "") if ok else (FAIL, detail)
