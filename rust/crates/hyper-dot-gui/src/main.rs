@@ -1,6 +1,8 @@
 //! Rust版のデスクトップGUI。作品の編集はすべて `hyper-dot-core` の `LayeredCanvas` を通す。
 
 #![forbid(unsafe_code)]
+// ブラウザ版では起動引数の処理など、デスクトップ専用の部品が使われないため、未使用の警告を出さない
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 mod alt_keys;
 mod app_alt;
@@ -23,6 +25,8 @@ mod menu_model;
 mod session;
 #[cfg(test)]
 mod tests;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use std::path::PathBuf;
 
@@ -368,6 +372,7 @@ impl eframe::App for GuiApp {
 ///    引数: [message: 理由, result: 結果ファイルの場所（あれば）]
 ///    戻り値: [戻らない]
 /// }
+#[cfg(not(target_arch = "wasm32"))]
 fn fail_start(message: &str, result: Option<&std::path::Path>) -> ! {
     eprintln!("{message}");
     if let Some(path) = result
@@ -385,6 +390,7 @@ fn fail_start(message: &str, result: Option<&std::path::Path>) -> ! {
 ///    引数: []
 ///    戻り値: [終了コード]
 /// }
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let launch = match launch_args::parse_args(&argv) {
@@ -419,4 +425,15 @@ fn main() -> eframe::Result {
         std::process::exit(exit.get());
     }
     Ok(())
+}
+
+///  {
+///    責務: [main: ブラウザ（wasm32）の入口。キャンバス要素へ画面を載せる]
+///    処理: [web::start を呼ぶ。ブラウザでは起動引数も終了値も無い]
+///    引数: []
+///    戻り値: [なし]
+/// }
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
 }
