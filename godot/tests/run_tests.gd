@@ -8,7 +8,9 @@ const SUITES := [
 	preload("res://tests/test_document.gd"),
 	preload("res://tests/test_history.gd"),
 	preload("res://tests/test_editor.gd"),
+	preload("res://tests/test_png.gd"),
 	preload("res://tests/test_view.gd"),
+	preload("res://tests/test_ratio.gd"),
 ]
 
 

@@ -24,12 +24,12 @@ class PngAndLimitTest {
 
     @Test
     fun presetsFitLimits() {
-        assertEquals(5, RatioPreset.ALL.size)
-        for (p in RatioPreset.ALL) {
+        assertEquals(5, RatioPresets.ALL.size)
+        for (p in RatioPresets.ALL) {
             assertTrue(p.width <= 8192 && p.height <= 8192 && p.pixels <= 33_177_600L, p.name)
         }
-        assertEquals(7053, RatioPreset.find("3:2")!!.width)
-        assertNull(RatioPreset.find("4:3"))
+        assertEquals(7053, findRatioPreset("3:2")!!.width)
+        assertNull(findRatioPreset("4:3"))
     }
 
     @Test
@@ -76,7 +76,7 @@ class PngAndLimitTest {
         assertEquals(red, imported.activeLayer.canvas.get(1, 0))
         val back = ProjectJson.fromJson(ProjectJson.toJson(imported))
         assertEquals(red, back.activeLayer.canvas.get(1, 0))
-        val p = RatioPreset.find("1:1")!!
+        val p = findRatioPreset("1:1")!!
         assertEquals(5760, Document(p.width, p.height).width)
     }
 }
