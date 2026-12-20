@@ -1,3 +1,5 @@
+import { inflateSync } from "node:zlib";
+
 /** PNG の署名（8バイト） */
 const SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -169,4 +171,102 @@ export function encodePng(
     at += part.length;
   }
   return out;
+}
+
+/**
+ * {
+ *   "責務": "8bit の RGB / RGBA の PNG（インターレースなし）を RGBA の画素列に読む",
+ *   "処理": [
+ *     "1: 署名とチャンクの並び・CRC を検査し、IHDR と IDAT を集める",
+ *     "2: IDAT を zlib で伸長し、走査線のフィルタ（0〜4）を戻す",
+ *     "3: RGB は不透明な RGBA にして返す"
+ *   ],
+ *   "引数": { "data": "PNG ファイルのバイト列" },
+ *   "戻り値": "幅・高さ・RGBA の画素列",
+ *   "エラー": "壊れた・未対応の PNG は Error（呼び出し側が usage にする）"
+ * }
+ */
+export function decodePng(data: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  if (data.length < 8 || SIGNATURE.some((byte, i) => data[i] !== byte)) {
+    throw new Error("PNG ではありません");
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const idat: Uint8Array[] = [];
+  let header: Uint8Array | null = null;
+  let ended = false;
+  let at = 8;
+  while (at < data.length && !ended) {
+    if (at + 12 > data.length) {
+      throw new Error("PNG が壊れています");
+    }
+    const length = view.getUint32(at);
+    const end = at + 8 + length;
+    if (end + 4 > data.length) {
+      throw new Error("PNG が壊れています");
+    }
+    const kind = String.fromCharCode(...data.subarray(at + 4, at + 8));
+    const body = data.subarray(at + 8, end);
+    if (view.getUint32(end) !== crc32([data.subarray(at + 4, at + 8), body])) {
+      throw new Error("PNG の CRC が一致しません");
+    }
+    if (kind === "IHDR") {
+      header = body;
+    } else if (kind === "IDAT") {
+      idat.push(body);
+    } else if (kind === "IEND") {
+      ended = true;
+    }
+    at = end + 4;
+  }
+  if (!header || header.length !== 13 || !ended || idat.length === 0) {
+    throw new Error("PNG が壊れています");
+  }
+  const width = new DataView(header.buffer, header.byteOffset).getUint32(0);
+  const height = new DataView(header.buffer, header.byteOffset).getUint32(4);
+  const colorType = header[9]!;
+  if (header[8] !== 8 || (colorType !== 6 && colorType !== 2) || header[12] !== 0 || width === 0 || height === 0) {
+    throw new Error("未対応の PNG です（8bit の RGB / RGBA・インターレースなしのみ）");
+  }
+  const channels = colorType === 6 ? 4 : 3;
+  const rowBytes = width * channels;
+  const raw = new Uint8Array(inflateSync(Buffer.concat(idat)));
+  if (raw.length !== (rowBytes + 1) * height) {
+    throw new Error("PNG の画素データの長さが合いません");
+  }
+  const rows = new Uint8Array(rowBytes * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (rowBytes + 1)]!;
+    for (let i = 0; i < rowBytes; i++) {
+      const value = raw[y * (rowBytes + 1) + 1 + i]!;
+      const left = i >= channels ? rows[y * rowBytes + i - channels]! : 0;
+      const up = y > 0 ? rows[(y - 1) * rowBytes + i]! : 0;
+      const upLeft = y > 0 && i >= channels ? rows[(y - 1) * rowBytes + i - channels]! : 0;
+      let predicted: number;
+      switch (filter) {
+        case 0: predicted = 0; break;
+        case 1: predicted = left; break;
+        case 2: predicted = up; break;
+        case 3: predicted = (left + up) >> 1; break;
+        case 4: {
+          const p = left + up - upLeft;
+          const pa = Math.abs(p - left);
+          const pb = Math.abs(p - up);
+          const pc = Math.abs(p - upLeft);
+          predicted = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+          break;
+        }
+        default: throw new Error("PNG のフィルタが不正です");
+      }
+      rows[y * rowBytes + i] = (value + predicted) & 0xff;
+    }
+  }
+  if (channels === 4) {
+    return { width, height, rgba: rows };
+  }
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    rgba.set(rows.subarray(i * 3, i * 3 + 3), i * 4);
+    rgba[i * 4 + 3] = 255;
+  }
+  return { width, height, rgba };
 }
