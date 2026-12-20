@@ -1,7 +1,8 @@
 # タブレット・スマホ版の設計（Android・iOS）
 
 > 目的: タブレットとスマホで使える版の対象OS、作り方、配布の手間、タッチ操作、初版の範囲を決める。対象Issueは #198。
-> 状態: 設計案
+> 状態: 設計案（方式は mobile-android.md で決定）
+> 方針決定（2026-12-20）: モバイル版は Kotlin ネイティブで作ります。この文書の Godot 書き出し方式は採用しません。実装の設計は [モバイル版（Android）](mobile-android.md) を正とします。
 > 最終確認日: 2026-12-14
 > 関連: [組み込みライブラリ](library-embedding.md)、[ブラウザ版](web-version.md)、[機能対等とRust版GUI](gui-parity.md)、[GUI操作性](gui-usability.md)、[作品サイズを8Kまで広げる設計](canvas-size-8k.md)、[リリース配布](release-distribution.md)
 
