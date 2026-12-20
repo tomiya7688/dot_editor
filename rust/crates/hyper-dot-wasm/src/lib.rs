@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod ratio_preset;
 mod session;
 
 use session::Session;
@@ -269,4 +270,55 @@ impl Project {
     pub fn to_png(&self) -> Result<Vec<u8>, JsError> {
         js(self.inner.to_png())
     }
+}
+
+/// {
+///   責務: [RatioSize: 比率プリセットの大きさ（幅・高さ）をJavaScriptへ渡す値]
+///   処理: [
+///     1: 幅と高さを読み取り専用のフィールドとして保持する
+///   ]
+///   フィールド: [
+///     width: 幅（画素）,
+///     height: 高さ（画素）
+///   ]
+///   補足: [JavaScriptからはgetterとして読む。値の変更はできない]
+/// }
+#[wasm_bindgen]
+pub struct RatioSize {
+    #[wasm_bindgen(readonly)]
+    pub width: u32,
+    #[wasm_bindgen(readonly)]
+    pub height: u32,
+}
+
+/// {
+///   責務: [ratioPresetNames: 比率プリセットの名前一覧を返す]
+///   処理: [
+///     1: ratio_preset_namesの結果を文字列の配列として返す
+///   ]
+///   引数: []
+///   戻り値: [比率名の配列（1:1、16:9、9:16、3:2、2:3の順）]
+/// }
+#[wasm_bindgen(js_name = ratioPresetNames)]
+pub fn ratio_preset_names() -> Vec<String> {
+    ratio_preset::ratio_preset_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// {
+///   責務: [ratioPresetSize: 比率名から大きさ（幅・高さ）を返す]
+///   処理: [
+///     1: ratio_preset::ratio_preset_sizeで名前を探す
+///     2: 見つからなければ例外にし、見つかれば幅と高さをRatioSizeにする
+///   ]
+///   引数: [name: 比率名（例: "16:9"）]
+///   戻り値: [幅と高さ、未知の名前なら例外]
+/// }
+#[wasm_bindgen(js_name = ratioPresetSize)]
+pub fn ratio_preset_size(name: &str) -> Result<RatioSize, JsError> {
+    let (width, height) = ratio_preset::ratio_preset_size(name)
+        .ok_or_else(|| JsError::new(&format!("未知の比率名です: {name}")))?;
+    Ok(RatioSize { width, height })
 }
