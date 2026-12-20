@@ -21,7 +21,7 @@ class DocumentEditTest {
 
     private val retainedProject = """{"version":2,"canvas_size":2,"resolution":[2,2],
       "pixels":[["#010101","#020202"],["#030303","#040404"]],
-      "retained_field":[${patch(0, 0, 1, 1, 2)},${patch(1, 1, 2, 2, 2)}],
+      "retained_field":[${patch(0, 0, 1, 1, 2)},${patch(1, 0, 2, 1, 2)},${patch(0, 1, 1, 2, 2)},${patch(1, 1, 2, 2, 2)}],
       "retained_splits":[${split(2, 0, 0, "#AAAAAA")},${split(2, 1, 1, "#BBBBBB")},${split(4, 0, 0, "#CCCCCC")},${split(1, 0, 0, "#DDDDDD")}],
       "refined_cells":[{"x":0,"y":0,"expanded":false,"children":[[null,null],[null,null]]},
                        {"x":1,"y":1,"expanded":false,"children":[[null,null],[null,null]]}]}"""
@@ -37,7 +37,7 @@ class DocumentEditTest {
         doc.paint(0, 0, red)
         val src = source(doc)
         // 重なった元のパッチは消え、単色のパッチが並びの最後に足される（Rust版と同じ）
-        assertEquals(2, (src["retained_field"] as List<*>).size)
+        assertEquals(4, (src["retained_field"] as List<*>).size)
         val splits = (src["retained_splits"] as List<*>).map { it as Map<*, *> }
         // 2x2の(0,0)と、その内側の4x4の(0,0)は消え、2x2の(1,1)は残る。1x1の親は中心が対象外なので変わらず残る
         assertEquals(listOf(listOf(2L, 2L), listOf(1L, 1L)), splits.map { it["resolution"] })
@@ -66,15 +66,21 @@ class DocumentEditTest {
         assertEquals(before, ProjectJson.toJson(doc))
         assertTrue(doc.redo())
         assertEquals(red, doc.activeLayer.canvas.get(0, 0))
-        assertEquals(2, (source(doc)["retained_field"] as List<*>).size)
+        assertEquals(4, (source(doc)["retained_field"] as List<*>).size)
     }
 
+    // {
+    //   責務: [paintOnCellReplacesItsPatchWithSolidPatch: セルと同じ範囲の元のパッチを消し、単色のパッチを足すことを確かめる]
+    //   引数: []
+    //   戻り値: [なし。検証に失敗すればテストが失敗する]
+    // }
     @Test
-    fun paintOnCellWithoutPatchAddsOnlySolidPatch() {
+    fun paintOnCellReplacesItsPatchWithSolidPatch() {
         val doc = ProjectJson.fromJson(retainedProject)
         doc.paint(0, 1, red)
         val src = source(doc)
-        assertEquals(3, (src["retained_field"] as List<*>).size)
+        // 左下のセルのパッチ（セルと同じ範囲）は消え、単色のパッチが足される
+        assertEquals(4, (src["retained_field"] as List<*>).size)
         assertEquals(2, (src["refined_cells"] as List<*>).size)
     }
 
@@ -83,10 +89,10 @@ class DocumentEditTest {
         // 3画素を同色にして、つながる領域を塗る
         val d2 = ProjectJson.fromJson(retainedProject.replace("#020202", "#010101").replace("#030303", "#010101"))
         assertEquals(3, d2.fill(0, 0, red))
-        // 元のパッチ（右下）は残り、塗った3セルの単色のパッチが足される
+        // 塗ったセルの元のパッチ（左上・右上・左下）は消え、右下は残る。3セルの単色のパッチが足される
         assertEquals(4, (source(d2)["retained_field"] as List<*>).size)
         assertTrue(d2.undo())
-        assertEquals(2, (source(d2)["retained_field"] as List<*>).size)
+        assertEquals(4, (source(d2)["retained_field"] as List<*>).size)
     }
 
     @Test
@@ -138,7 +144,7 @@ class DocumentEditTest {
         assertEquals(Rgba(4, 4, 4, 255), doc.layers[0].canvas.get(3, 3))
         val src = source(doc)
         assertEquals(4, (src["retained_splits"] as List<*>).size)
-        assertEquals(2, (src["retained_field"] as List<*>).size)
+        assertEquals(4, (src["retained_field"] as List<*>).size)
         assertTrue(src["refined_cells"] == null)
         doc.undo()
         assertEquals(2, doc.width)

@@ -160,6 +160,7 @@ class Retained internal constructor(
                 if (parsed.sumOf { it.storedPixels } > MAX_STORED_PIXELS) invalid("retained_field exceeds its stored pixel budget")
                 parsed
             }
+            validatePartition(patches)
             val splits = list(source, "retained_splits")
             for (entry in splits) {
                 val s = entry as? Map<*, *> ?: invalid("retained_splits entry must be an object")
@@ -186,6 +187,55 @@ class Retained internal constructor(
         }
 
         private const val MAX_DENOMINATOR = 1L shl 30
+
+        // {
+        //   責務: [validatePartition: パッチがCanvas全体を一度ずつ覆うか検査する（Rust版の validate_partition と同じ掃引）]
+        //   処理: [
+        //     1: 各矩形の左右端を開始・終了のイベントにし、x・開始の順に並べる（同じxでは終了を先に処理する）
+        //     2: xが変わるたびに、有効な縦区間が y=0 から 1 まで重なりも穴もなく並ぶかを確かめる
+        //     3: 同じ区間の二重追加・存在しない区間の削除を拒否し、最後は右端 x=1 で有効な区間が空であることを確かめる
+        //   ]
+        //   引数: [patches: 正の面積を持つパッチの並び]
+        //   戻り値: [なし。被覆が不正ならProjectFormatException]
+        //   補足: [画素を展開せず有理数の端だけで比べるので、大きな格子でも時間と記憶が増えない]
+        // }
+        private fun validatePartition(patches: List<FieldPatch>) {
+            val zero = Frac.of(0, 1)
+            val one = Frac.of(1, 1)
+            val events = ArrayList<PartitionEvent>(patches.size * 2)
+            for (p in patches) {
+                events += PartitionEvent(p.clip.l, true, p.clip.t, p.clip.b)
+                events += PartitionEvent(p.clip.r, false, p.clip.t, p.clip.b)
+            }
+            events.sortWith(compareBy<PartitionEvent>({ it.x }, { it.start }, { it.top }, { it.bottom }))
+            val active = java.util.TreeSet<Pair<Frac, Frac>>(compareBy<Pair<Frac, Frac>>({ it.first }, { it.second }))
+            var previous = zero
+            for (e in events) {
+                if (e.x != previous) {
+                    // 幅のある縦帯は、y=0から1まで重なりも欠落もなく覆う必要がある
+                    var covered = zero
+                    for ((top, bottom) in active) {
+                        if (top != covered) invalid("patches must partition the entire canvas without overlaps")
+                        covered = bottom
+                    }
+                    if (covered != one) invalid("retained field has uncovered coordinates")
+                    previous = e.x
+                }
+                val key = e.top to e.bottom
+                if (e.start) {
+                    if (!active.add(key)) invalid("retained patches overlap")
+                } else if (!active.remove(key)) {
+                    invalid("invalid patch partition")
+                }
+            }
+            if (previous != one || active.isNotEmpty()) invalid("retained field does not cover the canvas")
+        }
+
+        // {
+        //   責務: [PartitionEvent: 被覆検査の掃引で使う、パッチの左右端の1つのイベント]
+        //   フィールド: [x: 端の横座標, start: 開始端ならtrue（終了端は false）, top: 縦区間の上端, bottom: 縦区間の下端]
+        // }
+        private class PartitionEvent(val x: Frac, val start: Boolean, val top: Frac, val bottom: Frac)
 
         private fun invalid(message: String): Nothing = throw ProjectFormatException(message)
 
