@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Document, DotEditorError, RATIO_PRESETS, presetSize } from "../src/index.js";
+import { Document, DotEditorError, RATIO_PRESETS, ratioPresetSize } from "../src/index.js";
 
 describe("比率プリセット（Python の ratio_presets と同じ表）", () => {
   it("5行の大きさが一致し、上限内に収まる", () => {
-    expect(RATIO_PRESETS.map((p) => [p.label, p.width, p.height])).toEqual([
+    expect(RATIO_PRESETS.map((p) => [p.name, p.width, p.height])).toEqual([
       ["1:1", 5760, 5760],
       ["16:9", 7680, 4320],
       ["9:16", 4320, 7680],
@@ -16,9 +16,9 @@ describe("比率プリセット（Python の ratio_presets と同じ表）", () 
     }
   });
 
-  it("presetSize は大きさを返し、未知のラベルは usage で拒否する", () => {
-    expect(presetSize("16:9")).toEqual({ width: 7680, height: 4320 });
-    expect(() => presetSize("5:4")).toThrow(DotEditorError);
+  it("ratioPresetSize は大きさを返し、未知のラベルは usage で拒否する", () => {
+    expect(ratioPresetSize("16:9")).toMatchObject({ width: 7680, height: 4320 });
+    expect(() => ratioPresetSize("5:4" as never)).toThrow(DotEditorError);
   });
 });
 

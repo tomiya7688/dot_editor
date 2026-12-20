@@ -1,8 +1,12 @@
 """Checks the saved-palette file: shared sample, validation, atomic save, replace, limit and delete (temp folder only)."""
 
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -210,8 +214,56 @@ class PaletteStoreTests(unittest.TestCase):
                 palette_store.save_palette("b", [BLUE], path=self.path)
         self.assertEqual(raised.exception.reason, "io")
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        leftovers = [item for item in Path(self._temporary.name).iterdir() if item != self.path]
+        # ロック用ファイルは残してよい。一時ファイルは残さない
+        leftovers = [
+            item
+            for item in Path(self._temporary.name).iterdir()
+            if item != self.path and item.name != palette_store.lock_path(self.path).name
+        ]
         self.assertEqual(leftovers, [])
+
+    # {
+    #   責務: [test_concurrent_processes_keep_all_adds: 別プロセスの同時追加が1件も失われないことを確かめる]
+    #   処理: [6プロセスが各8件を同時に追加し、全48件が残ることを確かめる]
+    #   引数: []
+    #   戻り値: [なし]
+    # }
+    def test_concurrent_processes_keep_all_adds(self):
+        code = (
+            "import sys, time; import palette_store as s;"
+            "t=float(sys.argv[3])\n"
+            "while time.time()<t: pass\n"
+            "[s.save_palette(f'p{sys.argv[2]}-{i}', [(1,2,3)], path=sys.argv[1]) for i in range(8)]"
+        )
+        start = time.time() + 1.0
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", code, str(self.path), str(n), str(start)],
+                env=env,
+                stderr=subprocess.PIPE,
+            )
+            for n in range(6)
+        ]
+        errors = [proc.communicate()[1].decode() for proc in procs]
+        self.assertEqual([proc.returncode for proc in procs], [0] * 6, errors)
+        self.assertEqual(len(palette_store.load_palettes(self.path)), 48)
+
+    # {
+    #   責務: [test_lock_timeout_keeps_file: ロックが取れない時にlock_timeoutで失敗し、ファイルを変えないことを確かめる]
+    #   処理: [別のハンドルでロックを握ったまま保存し、reasonがlock_timeoutで内容が不変なことを確かめる]
+    #   引数: []
+    #   戻り値: [なし]
+    # }
+    def test_lock_timeout_keeps_file(self):
+        palette_store.save_palette("a", [RED], path=self.path)
+        before = self.path.read_text(encoding="utf-8")
+        with palette_store.locked(self.path, timeout=1.0):
+            with patch("palette_store.LOCK_TIMEOUT_SECONDS", 0.2):
+                with self.assertRaises(PaletteStoreError) as raised:
+                    palette_store.save_palette("b", [BLUE], path=self.path)
+        self.assertEqual(raised.exception.reason, "lock_timeout")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":
