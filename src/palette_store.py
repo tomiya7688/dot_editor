@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import re
-import tempfile
+import time
+import uuid
 
 FORMAT = "dot-editor-palettes"
 VERSION = 1
@@ -19,12 +21,21 @@ MAX_COLORS = 64
 HEX_COLOR = re.compile(r"#[0-9a-f]{6}")
 TOP_KEYS = {"format", "version", "palettes"}
 ENTRY_KEYS = {"name", "colors"}
+LOCK_SUFFIX = ".lock"
+LOCK_TIMEOUT_SECONDS = 5.0
+LOCK_POLL_SECONDS = 0.05
+
+try:
+    import fcntl
+except ImportError:  # Windowsにはfcntlが無い
+    fcntl = None
+    import msvcrt
 
 
 # {
 #   責務: [PaletteStoreError: パレットの保存・読込・削除の失敗を、利用者に出せる説明と種類で伝える]
 #   フィールド: [
-#     reason: 失敗の種類（invalid_name・invalid_colors・invalid_file・unsupported_version・name_exists・limit・not_found・io）,
+#     reason: 失敗の種類（invalid_name・invalid_colors・invalid_file・unsupported_version・name_exists・limit・not_found・lock_timeout・io）,
 #     message: 利用者向けの日本語の説明
 #   ]
 #   副作用: [なし]
@@ -256,6 +267,17 @@ def save_palette(name, colors, *, replace=False, path=None):
     clean = clean_name(name)
     rgb = clean_colors(colors)
     target = Path(path) if path is not None else default_palette_path()
+    with locked(target):
+        _save_locked(target, clean, rgb, replace)
+
+
+# {
+#   責務: [_save_locked: ロックを持った状態で再読込し、追加または置き換えて書く]
+#   処理: [最新のファイルを読み、同名・件数を確かめ、原子的に書く]
+#   引数: [target: 保存先, clean: 検証済みの名前, rgb: 検証済みの色, replace: 置き換えを許すか]
+#   戻り値: [なし]
+# }
+def _save_locked(target, clean, rgb, replace):
     palettes = load_palettes(target)
     index = next((i for i, palette in enumerate(palettes) if palette.name == clean), None)
     if index is not None:
@@ -283,11 +305,109 @@ def save_palette(name, colors, *, replace=False, path=None):
 def delete_palette(name, path=None):
     clean = clean_name(name)
     target = Path(path) if path is not None else default_palette_path()
+    with locked(target):
+        _delete_locked(target, clean)
+
+
+# {
+#   責務: [_delete_locked: ロックを持った状態で再読込し、同名の1件を除いて書く]
+#   処理: [最新のファイルを読み、同名が無ければnot_foundにし、除いて原子的に書く]
+#   引数: [target: 対象のファイル, clean: 検証済みの名前]
+#   戻り値: [なし]
+# }
+def _delete_locked(target, clean):
     palettes = load_palettes(target)
     remaining = [palette for palette in palettes if palette.name != clean]
     if len(remaining) == len(palettes):
         raise PaletteStoreError("not_found", f"パレットが見つかりません: {clean}")
     _write_atomic(target, dump_palettes(remaining))
+
+
+# {
+#   責務: [lock_path: パレットファイルに対応するロック用ファイルの場所を返す]
+#   処理: [ファイル名の後ろに.lockを付けた、同じフォルダのパスにする（例: palettes.json.lock）]
+#   引数: [target: パレットファイルのパス]
+#   戻り値: [ロック用ファイルのパス]
+# }
+def lock_path(target):
+    target = Path(target)
+    return target.with_name(target.name + LOCK_SUFFIX)
+
+
+# {
+#   責務: [locked: パレットファイルの更新区間をプロセス間で排他する]
+#   処理: [
+#     1: フォルダを作り、ロック用ファイルを開く（消さずに残す）
+#     2: OSの助言ロック（fcntl.flock / msvcrt.locking、先頭1バイト）を非待機で試し、取れるまで待つ
+#     3: 期限までに取れなければlock_timeoutで失敗する（ファイルは変えない）
+#     4: 区間を抜けたらロックを解いて閉じる。プロセスが死ねばOSが解く
+#   ]
+#   引数: [target: パレットファイルのパス, timeout: 待つ秒数。Noneなら既定]
+#   戻り値: [with文で使うコンテキスト]
+# }
+@contextmanager
+def locked(target, timeout=None):
+    limit = LOCK_TIMEOUT_SECONDS if timeout is None else timeout
+    path = lock_path(target)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path, "a+b")
+    except OSError as error:
+        raise PaletteStoreError("io", f"ロック用ファイルを開けません: {error}") from None
+    try:
+        deadline = time.monotonic() + limit
+        while not _try_lock(handle):
+            if time.monotonic() >= deadline:
+                raise PaletteStoreError(
+                    "lock_timeout",
+                    "別のdot_editorがパレットを更新中です。少し待ってからやり直してください",
+                )
+            time.sleep(LOCK_POLL_SECONDS)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+    finally:
+        handle.close()
+
+
+# {
+#   責務: [_try_lock: ロック用ファイルの先頭1バイトの排他ロックを待たずに試す]
+#   処理: [取れれば真、他者が持っていれば偽。その他のOSエラーはioにする]
+#   引数: [handle: 開いたロック用ファイル]
+#   戻り値: [取れたら真]
+# }
+def _try_lock(handle):
+    try:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except BlockingIOError:
+        return False
+    except OSError as error:
+        if fcntl is None and error.errno in (13, 36):  # Windowsの取得失敗（EACCES・EDEADLK）
+            return False
+        raise PaletteStoreError("io", f"ロックを取れません: {error}") from None
+
+
+# {
+#   責務: [_unlock: _try_lockで取ったロックを解く]
+#   処理: [OSごとの方法で解く。失敗しても閉じればOSが解くので無視する]
+#   引数: [handle: 開いたロック用ファイル]
+#   戻り値: [なし]
+# }
+def _unlock(handle):
+    try:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        else:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
 
 
 # {
@@ -307,10 +427,9 @@ def _write_atomic(target, text):
     temporary = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "wb", dir=target.parent, delete=False, suffix=".tmp"
-        ) as handle:
-            temporary = Path(handle.name)
+        # 固定のPID名にせず、衝突しない乱数名を排他作成する
+        temporary = target.parent / f".{target.name}.{uuid.uuid4().hex}.tmp"
+        with open(temporary, "xb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
