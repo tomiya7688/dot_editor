@@ -7,8 +7,10 @@ Exit code is always 0; a warning is printed when sonnet or opus exceeds its targ
 from __future__ import annotations
 
 import csv
+import io
 from pathlib import Path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "docs" / "agents" / "model-usage.csv"
@@ -151,3 +153,72 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# {
+#   責務: [ledger_at_ref: 指定した参照（ブランチ等）の使用記録を行の辞書として読む]
+#   処理: [
+#     1: git show で参照先の CSV を取り出す
+#     2: 取り出せなければ空の一覧を返す
+#   ]
+#   引数: [ref: git の参照名（例: origin/main）]
+#   戻り値: [各行を表す辞書のリスト]
+# }
+def ledger_at_ref(ref: str) -> list[dict[str, str]]:
+    result = subprocess.run(
+        ["git", "show", f"{ref}:docs/agents/model-usage.csv"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    return [
+        {key or "": value or "" for key, value in row.items()}
+        for row in csv.DictReader(io.StringIO(result.stdout))
+    ]
+
+
+# {
+#   責務: [non_haiku_launches: haiku 以外の起動件数を求める]
+#   処理: [各行の model を見て haiku 以外の起動件数を合計する]
+#   引数: [rows: 使用記録の行の一覧]
+#   戻り値: [haiku 以外の起動件数]
+# }
+def non_haiku_launches(rows: list[dict[str, str]]) -> int:
+    return sum(
+        launch_count(row)
+        for row in rows
+        if row.get("model", "").strip().lower() not in ("", "haiku")
+    )
+
+
+# {
+#   責務: [check_ledger: 使用記録の変更が割合の規則を守るかを検査する]
+#   処理: [
+#     1: 追加された行のうち haiku 以外は reason が必須にする
+#     2: 割合が上限を超えている間は、haiku 以外の起動を増やす変更を拒否する
+#     3: 基準が無い場合（参照なし）は、追加行の reason 検査だけを行う
+#   ]
+#   引数: [
+#     head: 変更後の使用記録の行の一覧
+#     base: 基準（既定の参照）の使用記録の行の一覧。None なら参照なし
+#   ]
+#   戻り値: [問題の説明文のリスト、問題がなければ空]
+# }
+def check_ledger(head: list[dict[str, str]], base: list[dict[str, str]] | None) -> list[str]:
+    problems: list[str] = []
+    base_len = len(base) if base is not None else len(head)
+    for index, row in enumerate(head[base_len:], start=base_len + 1):
+        model = row.get("model", "").strip().lower()
+        if model not in ("", "haiku") and not row.get("reason", "").strip():
+            problems.append(f"使用記録 {index} 行目: {model} は reason 欄が必要です")
+    if base is not None and over_limits(tally_models(head), sum(launch_count(r) for r in head)):
+        if non_haiku_launches(head) > non_haiku_launches(base):
+            problems.append(
+                "サブエージェントの割合が上限を超えています。haiku で行い、"
+                "sonnet・opus の起動を増やさないでください（docs/agents/model-usage.csv）"
+            )
+    return problems

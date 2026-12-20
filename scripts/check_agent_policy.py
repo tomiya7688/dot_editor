@@ -6,6 +6,10 @@ import argparse
 import json
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_usage  # noqa: E402  使用割合の規則を共有する
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_BYTES = 2400
@@ -228,8 +232,16 @@ def check_pr_body(body: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pr-event", type=Path)
+    parser.add_argument(
+        "--ledger-base",
+        help="比較する基準の参照（例: origin/main）。指定時は使用記録の変更を検査する",
+    )
     args = parser.parse_args(argv)
     problems = check_repository(ROOT)
+    if args.ledger_base:
+        head = agent_usage.load_rows(agent_usage.LEDGER)
+        base = agent_usage.ledger_at_ref(args.ledger_base)
+        problems.extend(agent_usage.check_ledger(head, base))
     if args.pr_event is not None:
         try:
             event = json.loads(args.pr_event.read_text(encoding="utf-8"))
