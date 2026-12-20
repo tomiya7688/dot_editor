@@ -11,6 +11,12 @@ int main(void) {
     HdBuffer json = hd_doc_to_json(doc);
     HdBuffer png = hd_doc_to_png(doc);
     if (!json.ptr || !png.ptr) { fprintf(stderr, "%s\n", hd_last_error()); return 1; }
+    HdBuffer art = hd_doc_to_png_dot_art(doc, 4, "Tomiya");
+    if (!art.ptr) { fprintf(stderr, "%s\n", hd_last_error()); return 1; }
+    if (hd_doc_import_image(doc, png.ptr, png.len) != 1) { fprintf(stderr, "%s\n", hd_last_error()); return 1; }
+    if (hd_doc_upscale(doc) != 1 || hd_doc_halve(doc) != 1) { fprintf(stderr, "%s\n", hd_last_error()); return 1; }
+    printf("ratio %s, dtEd png=%zu bytes\n", hd_ratio_preset_name(1), art.len);
+    hd_buffer_free(art);
     printf("json=%zu bytes png=%zu bytes\n", json.len, png.len);
     FILE *f = fopen("out.png", "wb");
     if (f) { fwrite(png.ptr, 1, png.len, f); fclose(f); }
