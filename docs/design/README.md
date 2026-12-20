@@ -38,6 +38,7 @@
 | #201 | JVM版（Kotlinだけで動く組み込みライブラリ） | [JVM版の設計](jvm-version.md) | 一部実装（`jvm/`。PRESERVE編集・細部からの再描画・セル分割は未対応） |
 | #200 | JavaScript版（JSだけで動く npm 組み込みライブラリ、`js/`） | [JavaScript版の設計](js-version.md) | 実装済み |
 | #198 | タブレット・スマホ版（Android先行、iOS後。Godot版の書き出しを前提） | [タブレット・スマホ版の設計](mobile-version.md) | 設計案 |
+| #198 | モバイル版（Android・Kotlin ネイティブ。Godot 書き出し版は併設可） | [モバイル版（Android）](mobile-android.md) |
 | #26 〜 #30 | GUIのキーボード操作 | [キーボード操作](keyboard-operation.md) | 一部実装（#26〜#29は実装済み。#30のWindows実機確認K1〜K10は未実施） |
 | #67 | 軽量GUIとオフラインヘルプ | [軽量GUI](lightweight-gui.md)、[画面の操作仕様](../ユーザー操作インターフェース仕様.md) | 一部実装（ヘルプ (H)、保存確認、最近使った作品、固定のボタン列、題名の未保存マーク。画面構成の再編、DPI別の確認は未実装） |
 | #75 | GUIのキャンバス入力が起動直後に登録されない | [キーボード操作](keyboard-operation.md)の「現状」 | 修正済み（閉じた） |
