@@ -4,7 +4,7 @@ import { decodeColor, encodeColor, normalizeColor, type Pixel } from "./color.js
 import { dotArtData } from "./dot-art.js";
 import { DotEditorError } from "./errors.js";
 import { DEFAULT_MAX_PIXELS, MAX_LAYERS } from "./limits.js";
-import { encodePng } from "./png.js";
+import { decodePng, encodePng } from "./png.js";
 import { parseProject, serializeProject, checkResolution, type LayerRecord, type ProjectData } from "./project-json.js";
 import { Raster, type Color, type Size } from "./raster.js";
 import type { DetailPolicy } from "./resolution-field.js";
@@ -236,6 +236,108 @@ export class Document {
   pixel(x: number, y: number, layer?: string): Pixel {
     this.checkBounds(x, y);
     return encodeColor(this.findLayer(layer ?? this.data.activeLayer).canvas.sample(x, y));
+  }
+
+  /**
+   * {
+   *   "責務": "PNG 画像から、背景1枚の作品を作る（取り込み）",
+   *   "処理": [
+   *     "1: PNG を RGBA に読み、解像度の上限を確かめる",
+   *     "2: 画素を背景レイヤーに写し、履歴が空の作品にする"
+   *   ],
+   *   "引数": { "bytes": "PNG ファイルのバイト列（8bit の RGB / RGBA）" },
+   *   "戻り値": "読み込んだ Document",
+   *   "エラー": "壊れた・未対応の PNG は usage、寸法が上限超過なら usage"
+   * }
+   */
+  static fromPng(bytes: Uint8Array): Document {
+    let decoded: ReturnType<typeof decodePng>;
+    try {
+      decoded = decodePng(bytes);
+    } catch (error) {
+      throw new DotEditorError("usage", error instanceof Error ? error.message : "PNG を読めません");
+    }
+    checkResolution(decoded.width, decoded.height);
+    const raster = new Raster(decoded.width, decoded.height);
+    raster.data.set(decoded.rgba);
+    const layer: LayerRecord = {
+      name: DEFAULT_LAYER_NAME,
+      visible: true,
+      canvas: CanvasState.fromRaster(raster),
+      extraSource: {},
+      extraLayer: {},
+    };
+    return new Document({
+      width: decoded.width,
+      height: decoded.height,
+      activeLayer: DEFAULT_LAYER_NAME,
+      layers: [layer],
+      extraRoot: {},
+    });
+  }
+
+  /**
+   * {
+   *   "責務": "4近傍で連結する同色の領域を指定色で塗りつぶす（消しゴムなら透明にする）",
+   *   "処理": [
+   *     "1: 座標を確かめ、起点の表示色を基準に幅優先で領域を集める",
+   *     "2: 同色への置換は変更なし。領域の各画素を同じ規則で描画し、1回の履歴にまとめる"
+   *   ],
+   *   "引数": {
+   *     "x": "起点の横座標", "y": "起点の縦座標", "color": "置換色", "options": "対象レイヤー・細部の扱い・erase（透明にする）"
+   *   },
+   *   "戻り値": "変更した画素数",
+   *   "エラー": "範囲外は out_of_bounds、色が不正なら invalid_color、上限超過は resource_limit"
+   * }
+   */
+  fill(x: number, y: number, color: string, options: EditOptions & { erase?: boolean } = {}): number {
+    this.checkBounds(x, y);
+    const replacement: Color = options.erase ? [0, 0, 0, 0] : decodeColor(normalizeColor(color));
+    const name = options.layer ?? this.data.activeLayer;
+    const layer = this.findLayer(name);
+    const policy: DetailPolicy = options.discardDetail ? "discard" : "preserve";
+    const same = (a: Color, b: Color): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+    const original = layer.canvas.sample(x, y);
+    if (same(original, replacement) && policy === "preserve") {
+      return 0;
+    }
+    const width = this.width;
+    const height = this.height;
+    const visited = new Uint8Array(width * height);
+    const queue: number[] = [y * width + x];
+    visited[y * width + x] = 1;
+    const points: number[] = [];
+    for (let head = 0; head < queue.length; head++) {
+      const index = queue[head]!;
+      const px = index % width;
+      const py = (index - px) / width;
+      if (!same(layer.canvas.sample(px, py), original)) {
+        continue;
+      }
+      points.push(index);
+      for (const [nx, ny] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]] as const) {
+        if (nx >= 0 && ny >= 0 && nx < width && ny < height && !visited[ny * width + nx]) {
+          visited[ny * width + nx] = 1;
+          queue.push(ny * width + nx);
+        }
+      }
+    }
+    const before = this.snapshot();
+    let canvas = layer.canvas;
+    let changed = 0;
+    for (const index of points) {
+      const next = canvas.paint(index % width, Math.floor(index / width), replacement, policy);
+      if (next) {
+        canvas = next;
+        changed++;
+      }
+    }
+    if (changed === 0) {
+      return 0;
+    }
+    layer.canvas = canvas;
+    this.record(before);
+    return changed;
   }
 
   /**
