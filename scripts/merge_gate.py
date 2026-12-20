@@ -14,13 +14,14 @@ import sys
 REPO = "tomiya7688/dot_editor"
 
 
+# {
+#   責務: [gh_json: gh api で JSON を取得する]
+#   処理: [gh api を実行し、標準出力を JSON として解析する]
+#   引数: [path: API パス, extra: 追加の引数]
+#   戻り値: [解析済みの JSON の値]
+#   エラー: [gh が失敗したら RuntimeError]
+# }
 def gh_json(path: str, *extra: str) -> object:
-    """gh api で JSON を取得する。
-
-    引数: path（API パス）、extra（追加の引数）。
-    戻り値: 解析済みの JSON。
-    エラー: gh が失敗したら RuntimeError。
-    """
     result = subprocess.run(
         ["gh", "api", path, *extra],
         capture_output=True,
@@ -32,12 +33,13 @@ def gh_json(path: str, *extra: str) -> object:
     return json.loads(result.stdout)
 
 
+# {
+#   責務: [check_ci: 同じ SHA の pull_request CI が全て success かを確認する]
+#   処理: [SHA で絞った実行一覧を取り、未完了・失敗・実行なしを不合格にする]
+#   引数: [head_sha: PR の先頭コミットの SHA]
+#   戻り値: [(合格か, 理由の文字列) の組]
+# }
 def check_ci(head_sha: str) -> tuple[bool, str]:
-    """同じ SHA の pull_request CI が全て success かを確認する。
-
-    引数: head_sha（PR の先頭コミット）。
-    戻り値: (合格か, 理由の文字列)。
-    """
     runs = gh_json(f"repos/{REPO}/actions/runs?head_sha={head_sha}&event=pull_request&per_page=20")[
         "workflow_runs"
     ]
@@ -52,12 +54,13 @@ def check_ci(head_sha: str) -> tuple[bool, str]:
     return True, f"CI 全件 success（{len(runs)}件）"
 
 
+# {
+#   責務: [main: 引数を解析し、確認とマージを行う]
+#   処理: [PR を取得して CI を判定し、合格で dry-run でなければ squash マージする]
+#   引数: [argv: コマンドライン引数の一覧]
+#   戻り値: [終了コード（0=成功、1=確認・マージの失敗、2=使い方の誤り）]
+# }
 def main(argv: list[str]) -> int:
-    """引数を解析し、確認とマージを行う。
-
-    引数: argv（コマンドライン引数）。
-    戻り値: 終了コード（0/1/2）。
-    """
     parser = argparse.ArgumentParser(description="CI 確認後に squash マージする")
     parser.add_argument("pr", type=int)
     parser.add_argument("--title", required=True)
