@@ -45,3 +45,5 @@ date,target,agent,model,task,reason
 2026-12-18,rust-gui-menu,implementer,haiku,Rust版のメニューバー（ファイル・編集の2段操作）,目標内の担当
 2026-12-18,color-summary,implementer,haiku,色グループの要約を現在の色（#rrggbb）にする,目標内の担当
 2026-12-18,rust-menu-items,implementer,haiku,Rust版のメニューに作品をリセット・名前を付けて保存を足す,目標内の担当
+2026-12-20,split-oversize-rust,implementer-sonnet,sonnet,Rust 3ファイル（session.rs・palette_store.rs・ffi lib.rs）を800行以下に分割,"複数ファイルにまたがる分割で、公開範囲を保つ判断が必要だったため（超過分の目標外）"
+2026-12-20,split-oversize-py,implementer,haiku,ai/tests/test_actor_schema.py を分割,目標内の担当
