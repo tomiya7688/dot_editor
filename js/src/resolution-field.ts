@@ -386,21 +386,69 @@ export class ResolutionField {
 
   /**
    * {
-   *   "責務": "格子全体の色を、画像として作る",
-   *   "処理": ["1: 全セルを sample して画像に書く"],
+   *   "責務": "格子全体の色を、画像として作る（分数の計算を列・行ごとに一度だけ行い、パッチ単位で塗る）",
+   *   "処理": [
+   *     "1: 各列・各行の中心座標を求める",
+   *     "2: パッチの順に、表示範囲に入る列・行を求め、まだ塗っていないセルへ元画像の色（差分込み）を書く。先のパッチが優先する（sampleRaw と同じ規則）",
+   *     "3: 塗れなかったセルがあれば内部エラーにする"
+   *   ],
    *   "引数": {
    *     "grid": "格子の寸法"
    *   },
    *   "戻り値": "画像",
-   *   "エラー": "なし"
+   *   "エラー": "パッチが全域を覆わない場合、または元画像の外を参照した場合は内部エラー"
    * }
    */
   render(grid: Size): Raster {
     const out = new Raster(grid.width, grid.height);
-    for (let y = 0; y < grid.height; y++) {
-      for (let x = 0; x < grid.width; x++) {
-        out.paint(x, y, this.sample(grid, x, y));
+    const xs = cellCenters(grid.width);
+    const ys = cellCenters(grid.height);
+    const filled = new Uint8Array(grid.width * grid.height);
+    let missing = filled.length;
+    for (const patch of this.patches) {
+      if (missing === 0) {
+        break;
       }
+      const cols = hitIndices(xs, patch.bounds.left, patch.bounds.right);
+      const rows = hitIndices(ys, patch.bounds.top, patch.bounds.bottom);
+      const src = patch.source;
+      const colSource =
+        src.kind === "raster"
+          ? cols.map((c) => sourceIndex(xs[c]!, src.extent.left, src.extent.right, src.originalWidth, src.originX, src.raster.width))
+          : cols;
+      const rowSource =
+        src.kind === "raster"
+          ? rows.map((r) => sourceIndex(ys[r]!, src.extent.top, src.extent.bottom, src.originalHeight, src.originY, src.raster.height))
+          : rows;
+      for (let r = 0; r < rows.length; r++) {
+        const y = rows[r]!;
+        for (let k = 0; k < cols.length; k++) {
+          const x = cols[k]!;
+          const cell = y * grid.width + x;
+          if (filled[cell] === 1) {
+            continue;
+          }
+          filled[cell] = 1;
+          missing--;
+          let base: Color;
+          if (src.kind === "solid") {
+            base = src.color;
+          } else {
+            const rx = colSource[k]!;
+            const ry = rowSource[r]!;
+            if (rx < 0 || ry < 0) {
+              throw new Error("保持細部の切り抜きの外を参照しました（内部エラー）");
+            }
+            base = src.raster.sample(rx, ry);
+          }
+          for (let i = 0; i < 4; i++) {
+            out.data[cell * 4 + i] = Math.min(255, Math.max(0, base[i]! + patch.offset[i]!));
+          }
+        }
+      }
+    }
+    if (missing > 0) {
+      throw new Error("保持細部のパッチが全域を覆っていません（内部エラー）");
     }
     return out;
   }
@@ -522,4 +570,71 @@ export function equalColor(a: Color, b: Color): boolean {
  */
 export function budgetError(message: string): DotEditorError {
   return new DotEditorError("resource_limit", message);
+}
+
+/**
+ * {
+ *   "責務": "格子の列（行）それぞれの中心座標を、分数で一度に求める（描画の高速化用）",
+ *   "処理": ["1: 0始まりの各位置について、中心の分数を並べた配列を返す"],
+ *   "引数": {
+ *     "count": "列（行）の数"
+ *   },
+ *   "戻り値": "中心座標の配列（添字が位置）",
+ *   "エラー": "なし"
+ * }
+ */
+function cellCenters(count: number): Rational[] {
+  const centers: Rational[] = [];
+  for (let i = 0; i < count; i++) {
+    centers.push(Rational.center(i, count));
+  }
+  return centers;
+}
+
+/**
+ * {
+ *   "責務": "中心座標が区間（start 以上 end 未満）に入る列（行）の位置を、昇順に求める",
+ *   "処理": ["1: 各中心について、start<=中心<end を分数で判定し、入るものの位置を集める"],
+ *   "引数": {
+ *     "centers": "中心座標の配列", "start": "区間の始点", "end": "区間の終点（含まない）"
+ *   },
+ *   "戻り値": "入る位置の配列",
+ *   "エラー": "なし"
+ * }
+ */
+function hitIndices(centers: readonly Rational[], start: Rational, end: Rational): number[] {
+  const hits: number[] = [];
+  centers.forEach((c, i) => {
+    if (start.cmp(c) <= 0 && c.cmp(end) < 0) {
+      hits.push(i);
+    }
+  });
+  return hits;
+}
+
+/**
+ * {
+ *   "責務": "格子の中心座標が、元画像の何番目の画素に当たるかを求める（範囲外は -1）",
+ *   "処理": [
+ *     "1: 元画像の範囲上での床の画素番号を求め、切り抜きの原点を引く",
+ *     "2: 切り抜きの寸法の外なら -1 を返す"
+ *   ],
+ *   "引数": {
+ *     "center": "格子の中心座標", "start": "元画像の範囲の始点", "end": "元画像の範囲の終点",
+ *     "pixels": "元画像の画素数", "origin": "切り抜きの原点", "count": "切り抜きの寸法"
+ *   },
+ *   "戻り値": "切り抜き上の画素番号、範囲外なら -1",
+ *   "エラー": "なし"
+ * }
+ */
+function sourceIndex(
+  center: Rational,
+  start: Rational,
+  end: Rational,
+  pixels: number,
+  origin: number,
+  count: number,
+): number {
+  const index = center.relFloor(start, end, pixels) - origin;
+  return index < 0 || index >= count ? -1 : index;
 }
