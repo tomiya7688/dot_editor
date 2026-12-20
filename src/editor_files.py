@@ -161,8 +161,9 @@ class FilesMixin:
     #   責務: [new_project: 未保存の確認のうえ、保存先の無い空の新しい作品を作る]
     #   処理: [
     #     1: 未保存の変更があれば保存・破棄・キャンセルを確認する
-    #     2: 続行できるときだけ、現在の解像度の空の作品を作り、現在のパスを空にする
-    #     3: 新しい作品を保存済みの基準にする（リセットと違い、確認は未保存の変更に対してだけ）
+    #     2: 大きさ入力の画面（幅・高さ・比率ボタン）を開き、キャンセルなら何もしない
+    #     3: 入力された大きさの空の作品を作り、現在のパスを空にする
+    #     4: 新しい作品を保存済みの基準にする（リセットと違い、確認は未保存の変更に対してだけ）
     #   ]
     #   引数: []
     #   戻り値: [作成したら真。キャンセルや保存失敗なら偽で、作品・履歴・パスは元のまま]
@@ -170,9 +171,12 @@ class FilesMixin:
     def new_project(self):
         if not self.confirm_discard("新規作品"):
             return False
+        size = self.ask_new_project_size()
+        if size is None:
+            return False
         # 表示更新が途中で失敗しても前の保存先を上書きしないよう、先に保存先を外す
         self.current_path = None
-        self.reset_canvas_model()
+        self.reset_canvas_model(*size)
         self.mark_saved()
         return True
 

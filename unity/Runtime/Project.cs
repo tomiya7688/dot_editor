@@ -36,9 +36,9 @@ namespace HyperDot
 
         sealed class AddLayerEdit : IEdit
         {
-            public Layer Added; public string PreviousActive;
+            public Layer Added; public string PreviousActive; public bool KeepActive;
             public void Undo(Project p) { p.layers.Remove(Added); p.ActiveLayer = PreviousActive; }
-            public void Redo(Project p) { p.layers.Add(Added); p.ActiveLayer = Added.Name; }
+            public void Redo(Project p) { p.layers.Add(Added); p.ActiveLayer = KeepActive ? PreviousActive : Added.Name; }
         }
 
         sealed class VisibleEdit : IEdit
@@ -200,6 +200,39 @@ namespace HyperDot
             layers.Add(layer);
             ActiveLayer = clean;
             Record(edit);
+        }
+
+        // {
+        //   責務: [ImportImage: 画像を作品の解像度へ合わせ（縮小・中央配置・拡大なし）、通常のレイヤーとして最上位へ追加する。取り消せる]
+        //   処理: [重ならない名前（画像・画像2…）で追加し、選択中のレイヤーと解像度は変えない。失敗時は作品を変えない]
+        //   引数: [pixels: 行優先のRGBA画素列, width/height: 画像の寸法]
+        //   戻り値: [追加したレイヤー名]
+        //   エラー: [ArgumentException（寸法不正・256層超過）, PixelBudgetExceededException（合計画素数の上限）]
+        // }
+        public string ImportImage(Rgba[] pixels, int width, int height)
+        {
+            var fitted = ImageFit.Fit(pixels, width, height, Width, Height);
+            if (layers.Count >= MaxLayers) throw new ArgumentException("too many layers");
+            CheckBudget(StoredPixels() + (long)Width * Height);
+            string name = ImageFit.UniqueName(LayerNames);
+            var canvas = new PixelCanvas(Width, Height);
+            canvas.Restore(new CanvasState(ResolutionField.FromImage(fitted, Width, Height), new Dictionary<SplitKey, SplitState>()));
+            var layer = new Layer { Name = name, Canvas = canvas };
+            Record(new AddLayerEdit { Added = layer, PreviousActive = ActiveLayer, KeepActive = true });
+            layers.Add(layer);
+            return name;
+        }
+
+        // {
+        //   責務: [ImportPng: PNGのバイト列を復号して画像レイヤーとして取り込む]
+        //   引数: [png: PNGのバイト列]
+        //   戻り値: [追加したレイヤー名]
+        //   エラー: [FormatException（壊れたPNG）, ArgumentException, PixelBudgetExceededException]
+        // }
+        public string ImportPng(byte[] png)
+        {
+            var px = PngReader.Decode(png, out int w, out int h);
+            return ImportImage(px, w, h);
         }
 
         // {

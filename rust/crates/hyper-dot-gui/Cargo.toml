@@ -14,3 +14,13 @@ path = "src/main.rs"
 [dependencies]
 eframe = "0.38"
 hyper-dot-core = { path = "../hyper-dot-core" }
+
+# ブラウザ（wasm32）だけで使う依存。ファイルの選択・保存とcanvasへの描画の接着に必要な最小限
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement",
+    "HtmlAnchorElement", "Node", "console", "Blob", "BlobPropertyBag", "Url", "Storage",
+] }

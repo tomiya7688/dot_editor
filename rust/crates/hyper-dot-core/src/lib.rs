@@ -28,6 +28,7 @@ pub mod project_json;
 mod project_json_error;
 mod project_json_import;
 pub mod raster;
+pub mod ratio_preset;
 mod rational_coordinate;
 pub mod resolution;
 pub mod resolution_field;

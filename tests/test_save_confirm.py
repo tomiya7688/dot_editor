@@ -202,6 +202,22 @@ class NewProjectAndPathTests(unittest.TestCase):
         self.assertFalse(editor.is_dirty())
 
     # {
+    #   責務: [test_new_project_uses_dialog_size_and_cancel: 新規作品が入力された大きさで作られ、大きさ入力の取消では何も変わらないことを検証する]
+    #   処理: [1: 取消で偽と元の大きさを確認する 2: 大きさ入力の結果で作られることを確認する]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_new_project_uses_dialog_size_and_cancel(self):
+        editor = make_editor()
+        editor.ask_new_project_size = lambda: None
+        self.assertFalse(editor.new_project())
+        self.assertEqual(editor.backend.resolution, (4, 4))
+        editor.ask_new_project_size = lambda: (6, 3)
+        self.assertTrue(editor.new_project())
+        self.assertEqual(editor.backend.resolution, (6, 3))
+        self.assertEqual((editor.num_pixels_x, editor.num_pixels_y), (6, 3))
+
+    # {
     #   責務: [test_save_uses_current_path_and_save_as_switches: 通常保存は現在のパスへ、名前を付けて保存は新しい先へ保存しパスを切り替えることを検証する]
     #   処理: [
     #     1: 保存先未定の保存が名前を付けて保存になることを確認する

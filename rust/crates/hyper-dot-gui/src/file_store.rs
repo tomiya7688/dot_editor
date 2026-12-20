@@ -6,6 +6,9 @@ use hyper_dot_core::palette_store::{self, PaletteStoreError, Rgb, SavedPalette};
 
 use crate::session::Session;
 
+#[cfg(any(target_arch = "wasm32", test))]
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+
 ///  {
 ///    責務: [WorkStore: 作品を読み書きする差し替え口。デスクトップ以外の環境では別の実装を入れる]
 ///    処理: [読込は作品を新しく作って返し、保存は作品の保存済み状態を更新する（実装の責任）]
@@ -139,6 +142,134 @@ impl PaletteStore for DesktopStore {
     }
 }
 
+///  {
+///    責務: [MemoryStore: メモリ上の仮想ファイルで作品とパレットを読み書きする実装。Web版が使う]
+///    フィールド: [files: 保存先の名前から中身（バイト列）への表。複製は同じ表を共有する]
+///    補足: [ブラウザには自由なファイルパスが無いため、名前を鍵にした表で代用する。ダウンロードとアップロードは呼び出し側（Web版の接着部）が表との間で行う]
+/// }
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Default)]
+pub struct MemoryStore {
+    files: Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl MemoryStore {
+    ///  {
+    ///    責務: [put: 仮想ファイルの中身を置く（アップロードされたファイルの受け入れ）]
+    ///    処理: [同名があれば置き換える]
+    ///    引数: [path: 名前, bytes: 中身]
+    ///    戻り値: [なし]
+    /// }
+    pub fn put(&self, path: &Path, bytes: Vec<u8>) {
+        self.files.borrow_mut().insert(path.to_path_buf(), bytes);
+    }
+
+    ///  {
+    ///    責務: [get: 仮想ファイルの中身を複製して返す（ダウンロードする内容の取り出し）]
+    ///    処理: [名前で表を引く]
+    ///    引数: [path: 名前]
+    ///    戻り値: [中身。無ければNone]
+    /// }
+    pub fn get(&self, path: &Path) -> Option<Vec<u8>> {
+        self.files.borrow().get(path).cloned()
+    }
+
+    ///  {
+    ///    責務: [palettes_at: 仮想ファイルのパレット一覧を読む。無ければ空]
+    ///    処理: [無ければ空の一覧。あれば検証して読む（壊れていればエラー）]
+    ///    引数: [path: 名前]
+    ///    戻り値: [一覧。失敗は PaletteStoreError]
+    /// }
+    fn palettes_at(&self, path: &Path) -> Result<Vec<SavedPalette>, PaletteStoreError> {
+        match self.get(path) {
+            None => Ok(Vec::new()),
+            Some(bytes) => {
+                let text = String::from_utf8(bytes)
+                    .map_err(|error| PaletteStoreError::InvalidFile(error.to_string()))?;
+                palette_store::parse_palettes(&text)
+            }
+        }
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl WorkStore for MemoryStore {
+    ///  {
+    ///    責務: [load_work: 仮想ファイルのJSON v2から作品を作る]
+    ///    処理: [名前の中身を文字列として読み、設定の上限内で解釈する。無ければ説明を返す]
+    ///    引数: [path: 名前]
+    ///    戻り値: [作品。失敗は説明の文字列]
+    /// }
+    fn load_work(&self, path: &Path) -> Result<Session, String> {
+        let bytes = self.get(path).ok_or_else(|| {
+            format!(
+                "{}がありません。先にファイルを選んでください",
+                path.display()
+            )
+        })?;
+        let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
+        Session::from_json_text(&text, path, crate::session::pixel_budget()?)
+    }
+
+    ///  {
+    ///    責務: [save_work: 作品をJSON v2にして仮想ファイルへ置く]
+    ///    処理: [Session::save_to_text で文字列にし、名前の中身を置き換える]
+    ///    引数: [session: 保存する作品, path: 名前]
+    ///    戻り値: [成功はOk(())。失敗は説明の文字列]
+    /// }
+    fn save_work(&self, session: &mut Session, path: &Path) -> Result<(), String> {
+        let text = session.save_to_text(path)?;
+        self.put(path, text.into_bytes());
+        Ok(())
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl PaletteStore for MemoryStore {
+    ///  {
+    ///    責務: [load_palettes: 仮想ファイルのパレット一覧を読む]
+    ///    処理: [palettes_at へ委ねる]
+    ///    引数: [path: 名前]
+    ///    戻り値: [一覧。失敗は PaletteStoreError]
+    /// }
+    fn load_palettes(&self, path: &Path) -> Result<Vec<SavedPalette>, PaletteStoreError> {
+        self.palettes_at(path)
+    }
+
+    ///  {
+    ///    責務: [save_palette: 一覧へ追加または置き換えて書き戻す]
+    ///    処理: [読み、Coreの upsert_palette の規則で更新し、書き戻す。失敗時は中身を変えない]
+    ///    引数: [path: 名前, name: パレット名, colors: 色の並び, replace: 同名を置き換えるなら真]
+    ///    戻り値: [成功は Ok(())。失敗は PaletteStoreError]
+    /// }
+    fn save_palette(
+        &self,
+        path: &Path,
+        name: &str,
+        colors: &[Rgb],
+        replace: bool,
+    ) -> Result<(), PaletteStoreError> {
+        let mut palettes = self.palettes_at(path)?;
+        palette_store::upsert_palette(&mut palettes, name, colors, replace)?;
+        self.put(path, palette_store::dump_palettes(&palettes).into_bytes());
+        Ok(())
+    }
+
+    ///  {
+    ///    責務: [delete_palette: 一覧から1件消して書き戻す]
+    ///    処理: [読み、Coreの remove_palette の規則で更新し、書き戻す。失敗時は中身を変えない]
+    ///    引数: [path: 名前, name: 消すパレット名]
+    ///    戻り値: [成功は Ok(())。失敗は PaletteStoreError]
+    /// }
+    fn delete_palette(&self, path: &Path, name: &str) -> Result<(), PaletteStoreError> {
+        let mut palettes = self.palettes_at(path)?;
+        palette_store::remove_palette(&mut palettes, name)?;
+        self.put(path, palette_store::dump_palettes(&palettes).into_bytes());
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +327,62 @@ mod tests {
         assert_eq!(loaded.resolution().width(), 4);
         assert_eq!(loaded.resolution().height(), 3);
         assert!(!loaded.is_dirty());
+    }
+
+    ///  {
+    ///    責務: [memory_store_round_trips_palettes: メモリ実装でパレットの保存・同名拒否・削除ができることを確かめる]
+    ///    処理: [保存、同名の拒否、置き換え、削除、無い名前の削除を順に調べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn memory_store_round_trips_palettes() {
+        let store = MemoryStore::default();
+        let path = Path::new("palettes.json");
+        assert!(store.load_palettes(path).expect("無ければ空").is_empty());
+        store
+            .save_palette(path, "red", &[[255, 0, 0]], false)
+            .expect("保存できる");
+        assert!(matches!(
+            store.save_palette(path, "red", &[[1, 2, 3]], false),
+            Err(PaletteStoreError::NameExists(_))
+        ));
+        store
+            .save_palette(path, "red", &[[1, 2, 3]], true)
+            .expect("置き換えられる");
+        assert_eq!(
+            store.load_palettes(path).expect("読める")[0].colors,
+            vec![[1, 2, 3]]
+        );
+        store.delete_palette(path, "red").expect("削除できる");
+        assert!(matches!(
+            store.delete_palette(path, "red"),
+            Err(PaletteStoreError::NotFound(_))
+        ));
+    }
+
+    ///  {
+    ///    責務: [memory_store_round_trips_work: メモリ実装で作品を保存して読み直せることと、無い名前の読込が失敗することを確かめる]
+    ///    処理: [保存後に中身が取り出せ、読み直した解像度が同じで未保存でないこと、壊れた中身が失敗することを調べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn memory_store_round_trips_work() {
+        let store = MemoryStore::default();
+        let path = Path::new("art.json");
+        assert!(store.load_work(path).is_err());
+        let resolution = Resolution::new(4, 3).expect("解像度は正");
+        let mut session = Session::new(resolution).expect("作品は作れる");
+        store.save_work(&mut session, path).expect("保存できる");
+        assert!(store.get(path).is_some());
+        let loaded = store.load_work(path).expect("読み込める");
+        assert_eq!(
+            (loaded.resolution().width(), loaded.resolution().height()),
+            (4, 3)
+        );
+        assert!(!loaded.is_dirty());
+        store.put(path, b"{".to_vec());
+        assert!(store.load_work(path).is_err());
     }
 }

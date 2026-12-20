@@ -389,10 +389,57 @@ pub fn save_palette_with_timeout(
     replace: bool,
     timeout: Duration,
 ) -> Result<(), PaletteStoreError> {
-    let name = clean_name(name)?;
-    let colors = clean_colors(colors)?;
     let _lock = PaletteLock::acquire(path, timeout)?;
     let mut palettes = load_palettes(path)?;
+    upsert_palette(&mut palettes, name, colors, replace)?;
+    write_palettes(path, &palettes)
+}
+
+/// {
+///   責務: [delete_palette: 名前の一致する保存済みパレットを1件消す（既定の待ち時間で排他する）]
+///   処理: [delete_palette_with_timeoutに既定の待ち時間を渡す]
+///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前]
+///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
+/// }
+pub fn delete_palette(path: &Path, name: &str) -> Result<(), PaletteStoreError> {
+    delete_palette_with_timeout(path, name, LOCK_TIMEOUT)
+}
+
+/// {
+///   責務: [delete_palette_with_timeout: プロセス間で排他して、名前の一致するパレットを1件消す]
+///   処理: [
+///     1: 同じフォルダのロックファイルを期限まで待って取る（取れなければBusyで、何も書かない）
+///     2: ロック下でファイルを読み直し、同名の1件を除く（同名が無ければNotFound）
+///     3: 原子的に書き込み、ロックを手放す
+///   ]
+///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前, timeout: ロックを待つ最長時間]
+///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
+/// }
+pub fn delete_palette_with_timeout(
+    path: &Path,
+    name: &str,
+    timeout: Duration,
+) -> Result<(), PaletteStoreError> {
+    let _lock = PaletteLock::acquire(path, timeout)?;
+    let mut palettes = load_palettes(path)?;
+    remove_palette(&mut palettes, name)?;
+    write_palettes(path, &palettes)
+}
+
+/// {
+///   責務: [upsert_palette: 一覧へ名前付きパレットを追加または置き換える（ファイルに触れない）]
+///   処理: [名前と色を検証し、同名はreplaceが偽ならNameExists、真なら置き換え。無ければ50件の上限を確かめて追加する]
+///   引数: [palettes: 対象の一覧, name: 名前, colors: RGBの色の並び, replace: 同名を置き換えるなら真]
+///   戻り値: [成功時は単位値。失敗時は一覧を変えない]
+/// }
+pub fn upsert_palette(
+    palettes: &mut Vec<SavedPalette>,
+    name: &str,
+    colors: &[Rgb],
+    replace: bool,
+) -> Result<(), PaletteStoreError> {
+    let name = clean_name(name)?;
+    let colors = clean_colors(colors)?;
     let saved = SavedPalette {
         name: name.clone(),
         colors,
@@ -407,46 +454,26 @@ pub fn save_palette_with_timeout(
         }
         None => palettes.push(saved),
     }
-    write_palettes(path, &palettes)
+    Ok(())
 }
 
 /// {
-///   責務: [delete_palette: 名前の一致する保存済みパレットを1件消す（既定の待ち時間でロックを取る）]
-///   処理: [delete_palette_with_timeout を LOCK_TIMEOUT で呼ぶ]
-///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前]
-///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
+///   責務: [remove_palette: 一覧から名前の一致するパレットを1件取り除く（ファイルに触れない）]
+///   処理: [名前を検証し、同名が無ければNotFound、あれば取り除く]
+///   引数: [palettes: 対象の一覧, name: 消すパレットの名前]
+///   戻り値: [成功時は単位値。失敗時は一覧を変えない]
 /// }
-pub fn delete_palette(path: &Path, name: &str) -> Result<(), PaletteStoreError> {
-    delete_palette_with_timeout(path, name, LOCK_TIMEOUT)
-}
-
-/// {
-///   責務: [delete_palette_with_timeout: プロセス間で排他して、名前の一致するパレットを1件消す]
-///   処理: [
-///     1: 名前を検証し、ロックを期限まで待って取る（取れなければBusy）
-///     2: ロック下でファイルを読み直し、同名が無ければNotFoundにする
-///     3: 同名の1件を除いて原子的に書き込む
-///   ]
-///   引数: [path: 対象のパレットファイル, name: 消すパレットの名前, timeout: ロックを待つ最長時間]
-///   戻り値: [成功時は単位値。失敗時は既存のファイルを変えない]
-/// }
-pub fn delete_palette_with_timeout(
-    path: &Path,
+pub fn remove_palette(
+    palettes: &mut Vec<SavedPalette>,
     name: &str,
-    timeout: Duration,
 ) -> Result<(), PaletteStoreError> {
     let name = clean_name(name)?;
-    let _lock = PaletteLock::acquire(path, timeout)?;
-    let palettes = load_palettes(path)?;
-    let remaining: Vec<SavedPalette> = palettes
-        .iter()
-        .filter(|palette| palette.name != name)
-        .cloned()
-        .collect();
-    if remaining.len() == palettes.len() {
+    let before = palettes.len();
+    palettes.retain(|palette| palette.name != name);
+    if palettes.len() == before {
         return Err(PaletteStoreError::NotFound(name));
     }
-    write_palettes(path, &remaining)
+    Ok(())
 }
 
 /// {

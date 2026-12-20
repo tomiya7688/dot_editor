@@ -149,6 +149,20 @@ IndexedDB のデータは、ブラウザが容量を足りなくした時に消�
 - パレット保存の形式: [GUI操作性](gui-usability.md)（2 パレットの保存）
 - 作品の保存形式: [CLI契約](../CLI契約.md)（保存形式と保存の安全性）
 
+## W-3 の実装（ブラウザでのGUI）
+
+`hyper-dot-gui` は `wasm32-unknown-unknown` でもビルドできます。入口は `src/web.rs`（wasm32 のときだけ）で、eframe の `WebRunner` が `web/index.html` の `canvas#hyper_dot_canvas` に画面を載せます。ファイル入出力の差し替え（W-2 の trait）は次のとおりです。
+
+| 操作 | Web版の動き |
+| --- | --- |
+| 作品の保存 | JSON v2 をメモリ上の仮想ファイル（`MemoryStore`）へ書き、同じ内容をダウンロードする |
+| 作品の読込 | ブラウザへJSONファイルをドラッグ＆ドロップ。内容を仮想ファイルに置いて読み込む |
+| パレット | 仮想ファイルに保存し、localStorage（鍵 `hyper-dot-palettes`）へ写す。起動時に戻す。同名・件数の規則はCoreの `upsert_palette` と `remove_palette` を共有する |
+
+- 範囲外（残り）: PNG書き出しのダウンロード（W-4）、IndexedDB、`palettes.json` の出し入れ、メモリ上限の Web 向け既定（W-6）。
+- ビルド確認: `cargo build -p hyper-dot-gui --target wasm32-unknown-unknown`（`rustup target add wasm32-unknown-unknown` が必要）。
+- ブラウザ用の成果物は、[Trunk](https://trunkrs.dev/) を使う場合 `rust/crates/hyper-dot-gui/web` で `trunk serve`（またはwasm-bindgen-cliで接着コードを作り、`index.html` から読む）。Trunk は未導入の環境では未確認です。
+
 ## 組み込みライブラリ（hyper-dot-wasm）の範囲
 
 Rust版GUIのWeb配布とは別の成果物として、`rust/crates/hyper-dot-wasm` を作りました。他のWebアプリやNode.jsが、WebAssemblyモジュールとして編集機能を呼べます。safe Rustのままで、`#![forbid(unsafe_code)]` を保ちます。

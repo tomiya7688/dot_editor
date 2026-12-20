@@ -8,6 +8,7 @@ package dot.editor.embed
 class PixelCanvas(val width: Int, val height: Int) {
     init {
         require(width > 0 && height > 0) { "canvas size must be positive" }
+        require(width <= MAX_DIMENSION && height <= MAX_DIMENSION) { "canvas side exceeds limit" }
         require(width.toLong() * height <= MAX_PIXELS) { "canvas is too large" }
     }
 
@@ -213,8 +214,13 @@ class PixelCanvas(val width: Int, val height: Int) {
 
     companion object {
         // {
-        //   責務: [MAX_PIXELS: 1枚あたりの画素数の上限（JVMの配列で確保できる安全な値）]
+        //   責務: [MAX_PIXELS: 画素数の上限（8K仕様の33,177,600 = 7680x4320。Python版・Rust版と同じ）]
         // }
-        const val MAX_PIXELS = 1L shl 26
+        const val MAX_PIXELS = 33_177_600L
+
+        // {
+        //   責務: [MAX_DIMENSION: 1辺の上限（8192。Python版・Rust版と同じ）]
+        // }
+        const val MAX_DIMENSION = 8192
     }
 }
