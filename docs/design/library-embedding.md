@@ -151,7 +151,8 @@ dtEd付きPNG、レイヤーの並び替え、画像の取込は未公開です�
   - レイヤー: 追加・削除・名前変更・移動・表示切替（`AddLayer`・`RemoveLayer`・`RenameLayer`・`MoveLayer`・`SetLayerVisible`）
   - 履歴: 取り消し・やり直し（`Undo`・`Redo`）
   - 書き出し: PNG（`ExportPng`。等倍と指定解像度）、完成絵形式（`ExportDotArtPng`。dtEd付き）。完成絵の読込（`DotArtPng.Read`）は dtEd の情報だけを読み、画素は復号しません
-- 未実装: PNG の画素の読込（取込）。GUI。
+- 画像の取込: `PngReader.Decode`（PNGの全色型・ビット深度・インターレース）、`ImageFit`（縮小・中央配置、Rust版と同じ規則）、`Project.ImportImage`/`ImportPng`（最上位に「画像」レイヤーを追加。取り消せる）。BMP・JPEG・GIF・WebP はライブラリでは復号せず、Unity標準の `ImageConversion.LoadImage` で得た画素を `ImportImage` へ渡す想定です（Editor未確認）
+- 未実装: GUI。
 - 確認（事実）: `unity/Tests~/`（xunit、net8.0）の 70 件が通ることを、2026-12-20 に `dotnet test` で確認しました。Unity Editor での動作（対応版の確認を含む）は未確認です。
 - 前提（未確認・未決）: Unity 2021.3 での実際の読込、公開先（UPM のレジストリや Git URL など）と配布方法は未確認です。決定は所有者が行います（未決事項 1）。
 

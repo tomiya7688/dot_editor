@@ -7,6 +7,7 @@ extends RefCounted
 const DocScript = preload("res://addons/dot_editor/core/dot_art_document.gd")
 const HistoryScript = preload("res://addons/dot_editor/core/dot_art_history.gd")
 const Codec = preload("res://addons/dot_editor/core/dot_art_codec.gd")
+const PngScript = preload("res://addons/dot_editor/core/dot_art_png.gd")
 
 # レイヤーの上限（Python版と同じ256枚）。
 const MAX_LAYERS := 256
@@ -445,6 +446,85 @@ func load_file(path: String) -> String:
 	var text := file.get_as_text()
 	file.close()
 	return load_text(text)
+
+
+# {
+#   責務: [表示中のレイヤーを合成した結果を、dtEd付きのPNGにする]
+#   処理: [全画素を合成してRGBA8の列にし、PNGへ符号化する。色数が上限を超えるときはdtEdなし]
+#   引数: [scale: 拡大率の目安（1〜1024）, author: 作者表記（任意）]
+#   戻り値: [PNGのバイト列。作品が無い、または引数が範囲外なら空]
+# }
+func export_png_bytes(scale: int = 1, author: String = "") -> PackedByteArray:
+	var doc = active_document()
+	if doc == null:
+		return PackedByteArray()
+	if scale < 1 or scale > PngScript.MAX_SCALE or author.to_utf8_buffer().size() > PngScript.MAX_AUTHOR_BYTES:
+		return PackedByteArray()
+	var rgba := PackedByteArray()
+	rgba.resize(doc.width * doc.height * 4)
+	for y in range(doc.height):
+		for x in range(doc.width):
+			var c: Array = composite_pixel(x, y)
+			var i := (y * doc.width + x) * 4
+			rgba[i] = c[0]
+			rgba[i + 1] = c[1]
+			rgba[i + 2] = c[2]
+			rgba[i + 3] = c[3]
+	return PngScript.encode(doc.width, doc.height, rgba, scale, author)
+
+
+# {
+#   責務: [合成結果をPNGファイルへ安全に書き出す]
+#   処理: [PNGを作り、一時ファイルへ書いてから正式な名前へ入れ替える]
+#   引数: [path: 保存先, scale: 拡大率, author: 作者表記]
+#   戻り値: [成功なら空文字、失敗ならエラー文言]
+# }
+func export_png_file(path: String, scale: int = 1, author: String = "") -> String:
+	var png := export_png_bytes(scale, author)
+	if png.is_empty():
+		return "書き出せる作品がないか、拡大率・作者表記が範囲外です"
+	var temporary := path + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return "保存先を開けません（%s）" % error_string(FileAccess.get_open_error())
+	file.store_buffer(png)
+	file.close()
+	var err := DirAccess.rename_absolute(temporary, path)
+	if err != OK:
+		DirAccess.remove_absolute(temporary)
+		return "保存に失敗しました（%s）" % error_string(err)
+	return ""
+
+
+# {
+#   責務: [画像のバイト列（PNG・JPEG・BMP・WebP）から、背景1枚の新しい作品を開く]
+#   処理: [読込に成功したら、画素を写した背景レイヤーで置き換えて履歴を空にする。失敗なら何も変えない]
+#   引数: [bytes: 画像ファイルの全バイト列]
+#   戻り値: [成功なら空文字、失敗ならエラー文言]
+# }
+func import_image_bytes(bytes: PackedByteArray) -> String:
+	var result: Dictionary = PngScript.decode(bytes)
+	if result["error"] != "":
+		return result["error"]
+	var doc = DocScript.new(result["width"], result["height"])
+	doc.pixel_bytes = result["rgba"]
+	_layers = [_make_layer("背景", doc)]
+	_active = 0
+	_reset_history()
+	return ""
+
+
+# {
+#   責務: [画像ファイルを読み、背景1枚の新しい作品として開く]
+#   処理: [ファイルのバイト列を読み、import_image_bytesへ渡す]
+#   引数: [path: 画像ファイルのパス]
+#   戻り値: [成功なら空文字、失敗ならエラー文言]
+# }
+func import_image_file(path: String) -> String:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return "ファイルを開けません（%s）" % error_string(FileAccess.get_open_error())
+	return import_image_bytes(bytes)
 
 
 # {

@@ -6,7 +6,9 @@ from tkinter import messagebox
 
 import canvas_limits
 from canvas_limits import CanvasLimitsError
+from new_project_size import parse_new_size
 from pixel_commands import PixelCommandAPI
+from ratio_presets import RATIO_PRESETS
 
 
 # {
@@ -142,6 +144,85 @@ class DialogsMixin:
         )
         entry.bind("<Return>", save)
         entry.focus_set()
+
+    # {
+    #   責務: [ask_new_project_size: 新規作品の幅・高さを入力する画面を開き、確定した大きさを返す]
+    #   処理: [
+    #     1: 幅・高さの入力欄と、比率ボタン（押すと表の値を入れる）を並べる
+    #     2: 作成ボタンで parse_new_size により検査し、失敗なら入力欄の下に理由を出して閉じない
+    #     3: キャンセルや閉じる操作では何も返さない
+    #   ]
+    #   引数: [self: 現在の画面の状態]
+    #   戻り値: [(幅, 高さ)。キャンセル時はNone。親画面が無い（画面なしの実行）ときは現在の解像度]
+    # }
+    def ask_new_project_size(self):
+        master = getattr(self, "master", None)
+        if master is None:
+            return self.backend.resolution
+        self.cancel_stroke()
+        result = []
+        window = tk.Toplevel(master)
+        window.title("新規作品")
+        window.transient(master)
+        width_var = tk.StringVar(master=window, value=str(self.backend.width))
+        height_var = tk.StringVar(master=window, value=str(self.backend.height))
+        fields = tk.Frame(window)
+        fields.pack(padx=12, pady=(12, 4))
+        tk.Label(fields, text="幅").grid(row=0, column=0)
+        width_entry = tk.Entry(fields, textvariable=width_var, width=8)
+        width_entry.grid(row=0, column=1, padx=4)
+        tk.Label(fields, text="高さ").grid(row=0, column=2)
+        tk.Entry(fields, textvariable=height_var, width=8).grid(row=0, column=3, padx=4)
+        presets = tk.Frame(window)
+        presets.pack(padx=12, pady=4)
+        message = tk.Label(
+            window, text="", fg="#b00020", anchor="w", justify="left", wraplength=320
+        )
+        message.pack(fill="x", padx=12, pady=4)
+
+        # {
+        #   責務: [fill: 比率ボタンの値を幅・高さの入力欄へ入れる]
+        #   処理: [幅と高さの変数へ表の値を入れ、前のエラー表示を消す]
+        #   引数: [preset: RatioPreset]
+        #   戻り値: [なし]
+        # }
+        def fill(preset):
+            width_var.set(str(preset.width))
+            height_var.set(str(preset.height))
+            message.config(text="")
+
+        for preset in RATIO_PRESETS:
+            tk.Button(presets, text=preset.label, command=lambda preset=preset: fill(preset)).pack(
+                side="left", padx=2
+            )
+        buttons = tk.Frame(window)
+        buttons.pack(fill="x", padx=12, pady=(4, 12))
+
+        # {
+        #   責務: [create: 入力を検査し、通れば結果を保存して閉じる]
+        #   処理: [parse_new_sizeで検査し、失敗なら理由を表示、成功なら結果を保存して閉じる]
+        #   引数: [event: Enterキーのイベント（ボタンではNone）]
+        #   戻り値: [なし。失敗時は理由を表示して閉じない]
+        # }
+        def create(event=None):
+            width, height, reason = parse_new_size(width_var.get(), height_var.get())
+            if reason:
+                message.config(text=reason)
+                return
+            result.append((width, height))
+            window.destroy()
+
+        tk.Button(buttons, text="作成", command=create).pack(side="right")
+        tk.Button(buttons, text="キャンセル", command=window.destroy).pack(
+            side="right", padx=(0, 8)
+        )
+        window.bind("<Return>", create)
+        window.bind("<Escape>", lambda event: window.destroy())
+        window.new_project_controls = (width_var, height_var, fill, create)
+        width_entry.focus_set()
+        window.grab_set()
+        master.wait_window(window)
+        return result[0] if result else None
 
     # {
     #   責務: [run_dialog: ダイアログを親付きで開き、閉じた後にフォーカスを元へ戻す]
