@@ -6,9 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-HOOK = (
-    Path(__file__).resolve().parents[1] / ".claude" / "hooks" / "agent_launch_gate.py"
-)
+HOOK = Path(__file__).resolve().parents[1] / ".claude" / "hooks" / "agent_launch_gate.py"
 SPEC = importlib.util.spec_from_file_location("agent_launch_gate", HOOK)
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
@@ -28,8 +26,7 @@ UNDER_SONNET = (
 )
 # 合計2件中 opus が1件（50%）で上限 2% を超える
 OVER_OPUS = (
-    HEADER
-    + "2026-12-20,#1,implementer-opus,opus,t,r\n2026-12-20,#1,implementer,haiku,t,r\n"
+    HEADER + "2026-12-20,#1,implementer-opus,opus,t,r\n2026-12-20,#1,implementer,haiku,t,r\n"
 )
 
 
@@ -185,9 +182,7 @@ class GateTests(unittest.TestCase):
     #   戻り値: [なし、不一致なら失敗]
     # }
     def test_non_agent_tool_ignored(self):
-        self.assertIsNone(
-            self.call("sonnet", self.ledger(OVER_SONNET), tool_name="Edit")
-        )
+        self.assertIsNone(self.call("sonnet", self.ledger(OVER_SONNET), tool_name="Edit"))
 
     # {
     #   責務: [test_full_model_id_gated: 完全IDの sonnet も対象になることを確かめる]
