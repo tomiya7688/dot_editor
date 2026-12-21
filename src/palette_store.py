@@ -425,7 +425,9 @@ def _write_atomic(target, text):
     try:
         data = text.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise PaletteStoreError("io", f"パレットファイルを書けません: UTF-8にできない文字があります: {error}") from None
+        raise PaletteStoreError(
+            "io", f"パレットファイルを書けません: UTF-8にできない文字があります: {error}"
+        ) from None
     if len(data) > MAX_FILE_BYTES:
         raise PaletteStoreError("limit", "パレットファイルが1 MiBを超えるため保存しません")
     temporary = None
