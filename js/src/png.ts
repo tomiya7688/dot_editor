@@ -1,4 +1,4 @@
-import { inflateSync } from "node:zlib";
+import { adler32, inflateZlib } from "./inflate.js";
 
 /** PNG の署名（8バイト） */
 const SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -38,27 +38,6 @@ function crc32(parts: Uint8Array[]): number {
     }
   }
   return (crc ^ 0xffffffff) >>> 0;
-}
-
-/**
- * {
- *   "責務": "zlib のチェックサム（Adler-32）を求める",
- *   "処理": ["1: 2つの和を法 65521 で更新する"],
- *   "引数": {
- *     "data": "対象のバイト列"
- *   },
- *   "戻り値": "Adler-32 の値",
- *   "エラー": "なし"
- * }
- */
-function adler32(data: Uint8Array): number {
-  let low = 1;
-  let high = 0;
-  for (const byte of data) {
-    low = (low + byte) % 65521;
-    high = (high + low) % 65521;
-  }
-  return ((high << 16) | low) >>> 0;
 }
 
 /**
@@ -229,7 +208,13 @@ export function decodePng(data: Uint8Array): { width: number; height: number; rg
   }
   const channels = colorType === 6 ? 4 : 3;
   const rowBytes = width * channels;
-  const raw = new Uint8Array(inflateSync(Buffer.concat(idat)));
+  const compressed = new Uint8Array(idat.reduce((sum, part) => sum + part.length, 0));
+  let fill = 0;
+  for (const part of idat) {
+    compressed.set(part, fill);
+    fill += part.length;
+  }
+  const raw = inflateZlib(compressed);
   if (raw.length !== (rowBytes + 1) * height) {
     throw new Error("PNG の画素データの長さが合いません");
   }
