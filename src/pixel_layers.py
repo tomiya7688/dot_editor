@@ -38,12 +38,14 @@ RGBA_BYTES_PER_PIXEL = 4
 def created_patch_bytes(before: LayerState, after: LayerState) -> int:
     # 編集前の層ごとの空間フィールドを名前で引けるようにする。
     before_fields = {name: canvas_state[1] for name, canvas_state, _ in before[0]}
+    # 改名された層は名前では見つからないため、空間フィールドの実体（改名では変わらない）でも照合する。
+    before_field_ids = {id(field) for field in before_fields.values()}
     total = 0
     for name, canvas_state, _ in after[0]:
         after_field = canvas_state[1]
         before_field = before_fields.get(name)
-        # 同じフィールドのままなら、新しく作られたパッチはない。
-        if before_field is after_field:
+        # 同じフィールドのままなら、新しく作られたパッチはない（改名された層も含む）。
+        if before_field is after_field or (before_field is None and id(after_field) in before_field_ids):
             continue
         known = {id(tile) for tile in before_field.tiles} if before_field is not None else set()
         for tile in after_field.tiles:
