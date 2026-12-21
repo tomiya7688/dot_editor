@@ -570,7 +570,8 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
     ) -> bool:
         target = resolution(width, height)
         PixelCanvas._validate_detail_policy(detail_policy)
-        if target == self.resolution and detail_policy == "preserve":
+        # 解像度が同じなら保持・破棄のどちらでも変化なしとして履歴を積まない。
+        if target == self.resolution:
             return False
         # Stage every layer first. Validation/allocation failure leaves the
         # original layers, document history and selection unchanged.
