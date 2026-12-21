@@ -96,7 +96,7 @@ impl Raster {
     ///   引数: [
     ///     resolution: 対象の解像度
     ///   ]
-    ///   戻り値: [ラスタまたは確保・予算エラー]
+    ///   戻り値: [ラスタ、または寸法超過・予算超過・確保失敗のRasterError]
     /// }
     pub fn new(resolution: Resolution) -> Result<Self, RasterError> {
         let width = resolution.width();
