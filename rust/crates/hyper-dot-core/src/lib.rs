@@ -12,6 +12,7 @@ pub mod dot_art_png;
 mod field_bounds;
 mod field_patch;
 mod flood_region;
+mod history_stack;
 pub mod image_codec_error;
 mod image_export;
 pub mod image_fit;

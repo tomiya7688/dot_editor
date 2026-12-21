@@ -6,6 +6,7 @@
 
 use crate::canvas::{Canvas, CanvasError};
 use crate::canvas_limits::DEFAULT_MAX_PIXELS;
+use crate::history_stack::HistoryStack;
 use crate::layer_error::LayerError;
 use crate::raster::Raster;
 use crate::resolution::Resolution;
@@ -66,8 +67,7 @@ pub(crate) struct DocumentState {
 ///   フィールド: [
 ///     layers: 下層から上層の順に並ぶレイヤー。末尾が最上層
 ///     active: 編集対象レイヤーの位置
-///     history: 最大50件の編集前の作品状態
-///     future: Redo用の作品状態
+///     history: 最大50件の編集前の作品状態とRedo用の作品状態
 ///     max_pixels: 保持している全レイヤーの画素数の合計の上限（画素数）
 ///   ]
 /// }
@@ -75,8 +75,7 @@ pub(crate) struct DocumentState {
 pub struct LayeredCanvas {
     pub(crate) layers: Vec<LayerEntry>,
     pub(crate) active: usize,
-    history: Vec<DocumentState>,
-    future: Vec<DocumentState>,
+    history: HistoryStack<DocumentState>,
     max_pixels: u64,
 }
 
@@ -101,8 +100,7 @@ impl LayeredCanvas {
         Ok(Self {
             layers: vec![background],
             active: 0,
-            history: Vec::new(),
-            future: Vec::new(),
+            history: HistoryStack::new(HISTORY_LIMIT),
             max_pixels: DEFAULT_MAX_PIXELS,
         })
     }
@@ -144,8 +142,7 @@ impl LayeredCanvas {
         Self {
             layers,
             active,
-            history: Vec::new(),
-            future: Vec::new(),
+            history: HistoryStack::new(HISTORY_LIMIT),
             max_pixels: DEFAULT_MAX_PIXELS,
         }
     }
@@ -663,12 +660,9 @@ impl LayeredCanvas {
     ///   戻り値: [成功時は単位値、確保失敗なら履歴エラー]
     /// }
     pub(crate) fn reserve_history_slot(&mut self) -> Result<(), LayerError> {
-        if self.history.len() < HISTORY_LIMIT {
-            self.history
-                .try_reserve(1)
-                .map_err(|_| LayerError::HistoryAllocationFailed)?;
-        }
-        Ok(())
+        self.history
+            .reserve_undo_slot()
+            .map_err(|_| LayerError::HistoryAllocationFailed)
     }
 
     /// {
@@ -684,8 +678,7 @@ impl LayeredCanvas {
     ///   戻り値: [なし]
     /// }
     pub(crate) fn record(&mut self, before: DocumentState) {
-        self.push_history(before);
-        self.future.clear();
+        self.history.record(before);
     }
 }
 

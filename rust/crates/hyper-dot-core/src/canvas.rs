@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::sync::Arc;
 
+use crate::history_stack::HistoryStack;
 use crate::raster::{MAX_DIMENSION, MAX_PIXELS, Raster, RasterError};
 use crate::resolution::Resolution;
 use crate::resolution_field::{ResolutionField, ResolutionFieldError};
@@ -51,8 +52,7 @@ struct CanvasState {
 ///     resolution: 論理解像度
 ///     field: 保持色と細部
 ///     splits: 解像度別の親色・展開記録
-///     history: 最大50件のUndo状態
-///     future: Redo状態
+///     history: 最大50件のUndo状態とRedo状態
 ///   ]
 /// }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,8 +60,7 @@ pub struct Canvas {
     resolution: Resolution,
     pub(crate) field: ResolutionField,
     pub(crate) splits: Arc<Vec<SplitCell>>,
-    history: Vec<CanvasState>,
-    future: Vec<CanvasState>,
+    history: HistoryStack<CanvasState>,
 }
 
 /// {
@@ -132,8 +131,7 @@ impl Canvas {
             resolution,
             field,
             splits: Arc::new(splits),
-            history: Vec::new(),
-            future: Vec::new(),
+            history: HistoryStack::new(HISTORY_LIMIT),
         }
     }
 
@@ -179,8 +177,7 @@ impl Canvas {
             resolution,
             field: ResolutionField::from_raster(raster),
             splits: Arc::new(Vec::new()),
-            history: Vec::new(),
-            future: Vec::new(),
+            history: HistoryStack::new(HISTORY_LIMIT),
         }
     }
 
@@ -196,7 +193,6 @@ impl Canvas {
     /// }
     pub(crate) fn clear_history(&mut self) {
         self.history.clear();
-        self.future.clear();
     }
 
     /// {
