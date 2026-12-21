@@ -12,35 +12,8 @@ use hyper_dot_core::png_import::{
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
-/// {
-///   責務: [crc32: 検査用にCRC32を独立した実装（表引き）で求める]
-///   処理: [1: 初回だけ256項目の表を作る 2: 表で畳み込む]
-///   引数: [bytes: 対象]
-///   戻り値: [CRC32値]
-/// }
-fn crc32(bytes: &[u8]) -> u32 {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut table = [0u32; 256];
-        for (index, slot) in table.iter_mut().enumerate() {
-            let mut value = index as u32;
-            for _ in 0..8 {
-                value = if value & 1 == 1 {
-                    0xEDB8_8320 ^ (value >> 1)
-                } else {
-                    value >> 1
-                };
-            }
-            *slot = value;
-        }
-        table
-    });
-    let mut value = 0xFFFF_FFFFu32;
-    for byte in bytes {
-        value = table[((value ^ u32::from(*byte)) & 0xFF) as usize] ^ (value >> 8);
-    }
-    !value
-}
+mod common;
+use common::crc32;
 
 /// {
 ///   責務: [adler32: 検査用にAdler-32を求める]

@@ -19,30 +19,8 @@ fn grid(width: u32, height: u32) -> Resolution {
     Resolution::new(width, height).unwrap()
 }
 
-/// {
-///   責務: [crc32: 検査用にCRC32を独立した実装で求める]
-///   処理: [
-///     1: ビット単位で多項式を畳み込む
-///   ]
-///   引数: [
-///     bytes: CRCの対象
-///   ]
-///   戻り値: [CRC32値]
-/// }
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut value = 0xFFFF_FFFFu32;
-    for byte in bytes {
-        value ^= u32::from(*byte);
-        for _ in 0..8 {
-            value = if value & 1 == 1 {
-                0xEDB8_8320 ^ (value >> 1)
-            } else {
-                value >> 1
-            };
-        }
-    }
-    !value
-}
+mod common;
+use common::crc32;
 
 /// {
 ///   責務: [decode: 書き出したPNGを検査しながら画素の行列へ戻す]
