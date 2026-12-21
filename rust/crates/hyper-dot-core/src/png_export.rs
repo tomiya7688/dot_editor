@@ -60,20 +60,27 @@ pub(crate) fn crc32(parts: &[&[u8]]) -> u32 {
 }
 
 /// {
-///   責務: [adler32: zlibストリームの末尾に付けるAdler-32を求める]
+///   責務: [adler32: zlibストリームの検査和（Adler-32）を求める。書き出しと取込の両方で使う]
 ///   処理: [
-///     1: 二つの和を65521で剰余しながらバイトごとに更新する
+///     1: 5552バイトごとに剰余を取りながら加算する（5552は、u32が溢れない最大の区切り）
+///     2: 二つの和を上位16bitと下位16bitに詰めて返す
 ///   ]
 ///   引数: [
-///     data: 圧縮前のバイト列
+///     data: 圧縮前のバイト列（書き出し時は生データ、取込時は展開後のデータ）
 ///   ]
 ///   戻り値: [Adler-32値]
 /// }
-fn adler32(data: &[u8]) -> u32 {
+pub(crate) fn adler32(data: &[u8]) -> u32 {
+    // 5552バイトまでなら和がu32に収まるため、区切りごとに一度だけ剰余を取る。
+    const NMAX: usize = 5552;
     let (mut low, mut high) = (1u32, 0u32);
-    for byte in data {
-        low = (low + u32::from(*byte)) % ADLER_MODULUS;
-        high = (high + low) % ADLER_MODULUS;
+    for chunk in data.chunks(NMAX) {
+        for byte in chunk {
+            low += u32::from(*byte);
+            high += low;
+        }
+        low %= ADLER_MODULUS;
+        high %= ADLER_MODULUS;
     }
     (high << 16) | low
 }
@@ -217,5 +224,45 @@ impl Raster {
         push_chunk(&mut output, b"IDAT", &image)?;
         push_chunk(&mut output, b"IEND", &[])?;
         Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adler32;
+
+    /// {
+    ///   責務: [adler32_known_value: 既知の検査和と一致することを確かめる]
+    ///   処理: [
+    ///     1: "Wikipedia" の Adler-32 が 0x11E60398 になることを確かめる
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし（不一致の場合はテストが失敗する）]
+    ///   補足: [値は Wikipedia の Adler-32 の例による]
+    /// }
+    #[test]
+    fn adler32_known_value() {
+        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+    }
+
+    /// {
+    ///   責務: [adler32_matches_naive_across_chunks: 5552バイトの区切りをまたいでも単純な計算と一致することを確かめる]
+    ///   処理: [
+    ///     1: 0〜255を繰り返す長いデータを作る
+    ///     2: 一バイトごとに剰余を取る単純な計算と結果を比べる
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし（不一致の場合はテストが失敗する）]
+    ///   補足: [区切りの境界（5552・11104など）を跨ぐ長さを使う]
+    /// }
+    #[test]
+    fn adler32_matches_naive_across_chunks() {
+        let data: Vec<u8> = (0..20_000u32).map(|i| (i % 256) as u8).collect();
+        let (mut low, mut high) = (1u32, 0u32);
+        for byte in &data {
+            low = (low + u32::from(*byte)) % 65_521;
+            high = (high + low) % 65_521;
+        }
+        assert_eq!(adler32(&data), (high << 16) | low);
     }
 }

@@ -11,7 +11,7 @@ mod inflate;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use crate::png_export::{SIGNATURE, crc32};
+use crate::png_export::{SIGNATURE, adler32, crc32};
 use crate::raster::{Color, MAX_DIMENSION, MAX_PIXELS, Raster};
 use crate::resolution::Resolution;
 
@@ -366,29 +366,6 @@ fn decompress(idat: &[u8], header: &Header) -> Result<Vec<u8>, PngImportError> {
         return Err(PngImportError::DataTooShort);
     }
     Ok(raw)
-}
-
-/// {
-///   責務: [adler32: Adler-32検査和を求める]
-///   処理: [
-///     1: 5552バイトごとに剰余を取りながら加算する
-///   ]
-///   引数: [
-///     data: 対象
-///   ]
-///   戻り値: [検査和]
-/// }
-fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for chunk in data.chunks(5552) {
-        for byte in chunk {
-            a += u32::from(*byte);
-            b += a;
-        }
-        a %= 65_521;
-        b %= 65_521;
-    }
-    (b << 16) | a
 }
 
 /// {
