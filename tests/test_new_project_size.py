@@ -44,6 +44,24 @@ class ParseNewSizeTests(unittest.TestCase):
             self.assertTrue(result[2], (width, height))
 
     # {
+    #   責務: [test_non_ascii_digit_forms_rejected: 区切り記号・記号付き・全角数字の入力が不正入力として拒否されることを検証する]
+    #   処理: [1: int()は受け入れるが半角数字ではない入力を順に検査し、理由付きで拒否されることを確認する]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_non_ascii_digit_forms_rejected(self):
+        for width, height in [
+            ("1_6", "9"),
+            ("16", "+9"),
+            ("１６", "9"),
+            ("16", "９"),
+            ("1 6", "9"),
+        ]:
+            result = parse_new_size(width, height)
+            self.assertEqual(result[:2], (None, None), (width, height))
+            self.assertTrue(result[2], (width, height))
+
+    # {
     #   責務: [test_all_presets_valid: 全ての比率プリセットが検査を通ることを検証する]
     #   処理: [1: 表の各行を検査に通し、同じ値が返ることを確認する]
     #   引数: [self: テストケース]
