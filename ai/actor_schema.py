@@ -398,6 +398,9 @@ def validate_actor_input(source: Any) -> dict:
         ACTOR_INPUT_SCHEMA_VERSION,
     )
     _check_str(source["prompt"], "input.prompt", 1, MAX_PROMPT_CHARS)
+    # 集合の所属判定は hashable な値だけで行う。list や dict は TypeError になるため先に型を検査する。
+    if not isinstance(source["mode"], str):
+        _fail("input.mode", "文字列ではない")
     if source["mode"] not in ALLOWED_MODES:
         _fail("input.mode", f"未対応のモード: {source['mode']!r}")
     _check_str(source["allowed_commands_version"], "input.allowed_commands_version", 1, 64)
