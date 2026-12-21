@@ -18,9 +18,17 @@ path = "src/main.rs"
 name = "cli-anything-dot-editor"
 path = "src/bin/cli-anything-dot-editor.rs"
 
+[features]
+# 保存経路の障害注入口（テスト専用。通常のビルドでは無効）
+fault-injection = []
+
 [dependencies]
 hyper-dot-core = { path = "../hyper-dot-core" }
 serde_json = "1.0"
 
 [target."cfg(windows)".dependencies]
 winapi-util = "0.1.11"
+
+[dev-dependencies]
+# 統合テストが起動するpixel-cliだけに障害注入口を有効にする
+hyper-dot-cli = { path = ".", features = ["fault-injection"] }

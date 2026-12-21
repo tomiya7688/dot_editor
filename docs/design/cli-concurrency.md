@@ -78,7 +78,14 @@
   - 検証済み(2026-11-07時点、`tests/concurrency.rs`): 古いrevisionの競合、並行編集の全適用、同時new、ロック競合時のバイト不変とdry-runの無生成、同一revisionの同時編集で勝者が1つ(`same_revision_race_has_one_winner`)、残骸の一時ファイルがあっても保存できる(`stale_temporary_files_do_not_break_saving`)、置換後の同期失敗=`commit_uncertain`、リンク・別名の拒否。
   - 追加検証済み: dry-runで作品の更新日時と内容が変わらない(`dry_run_keeps_modification_time`)、Windowsで置換(rename)が実際に失敗した時にio_error・作品バイト不変・一時ファイル残骸なし(`replace_failure_keeps_project_and_cleans_temporary`)、編集中に40回強制終了しても作品が読め、その後の編集がロック待ちにならない(`killed_edits_leave_a_valid_project_and_release_the_lock`、終了時点は遅延で散らす確率的な検証)。
   - 追加検証済み(Unix): 作品のフォルダが読み取り専用で書込みが始まる前に失敗する時、io_error・作品バイト不変・一時ファイル残骸なし・権限回復後の編集成功(`unwritable_folder_fails_before_writing_and_keeps_project`。管理者権限等で書けてしまう環境では何もしない。Linux/macOSのCIで実行)。
-  - 未検証: kill時点を保存の特定段階に固定した検証(現状は時刻を散らすのみ)、書込中のwrite/flush/fsync失敗(安全に再現する注入手段が未整備)、Unixでの置換(rename)失敗の再現。
+  - 障害注入E2E(`tests/fault_injection.rs`): テスト専用の`fault-injection`機能(`src/fault.rs`、通常のビルドでは無効)が、環境変数`PIXEL_CLI_FAULT=<段階>=<fail|pause>`で保存の段階(open/write/flush/fsync/rename/after_rename/dir_sync)に失敗や停止を注入する。停止は`PIXEL_CLI_FAULT_DIR`の合図ファイル(`<段階>.reached`、`<段階>.go`)で行い、時間合わせのsleepは使わない。固定したシナリオは次の6件です。
+    1. `pre_replace_failures_keep_project`: open/write/flush/fsync/renameの各失敗で、io_error・作品バイト不変・一時ファイル残骸なし・次の編集成功。
+    2. `dir_sync_failure_is_commit_uncertain`: 置換後の同期失敗はcommit_uncertain。旧ファイル維持は仮定せず、新しい内容に変わっていること・再読込案内・復帰を確認。
+    3. `temporary_name_collision_does_not_touch_existing_file`: 一時名の最初の候補を既存ファイルと衝突させても、既存ファイルを壊さず保存できる。
+    4. `kill_at_each_stage_leaves_valid_project`: write/fsync/rename/after_renameで停止させて強制終了。置換前は旧バイト、置換後は新内容で、いずれも読めてロックが残らない。
+    5. `held_lock_blocks_second_process_then_sequences`: 保存途中の1つ目が2つ目を`project_busy`で締め出し(作品不変)、再開後は待っていた2つ目も成功して両方の画素が残る。
+    6. `waiting_process_with_stale_revision_conflicts`: ロック待ちの間に1つ目が保存すると、古いrevisionを付けた2つ目は`revision_conflict`で何も保存しない。
+  - 未検証: 実際のdisk full・I/Oエラー(注入は擬似的な失敗)、Unixでの実OSによる置換失敗、`project new`(置換禁止の作成)の途中停止。
 - **C5** Ubuntu/Windows/macOSで実ファイルを使って動作を確認。公開JSON v2をPythonで往復し、画素/レイヤー/保持細部/PNGが一致することを確認する。
   - 検証済み(CIの3 OSで`cargo test`、実ファイルを使う): シンボリックリンク・共有ハードリンク・同一ファイルの別名(`./`経由)・読み取り専用フォルダの拒否や失敗で作品が変わらないこと(`unsafe_path.rs`、`concurrency.rs`)。大文字小文字だけ違う綴りへの書出しは、区別しないファイルシステムで`invalid_output`になり作品が変わらない(`export_to_a_differently_cased_name_of_the_project_is_rejected`。区別するファイルシステムでは条件が起きないため何もしない)。
   - 保証範囲: 置換(rename)の原子性までを保証する。電源断後の耐久性は、Linux/macOSは親フォルダの同期の成功時、Windowsは努力目標で失敗しても成功扱い。確定不明は`commit_uncertain`で知らせる。
