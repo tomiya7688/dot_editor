@@ -262,6 +262,42 @@ GUIウィンドウを開かず起動状態を確認したい場合は `python -m
 
 窓が開くか、基本の操作ができるかを実際の画面で確認したいWindows利用者は、リポジトリ直下の `起動確認.bat` をダブルクリックしてください。確認する項目と結果の見方は[起動確認の手順](docs/起動確認の手順.md)にあります。
 
+## 起動引数で画像を開いて書き出す
+
+ゲームのエディタなど別のプログラムから、画像を開いて直し、決まった場所へPNGで戻せます。引数なしの起動は従来どおりです。
+
+```bash
+python -m dot_editor --open sprite.png --export sprite_out.png --result result.json
+hyper-dot-gui --open sprite.png --export sprite_out.png --result result.json
+```
+
+| 引数 | 意味 |
+| --- | --- |
+| `--open PATH` | 開く作品JSON（`.json`）または画像（PNG・WebP・BMP・JPEG・GIF）。他の引数は `--open` と一緒に使います |
+| `--canvas N` または `--canvas W H` | 画像を開くときの作品の大きさ。省略時は画像の大きさ |
+| `--export PATH` | 「書き出して終了」の書き出し先（`.png`）。指定時だけ、ファイル メニューに「書き出して終了」が出ます |
+| `--export-size N` または `--export-size W H` | 書き出しの解像度。省略時は作品の表示中の大きさ |
+| `--overwrite` | 書き出し先に既存のファイルがあるとき、上書きを許します。省略時は既存のファイルを上書きしません |
+| `--result PATH` | 終了時の結果を書くJSONファイル |
+
+大きさの値は1以上8192以下の整数です（画素数は33,177,600以下）。誤りや読めない対象があると、理由を標準エラーに出して終了値2で終了します。
+
+終了値で結果を判定します。
+
+| 終了値 | 意味 | 結果ファイルの `status` |
+| --- | --- | --- |
+| 0 | 書き出して終了した | `exported` |
+| 2 | 引数・読込・書き出し先の誤り | `error`（`message` に理由） |
+| 3 | 書き出さずに閉じた（書き出し先は変わりません） | `cancelled` |
+
+結果ファイル（UTF-8のJSON）の例:
+
+```json
+{"version": 1, "status": "exported", "output": "sprite_out.png", "width": 64, "height": 64}
+```
+
+未保存の変更があるまま閉じると、「保存せずに閉じますか」と確認します。「はい」で終了値3、「いいえ」で閉じません。詳細は[起動引数の設計](docs/design/gui-launch-args.md)にあります。
+
 ## 仕様・APIリファレンス
 
 - [共通Command API](docs/Command_API.md)
