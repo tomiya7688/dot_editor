@@ -211,6 +211,25 @@ class ActorInputSchemaTest(unittest.TestCase):
                     schema.validate_actor_input(source)
 
     # {
+    #   責務: [mode に list や dict など文字列以外を渡しても、ActorSchemaError で拒否される。]
+    #   処理: [
+    #     1: unittest のアサートで、TypeError ではなく ActorSchemaError が送出されることを検査する。
+    #   ]
+    #   引数: [
+    #     self: テストケース。
+    #   ]
+    #   戻り値: [なし。]
+    # }
+    def test_unhashable_mode_is_rejected_as_schema_error(self):
+        """mode に list や dict を渡すと、TypeError ではなく ActorSchemaError になる。"""
+        for value in (["pixel64"], {"name": "pixel64"}):
+            with self.subTest(mode=type(value).__name__):
+                source = valid_input()
+                source["mode"] = value
+                with self.assertRaises(ActorSchemaError):
+                    schema.validate_actor_input(source)
+
+    # {
     #   責務: [予算・スコア・文字数の範囲外は拒否される。]
     #   処理: [
     #     1: unittest のアサートで期待どおりの受理と拒否を検査する。
