@@ -113,8 +113,8 @@ impl GuiApp {
     }
 
     ///  {
-    ///    責務: [apply_at: キャンバス上の画面座標へ描画または消去を適用する]
-    ///    処理: [座標を画素へ変換し、範囲内なら対応する編集メソッドを呼ぶ]
+    ///    責務: [apply_at: キャンバス上の画面座標へ描画・塗りつぶし・消去を適用する]
+    ///    処理: [座標を画素へ変換し、範囲内なら対応する編集メソッドを呼ぶ。消去でなく塗りつぶしツールなら領域を塗る]
     ///    引数: [pos: 画面上の位置, origin: キャンバスの左上, erase: 消去なら真]
     ///    戻り値: [なし。失敗はmessageへ入る]
     /// }
@@ -128,6 +128,8 @@ impl GuiApp {
         let (x, y) = (x as u32, y as u32);
         let result = if erase {
             self.session.erase(x, y)
+        } else if self.tool == crate::app_tool::Tool::Fill {
+            self.session.fill(x, y, Self::rgba(self.color)).map(|_| ())
         } else {
             self.session.paint(x, y, Self::rgba(self.color))
         };

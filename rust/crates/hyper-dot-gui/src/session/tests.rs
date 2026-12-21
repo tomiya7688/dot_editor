@@ -363,3 +363,48 @@ fn export_png_to_unwritable_location_fails() {
     );
     assert_eq!(work.path(), None);
 }
+
+///  {
+///    責務: [fill_paints_region_and_undo_redo_restore: 塗りつぶしが領域を塗り、取り消し・やり直しで戻ることを確かめる]
+///    処理: [空の作品を塗る→全画素が塗られ未保存、取り消しで透明に戻り、やり直しで再び塗られ、範囲外は何もしないことを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn fill_paints_region_and_undo_redo_restore() {
+    let mut session = Session::new(Resolution::new(4, 3).unwrap()).unwrap();
+    let red = [200, 10, 10, 255];
+    assert_eq!(session.fill(9, 9, red), Ok(0));
+    assert!(!session.is_dirty());
+    assert_eq!(session.fill(1, 1, red), Ok(12));
+    assert!(session.is_dirty());
+    let filled = session.composite().unwrap();
+    assert_eq!(filled.sample(3, 2).unwrap(), red);
+    session.undo().unwrap();
+    assert_eq!(session.composite().unwrap().sample(1, 1).unwrap()[3], 0);
+    session.redo().unwrap();
+    assert_eq!(session.composite().unwrap().sample(0, 0).unwrap(), red);
+}
+
+///  {
+///    責務: [fill_stops_at_other_color: 塗りつぶしが別の色の画素で止まり、同色の再塗りは履歴を増やさないことを確かめる]
+///    処理: [中央の列を別色にして片側を塗り、反対側が変わらないこと、同じ色で塗り直すと0画素で取り消しも増えないことを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn fill_stops_at_other_color() {
+    let mut session = Session::new(Resolution::new(3, 1).unwrap()).unwrap();
+    let wall = [0, 0, 255, 255];
+    let red = [200, 10, 10, 255];
+    session.paint(1, 0, wall).unwrap();
+    assert_eq!(session.fill(0, 0, red), Ok(1));
+    let image = session.composite().unwrap();
+    assert_eq!(image.sample(0, 0).unwrap(), red);
+    assert_eq!(image.sample(1, 0).unwrap(), wall);
+    assert_eq!(image.sample(2, 0).unwrap()[3], 0);
+    assert_eq!(session.fill(0, 0, red), Ok(0));
+    session.undo().unwrap();
+    assert_eq!(session.composite().unwrap().sample(0, 0).unwrap()[3], 0);
+    assert_eq!(session.composite().unwrap().sample(1, 0).unwrap(), wall);
+}
