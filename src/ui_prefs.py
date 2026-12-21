@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
-import tempfile
 
 import palette_store
+from atomic_file import write_atomic_bytes
 
 FORMAT = "dot-editor-ui"
 VERSION = 1
@@ -183,8 +182,8 @@ def save_ui_prefs(groups_open, *, path=None):
 #   責務: [_write_atomic: 一時ファイルへ書いてから置き換え、途中失敗で元のファイルを壊さない]
 #   処理: [
 #     1: 64 KiB以下であることを確かめる
-#     2: 同じフォルダの一時ファイルへ書いて同期する
-#     3: 一時ファイルを最終ファイルへ置き換える。失敗時は一時ファイルを消す
+#     2: 共通の write_atomic_bytes（atomic_file.py）で一時ファイルへ書いて置き換える
+#     3: 共通の処理が失敗したら UiPrefsError（io）に包み直す
 #   ]
 #   引数: [target: 書き込み先のパス, text: 書く内容（UTF-8の文字列）]
 #   戻り値: [なし。書けなければUiPrefsError（io）]
@@ -193,18 +192,7 @@ def _write_atomic(target, text):
     data = text.encode("utf-8")
     if len(data) > MAX_FILE_BYTES:
         raise UiPrefsError("invalid_file", "画面設定ファイルが大きすぎます")
-    temporary = None
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "wb", dir=target.parent, delete=False, suffix=".tmp"
-        ) as handle:
-            temporary = Path(handle.name)
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        write_atomic_bytes(target, data)
     except OSError as error:
-        if temporary is not None and temporary.exists():
-            temporary.unlink(missing_ok=True)
         raise UiPrefsError("io", f"画面設定ファイルを書けません: {error}") from None

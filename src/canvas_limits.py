@@ -7,12 +7,11 @@ ui_prefs.py と同じ作りで、壊れた設定は既定に戻さず失敗さ�
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
-import tempfile
 
 import palette_store
+from atomic_file import write_atomic_bytes
 
 FORMAT = "dot-editor-limits"
 VERSION = 1
@@ -318,8 +317,9 @@ def resolve_max_pixels(cli_mib=None):
 # {
 #   責務: [_write_atomic: 一時ファイルへ書いてから置き換え、途中失敗で元のファイルを壊さない]
 #   処理: [
-#     1: 同じフォルダの一時ファイルへ書いて同期する
-#     2: 一時ファイルを最終ファイルへ置き換える。失敗時は一時ファイルを消す
+#     1: 64 KiB以下であることを確かめる
+#     2: 共通の write_atomic_bytes（atomic_file.py）で一時ファイルへ書いて置き換える
+#     3: 共通の処理が失敗したら CanvasLimitsError（io）に包み直す
 #   ]
 #   引数: [target: 書き込み先のパス, text: 書く内容（UTF-8の文字列）]
 #   戻り値: [なし。書けなければCanvasLimitsError（io）]
@@ -329,18 +329,7 @@ def _write_atomic(target, text):
     data = text.encode("utf-8")
     if len(data) > MAX_FILE_BYTES:
         raise CanvasLimitsError("invalid_file", "上限の設定ファイルが64 KiBを超えています")
-    temporary = None
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "wb", dir=target.parent, delete=False, suffix=".tmp"
-        ) as handle:
-            temporary = Path(handle.name)
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        write_atomic_bytes(target, data)
     except OSError as error:
-        if temporary is not None and temporary.exists():
-            temporary.unlink(missing_ok=True)
         raise CanvasLimitsError("io", f"上限の設定ファイルを書けません: {error}") from None
