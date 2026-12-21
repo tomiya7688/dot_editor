@@ -6,7 +6,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from resolution_field import ResolutionField, intersection, resolution
 
@@ -321,6 +321,8 @@ class PixelCanvasEditMixin:
     #   ]
     #   引数: [source: 画像オブジェクトまたはファイルパス, size: 合わせ先の横幅と縦幅]
     #   戻り値: [指定解像度のRGBA画像]
+    #   エラー: [ValueError（画像として読めない・壊れている・大きすぎる。PILの例外は変換して送出する）。ファイルが無い・開けない等のOSErrorはそのまま送出する]
+    #   補足: [画像ファイルの読込失敗だけをValueErrorへ変換し、呼び出し側の既存のValueError・OSError処理を保つ]
     # }
     @staticmethod
     def fit_image(source: str | Path | Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -328,8 +330,18 @@ class PixelCanvasEditMixin:
         if isinstance(source, Image.Image):
             loaded = source.convert("RGBA")
         else:
-            with Image.open(source) as opened:
-                loaded = opened.convert("RGBA")
+            try:
+                with Image.open(source) as opened:
+                    loaded = opened.convert("RGBA")
+            except (UnidentifiedImageError, SyntaxError, Image.DecompressionBombError) as error:
+                # 形式を判別できない・壊れた・大きすぎる画像は、利用者の入力の誤りとしてValueErrorにする。
+                raise ValueError("image file cannot be read") from error
+            except OSError as error:
+                # errnoを持つOSError（ファイルが無い・権限がない等）は環境の問題なので変換しない。
+                # errnoを持たないOSError（切れたファイルなど、PILの復号失敗）は画像の誤りとしてValueErrorにする。
+                if error.errno is not None:
+                    raise
+                raise ValueError("image file cannot be read") from error
         width, height = size
         # Preserve aspect ratio, avoid enlarging small images, and center the result.
         ratio = min(1.0, width / loaded.width, height / loaded.height)
