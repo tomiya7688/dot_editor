@@ -364,6 +364,35 @@ class ResolutionTests(ResolutionSupportMixin, unittest.TestCase):
         self.assertEqual(len(model._future), future)
 
     # {
+    #   責務: [test_same_resolution_discard_is_noop_and_keeps_redo: 同解像度のdiscard指定が変化なしとして履歴とRedoを残すことを検証する]
+    #   処理: [画素を描いて1手戻し、同じ解像度のdiscardを単体Canvasと複数層で指定し、戻り値・履歴件数・Redo可否を確認する]
+    #   引数: [self: テスト対象のResolutionTestsケース]
+    #   戻り値: [なし、戻り値・履歴・Redoのいずれかが変化すればassertionで失敗する]
+    # }
+    def test_same_resolution_discard_is_noop_and_keeps_redo(self):
+        model = PixelCanvas(16)
+        model.paint(1, 1, (12, 34, 56, 255))
+        model.paint(2, 2, (23, 45, 67, 255))
+        model.undo()
+        before = model.to_source()
+        history, future = len(model._history), len(model._future)
+        self.assertFalse(model.set_resolution(16, detail_policy="discard"))
+        self.assertEqual(model.to_source(), before)
+        self.assertEqual((len(model._history), len(model._future)), (history, future))
+        self.assertTrue(model.redo())
+
+        layers = LayeredPixelCanvas(16)
+        layers.paint(1, 1, (12, 34, 56, 255))
+        layers.paint(2, 2, (23, 45, 67, 255))
+        layers.undo()
+        before = layers.to_source()
+        history, future = len(layers._history), len(layers._future)
+        self.assertFalse(layers.set_resolution(16, detail_policy="discard"))
+        self.assertEqual(layers.to_source(), before)
+        self.assertEqual((len(layers._history), len(layers._future)), (history, future))
+        self.assertTrue(layers.redo())
+
+    # {
     #   責務: [test_safe_dimension_limit_is_not_a_preset_limit: 安全上限内の任意解像度をプリセット外でも受理することを検証する]
     #   処理: [正方形・長方形・極端な縦横比を含む寸法をCanvasへ渡し、解像度が一致することを確認する]
     #   引数: [self: テスト対象のResolutionTestsケース]

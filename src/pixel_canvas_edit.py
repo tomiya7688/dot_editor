@@ -352,7 +352,7 @@ class PixelCanvasEditMixin:
     # {
     #   責務: [set_resolution: 作品の論理解像度を変更する]
     #   処理: [
-    #     1: 解像度と細部方針を検証し、同一解像度の保持操作は終了する,
+    #     1: 解像度と細部方針を検証し、同一解像度は保持・破棄とも変化なしとして終了する,
     #     2: discardなら現在の投影画像を新しい解像度へ焼き込む,
     #     3: 履歴を記録して解像度・フィールド・分割状態を更新する
     #   ]
@@ -364,7 +364,8 @@ class PixelCanvasEditMixin:
     ) -> bool:
         target = resolution(width, height)
         policy = self._validate_detail_policy(detail_policy)
-        if target == self.resolution and policy == "preserve":
+        # 解像度が同じなら保持・破棄のどちらでも変化なしとして履歴を積まない。
+        if target == self.resolution:
             return False
         field = self._field
         if policy == "discard":
