@@ -370,7 +370,9 @@ class LayeredBudgetTests(unittest.TestCase):
         source = model.to_source()
         # 背景（16×16）は作成時に上限と比べる。保持細部（数画素）は読込時の合計に入る。
         background = 16 * 16
-        self.assertEqual(LayeredPixelCanvas.from_source(source, max_pixels=background).max_pixels, background)
+        self.assertEqual(
+            LayeredPixelCanvas.from_source(source, max_pixels=background).max_pixels, background
+        )
         with self.assertRaises(PixelBudgetExceeded):
             LayeredPixelCanvas.from_source(source, max_pixels=background - 1)
         with self.assertRaises(PixelBudgetExceeded):
