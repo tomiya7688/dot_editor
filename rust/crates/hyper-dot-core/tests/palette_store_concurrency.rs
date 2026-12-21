@@ -54,8 +54,12 @@ fn spawn_child(path: &Path, name: &str, go: &Path, mode: &str) -> Child {
 }
 
 /// {
-///   責務: [child_worker: 子プロセスとして、合図を待って保存か削除を1回行う]
-///   処理: [環境変数が無ければ何もしない。合図のファイルが現れたら操作する]
+///   責務: [child_worker: 子プロセスとして、合図を待って保存か削除を1回行う。holdではロックを握ったまま待つ]
+///   処理: [
+///     1: 環境変数が無ければ何もしない
+///     2: holdなら、ロック用ファイルを握って準備完了の印（GOのパス）を作り、長く待つ
+///     3: それ以外は合図のファイルが現れたら保存か削除を1回行う
+///   ]
 ///   引数: [なし]
 ///   戻り値: [なし。操作に失敗したらpanicして終了コードを非0にする]
 /// }
@@ -66,12 +70,26 @@ fn child_worker() {
     };
     let name = std::env::var(ENV_NAME).unwrap();
     let go = std::env::var(ENV_GO).unwrap();
+    let mode = std::env::var(ENV_MODE).unwrap();
+    if mode == "hold" {
+        let sidecar = Path::new(&path).with_file_name(".palettes.json.lock");
+        let holder = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(sidecar)
+            .unwrap();
+        holder.lock().unwrap();
+        fs::write(&go, b"ready").unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+        return;
+    }
     let deadline = Instant::now() + Duration::from_secs(30);
     while !Path::new(&go).exists() {
         assert!(Instant::now() < deadline, "開始合図が来ません");
         std::hint::spin_loop();
     }
-    if std::env::var(ENV_MODE).unwrap() == "delete" {
+    if mode == "delete" {
         delete_palette(Path::new(&path), &name).unwrap();
     } else {
         save_palette(Path::new(&path), &name, &[RED], false).unwrap();
@@ -174,5 +192,42 @@ fn lock_timeout_reports_busy_and_keeps_file() {
     assert_eq!(fs::read(&path).unwrap(), before);
     drop(holder);
     save_palette(&path, "other", &[RED], false).unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// {
+///   責務: [killed_lock_holder_releases_lock: ロックを握ったまま殺されたプロセスの後も、保存が行えることを確かめる]
+///   処理: [子プロセスでロックを握らせ、取れないことを確かめてから子を殺し、保存できて内容が正しいことを確かめる]
+///   引数: [なし]
+///   戻り値: [なし。食い違えばpanicする]
+/// }
+#[test]
+fn killed_lock_holder_releases_lock() {
+    let dir = unique_dir("kill");
+    let path = dir.join("palettes.json");
+    save_palette(&path, "keep", &[RED], false).unwrap();
+    let ready = dir.join("ready");
+    let mut holder = spawn_child(&path, "unused", &ready, "hold");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready.exists() {
+        assert!(Instant::now() < deadline, "子プロセスがロックを取れません");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let blocked =
+        save_palette_with_timeout(&path, "other", &[RED], false, Duration::from_millis(100));
+    assert!(
+        matches!(blocked, Err(PaletteStoreError::Busy(_))),
+        "{blocked:?}"
+    );
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    save_palette(&path, "after", &[RED], false).unwrap();
+    let mut names: Vec<String> = load_palettes(&path)
+        .unwrap()
+        .into_iter()
+        .map(|palette| palette.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["after".to_owned(), "keep".to_owned()]);
     let _ = fs::remove_dir_all(&dir);
 }

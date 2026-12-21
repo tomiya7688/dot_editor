@@ -250,6 +250,71 @@ class PaletteStoreTests(unittest.TestCase):
         self.assertEqual(len(palette_store.load_palettes(self.path)), 48)
 
     # {
+    #   責務: [test_concurrent_add_and_delete_both_apply: 別プロセスの追加と削除が同時に起きても双方の結果が残ることを確かめる]
+    #   処理: [4件を用意し、4件の削除と4件の追加を別プロセスで同時に行い、残りが新しい4件だけであることを確かめる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致があればassertionで失敗する]
+    # }
+    def test_concurrent_add_and_delete_both_apply(self):
+        for index in range(4):
+            palette_store.save_palette(f"old{index}", [RED], path=self.path)
+        code = (
+            "import sys, time; import palette_store as s;"
+            "path, mode, name, t = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])\n"
+            "while time.time()<t: pass\n"
+            "(s.delete_palette(name, path=path) if mode == 'delete'"
+            " else s.save_palette(name, [(0, 0, 255)], path=path))"
+        )
+        jobs = [("delete", f"old{index}") for index in range(4)]
+        jobs += [("save", f"new{index}") for index in range(4)]
+        start = time.time() + 1.0
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", code, str(self.path), mode, name, str(start)],
+                env=env,
+                stderr=subprocess.PIPE,
+            )
+            for mode, name in jobs
+        ]
+        errors = [proc.communicate()[1].decode() for proc in procs]
+        self.assertEqual([proc.returncode for proc in procs], [0] * 8, errors)
+        names = sorted(palette.name for palette in palette_store.load_palettes(self.path))
+        self.assertEqual(names, [f"new{index}" for index in range(4)])
+
+    # {
+    #   責務: [test_killed_lock_holder_releases_lock: ロックを持ったまま終了したプロセスの後も、保存が再び行えることを確かめる]
+    #   処理: [子プロセスでロックを握って待ち、取れないことを確かめてから子を殺し、保存できることと内容を確かめる]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致があればassertionで失敗する]
+    # }
+    def test_killed_lock_holder_releases_lock(self):
+        palette_store.save_palette("a", [RED], path=self.path)
+        ready = Path(self._temporary.name) / "ready"
+        code = (
+            "import sys, time; import palette_store as s; from pathlib import Path\n"
+            "with s.locked(Path(sys.argv[1])):\n"
+            "    Path(sys.argv[2]).write_text('ready', encoding='utf-8')\n"
+            "    time.sleep(60)"
+        )
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        holder = subprocess.Popen([sys.executable, "-c", code, str(self.path), str(ready)], env=env)
+        self.addCleanup(holder.kill)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            self.assertLess(time.monotonic(), deadline, "子プロセスがロックを取れません")
+            time.sleep(0.05)
+        with patch("palette_store.LOCK_TIMEOUT_SECONDS", 0.2):
+            with self.assertRaises(PaletteStoreError) as raised:
+                palette_store.save_palette("b", [BLUE], path=self.path)
+        self.assertEqual(raised.exception.reason, "lock_timeout")
+        holder.kill()
+        holder.wait()
+        palette_store.save_palette("b", [BLUE], path=self.path)
+        names = sorted(palette.name for palette in palette_store.load_palettes(self.path))
+        self.assertEqual(names, ["a", "b"])
+
+    # {
     #   責務: [test_lock_timeout_keeps_file: ロックが取れない時にlock_timeoutで失敗し、ファイルを変えないことを確かめる]
     #   処理: [別のハンドルでロックを握ったまま保存し、reasonがlock_timeoutで内容が不変なことを確かめる]
     #   引数: []
