@@ -201,6 +201,46 @@ class PaletteStoreTests(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "not_found")
 
     # {
+    #   責務: [test_lone_surrogate_name_is_io_error: 孤立サロゲートを含む名前の保存・削除がPaletteStoreErrorになることを検証する]
+    #   処理: [
+    #     1: 孤立サロゲートの名前を新規保存し、ioで失敗することを確かめる
+    #     2: 孤立サロゲートの名前を含むファイルで別のパレットを削除し、ioで失敗して元の内容が残ることを確かめる
+    #     3: 同じファイルへの追加もioで失敗することを確かめる
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致があればassertionで失敗する]
+    # }
+    def test_lone_surrogate_name_is_io_error(self):
+        with self.assertRaises(PaletteStoreError) as raised:
+            palette_store.save_palette("\ud800", [RED], path=self.path)
+        self.assertEqual(raised.exception.reason, "io")
+        self.assertFalse(self.path.exists())
+
+        # JSONのエスケープで孤立サロゲートを持つ名前を読み込ませる
+        write_text(
+            self.path,
+            json.dumps(
+                {
+                    "format": palette_store.FORMAT,
+                    "version": palette_store.VERSION,
+                    "palettes": [
+                        {"name": "\ud800", "colors": ["#ff0000"]},
+                        {"name": "b", "colors": ["#0000ff"]},
+                    ],
+                }
+            ),
+        )
+        before = self.path.read_text(encoding="utf-8")
+        with self.assertRaises(PaletteStoreError) as raised:
+            palette_store.delete_palette("b", path=self.path)
+        self.assertEqual(raised.exception.reason, "io")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        with self.assertRaises(PaletteStoreError) as raised:
+            palette_store.save_palette("c", [BLUE], path=self.path)
+        self.assertEqual(raised.exception.reason, "io")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    # {
     #   責務: [test_failed_replace_keeps_old_file: 書き込みに失敗しても元のファイルが残ることを検証する]
     #   処理: [os.replaceを失敗させて保存し、ioで失敗し、元の内容と一時ファイルが残らないことを確かめる]
     #   引数: [self: テストケース]
