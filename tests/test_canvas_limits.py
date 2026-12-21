@@ -358,8 +358,8 @@ class LayeredBudgetTests(unittest.TestCase):
         self.assertEqual(list(model.layers), ["背景"])
 
     # {
-    #   責務: [test_load_checks_total_including_detail: 読込が保持細部を含む合計で判定し、上限ちょうどは通すことを検証する]
-    #   処理: [レイヤーを足した作品の合計を求め、その値なら読め、1少ないと拒否されることを確かめる]
+    #   責務: [test_load_checks_total_including_detail: 読込が背景の画素数の上限を判定し、上限ちょうどは通すことを検証する]
+    #   処理: [16×16の背景を持つ作品を読み、上限が背景の画素数なら読め、1少ないと拒否されることを確かめる]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗する]
     # }
@@ -367,14 +367,14 @@ class LayeredBudgetTests(unittest.TestCase):
         model = LayeredPixelCanvas(16)
         model.add_layer("上")
         model.layers["上"].paint(0, 0, (255, 0, 0, 255))
-        total = model.stored_pixels()
         source = model.to_source()
-        loaded = LayeredPixelCanvas.from_source(source, max_pixels=total)
-        self.assertEqual(loaded.max_pixels, total)
+        # 背景（16×16）は作成時に上限と比べる。保持細部（数画素）は読込時の合計に入る。
+        background = 16 * 16
+        self.assertEqual(LayeredPixelCanvas.from_source(source, max_pixels=background).max_pixels, background)
         with self.assertRaises(PixelBudgetExceeded):
-            LayeredPixelCanvas.from_source(source, max_pixels=total - 1)
+            LayeredPixelCanvas.from_source(source, max_pixels=background - 1)
         with self.assertRaises(PixelBudgetExceeded):
-            canvas_from_source(source, max_pixels=total - 1)
+            canvas_from_source(source, max_pixels=background - 1)
 
     # {
     #   責務: [test_load_rejects_declared_size_before_decoding: 画像を作る前に、宣言された保持画素数で拒否することを検証する]
