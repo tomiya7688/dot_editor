@@ -9,33 +9,21 @@ impl GuiApp {
     ///  {
     ///    責務: [layer_panel: レイヤーの欄を描き、押された操作を実行する]
     ///    処理: [
-    ///      1: 上層を上にして、表示のチェックと名前（選択中は強調）を並べる
-    ///      2: 選択中レイヤーの表示切替、名前の入力欄、追加・改名・削除・上下移動のボタンを描く
+    ///      1: 上層を上にして、名前（選択中は強調）を並べる。表示のチェックは置かない（表示グループの役目）
+    ///      2: 名前の入力欄、追加・改名・削除・上下移動のボタンを描く
     ///    ]
     ///    引数: [self: 現在の状態, ui: 右側の設定パネルのレイヤーグループの描画先]
     ///    戻り値: [なし。結果はmessageへ入る]
-    ///    副作用: [作品・入力欄・messageを変えることがある]
+    ///    副作用: [作品・入力欄・選択・messageを変えることがある]
     ///    エラー: [操作の失敗は作品を変えずmessageに説明を入れる]
     /// }
     pub(super) fn layer_panel(&mut self, ui: &mut egui::Ui) {
-        for (name, visible) in self.session.layers().into_iter().rev() {
-            ui.horizontal(|ui| {
-                let mut shown = visible;
-                if ui.checkbox(&mut shown, "").on_hover_text("表示").changed() {
-                    self.set_layer_visible(&name, shown);
-                }
-                let selected = self.session.active_layer() == name;
-                if ui.selectable_label(selected, &name).clicked() {
-                    self.select_layer(&name);
-                }
-            });
-        }
-        ui.horizontal_wrapped(|ui| {
-            // Alt＋Yは1段の操作。他の操作はレイヤー (L) メニューの2段で届くため、ここでは印を付けない
-            if self.alt_button(ui, "layer_visibility_button", true, "表示切替") {
-                self.toggle_active_layer_visibility();
+        for (name, _) in self.session.layers().into_iter().rev() {
+            let selected = self.session.active_layer() == name;
+            if ui.selectable_label(selected, &name).clicked() {
+                self.select_layer(&name);
             }
-        });
+        }
         ui.horizontal(|ui| {
             ui.label("名前");
             ui.text_edit_singleline(&mut self.layer_name_input);
@@ -60,10 +48,12 @@ impl GuiApp {
     }
 
     ///  {
-    ///    責務: [view_panel: 表示グループに、レイヤーごとの表示チェックと名前の一覧を描く]
+    ///  {
+    ///    責務: [view_panel: 表示グループに、レイヤーごとの表示チェックと名前の一覧、表示切替の印を描く]
     ///    処理: [
-    ///      1: Coreの順（下層から上層）で1レイヤー1行を描き、選択中の名前は強調する
+    ///      1: レイヤーグループと同じ並び（上層が上）で1レイヤー1行を描き、選択中の名前は強調する
     ///      2: チェックの切り替えは set_layer_visible、名前のクリックは select_layer を呼ぶ
+    ///      3: 行の下に、選択中レイヤーの表示切替ボタン（Alt＋Y）を描く
     ///    ]
     ///    引数: [self: 現在の状態, ui: 右側の設定パネルの表示グループの描画先]
     ///    戻り値: [なし。結果はmessageへ入る]
@@ -71,7 +61,7 @@ impl GuiApp {
     ///    エラー: [操作の失敗は作品を変えずmessageに説明を入れる]
     /// }
     pub(super) fn view_panel(&mut self, ui: &mut egui::Ui) {
-        for (name, visible) in self.session.layers() {
+        for (name, visible) in self.session.layers().into_iter().rev() {
             ui.horizontal(|ui| {
                 let mut shown = visible;
                 if ui.checkbox(&mut shown, "").on_hover_text("表示").changed() {
@@ -83,6 +73,12 @@ impl GuiApp {
                 }
             });
         }
+        ui.horizontal_wrapped(|ui| {
+            // Alt＋Yは1段の操作。他の操作はレイヤー (L) メニューの2段で届くため、ここでは印を付けない
+            if self.alt_button(ui, "layer_visibility_button", true, "表示切替") {
+                self.toggle_active_layer_visibility();
+            }
+        });
     }
 
     ///  {
@@ -217,16 +213,17 @@ mod tests {
     use crate::tests::test_app;
 
     ///  {
-    ///    責務: [view_frame: 表示グループだけを画面なしで1フレーム描き、描いた文字と位置を返す]
-    ///    処理: [入力の列を渡して view_panel を描き、出力の図形から文字を集める]
-    ///    引数: [ctx: 描画の文脈, app: 対象の状態, events: このフレームの入力]
+    ///    責務: [panel_frame: 指定のグループ（表示かレイヤー）だけを画面なしで1フレーム描き、描いた文字と位置を返す]
+    ///    処理: [入力の列を渡して draw を描き、出力の図形から文字を集める]
+    ///    引数: [ctx: 描画の文脈, app: 対象の状態, events: このフレームの入力, draw: 描く関数（view_panel か layer_panel）]
     ///    戻り値: [(文字, 文字の範囲) の列（描いた順）]
     ///    副作用: [入力に応じて app の作品・選択・messageが変わる]
     /// }
-    fn view_frame(
+    fn panel_frame(
         ctx: &egui::Context,
         app: &mut GuiApp,
         events: Vec<egui::Event>,
+        draw: fn(&mut GuiApp, &mut egui::Ui),
     ) -> Vec<(String, egui::Rect)> {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -236,7 +233,7 @@ mod tests {
             events,
             ..Default::default()
         };
-        let mut output = ctx.run_ui(input, |ui| app.view_panel(ui));
+        let mut output = ctx.run_ui(input, |ui| draw(app, ui));
         output.textures_delta.clear();
         output
             .shapes
@@ -253,14 +250,50 @@ mod tests {
     }
 
     ///  {
-    ///    責務: [click: 指定の位置を左クリックする（移動・押下・解放を別フレームで送る）]
-    ///    処理: [view_frame を3回呼ぶ]
-    ///    引数: [ctx: 描画の文脈, app: 対象の状態, pos: クリックする位置]
+    ///    責務: [view_frame: 表示グループだけを画面なしで1フレーム描く]
+    ///    処理: [panel_frame に view_panel を渡す]
+    ///    引数: [ctx: 描画の文脈, app: 対象の状態, events: このフレームの入力]
+    ///    戻り値: [(文字, 文字の範囲) の列（描いた順）]
+    ///    副作用: [入力に応じて app が変わる]
+    /// }
+    fn view_frame(
+        ctx: &egui::Context,
+        app: &mut GuiApp,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        panel_frame(ctx, app, events, GuiApp::view_panel)
+    }
+
+    ///  {
+    ///    責務: [names_in_order: 描いた文字のうちレイヤー名だけを、上から下の順に返す]
+    ///    処理: [文字の上端で並べ替え、names に含まれるものだけを残す]
+    ///    引数: [texts: 描いた文字と範囲, names: レイヤー名の一覧]
+    ///    戻り値: [上から並んだレイヤー名]
+    ///    副作用: [なし]
+    /// }
+    fn names_in_order(mut texts: Vec<(String, egui::Rect)>, names: &[String]) -> Vec<String> {
+        texts.sort_by(|left, right| left.1.top().total_cmp(&right.1.top()));
+        texts
+            .into_iter()
+            .map(|(text, _)| text)
+            .filter(|text| names.contains(text))
+            .collect()
+    }
+
+    ///  {
+    ///    責務: [click: 指定のグループの指定位置を左クリックする（移動・押下・解放を別フレームで送る）]
+    ///    処理: [panel_frame を3回呼ぶ]
+    ///    引数: [ctx: 描画の文脈, app: 対象の状態, pos: クリックする位置, draw: 描く関数]
     ///    戻り値: [なし]
     ///    副作用: [クリックに応じて app が変わる]
     /// }
-    fn click(ctx: &egui::Context, app: &mut GuiApp, pos: egui::Pos2) {
-        view_frame(ctx, app, vec![egui::Event::PointerMoved(pos)]);
+    fn click(
+        ctx: &egui::Context,
+        app: &mut GuiApp,
+        pos: egui::Pos2,
+        draw: fn(&mut GuiApp, &mut egui::Ui),
+    ) {
+        panel_frame(ctx, app, vec![egui::Event::PointerMoved(pos)], draw);
         for pressed in [true, false] {
             let event = egui::Event::PointerButton {
                 pos,
@@ -268,27 +301,68 @@ mod tests {
                 pressed,
                 modifiers: egui::Modifiers::NONE,
             };
-            view_frame(ctx, app, vec![event]);
+            panel_frame(ctx, app, vec![event], draw);
         }
     }
 
     ///  {
-    ///    責務: [view_list_follows_core_order: 表示グループの一覧の順序がCoreのレイヤー順と一致することを確かめる]
-    ///    処理: [2層を足して描き、文字を上から並べて layers() の名前の順と比べる]
+    ///    責務: [view_list_matches_layer_list: 表示グループの並びがレイヤーグループと同じで、上層が上になることを確かめる]
+    ///    処理: [2層を足し、両グループの名前を上から並べて比べ、Coreの逆順とも比べる]
     ///    引数: []
     ///    戻り値: [なし。失敗はテストの失敗]
     /// }
     #[test]
-    fn view_list_follows_core_order() {
+    fn view_list_matches_layer_list() {
         let mut app = test_app();
         app.session.add_layer("b").expect("追加できる");
         app.session.add_layer("a").expect("追加できる");
         let ctx = egui::Context::default();
-        let mut texts = view_frame(&ctx, &mut app, Vec::new());
-        texts.sort_by(|left, right| left.1.top().total_cmp(&right.1.top()));
-        let shown: Vec<String> = texts.into_iter().map(|(text, _)| text).collect();
-        let core: Vec<String> = app.session.layers().into_iter().map(|(n, _)| n).collect();
-        assert_eq!(shown, core);
+        let core: Vec<String> = app
+            .session
+            .layers()
+            .into_iter()
+            .rev()
+            .map(|(name, _)| name)
+            .collect();
+        let view = names_in_order(
+            panel_frame(&ctx, &mut app, Vec::new(), GuiApp::view_panel),
+            &core,
+        );
+        let layer = names_in_order(
+            panel_frame(&ctx, &mut app, Vec::new(), GuiApp::layer_panel),
+            &core,
+        );
+        assert_eq!(view, core);
+        assert_eq!(layer, view);
+    }
+
+    ///  {
+    ///    責務: [layer_list_has_no_visibility_check: レイヤーグループの行の左端を押しても表示が変わらず、名前として選択されることを確かめる]
+    ///    処理: [上の層を選んだ状態で背景の行の左端を押し、表示が真のままで選択が背景に移ることを確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn layer_list_has_no_visibility_check() {
+        let mut app = test_app();
+        app.session.add_layer("上").expect("追加できる");
+        let ctx = egui::Context::default();
+        let texts = panel_frame(&ctx, &mut app, Vec::new(), GuiApp::layer_panel);
+        let name = texts
+            .iter()
+            .find(|(text, _)| text == "背景")
+            .expect("背景の行がある")
+            .1;
+        // 表示チェックが無いので、行の左端も名前の押下として扱われる
+        let check_width = ctx.global_style().spacing.icon_width;
+        click(
+            &ctx,
+            &mut app,
+            egui::pos2(check_width / 2.0, name.center().y),
+            GuiApp::layer_panel,
+        );
+        assert!(app.session.layers()[0].1);
+        assert_eq!(app.session.active_layer(), "背景");
     }
 
     ///  {
@@ -311,14 +385,14 @@ mod tests {
         // チェックは行の左端にある
         let check_width = ctx.global_style().spacing.icon_width;
         let checkbox = egui::pos2(check_width / 2.0, name.center().y);
-        click(&ctx, &mut app, checkbox);
+        click(&ctx, &mut app, checkbox, GuiApp::view_panel);
         assert!(!app.session.layers()[0].1);
         app.session.undo().expect("取り消せる");
         assert!(app.session.layers()[0].1);
         app.session.redo().expect("やり直せる");
         assert!(!app.session.layers()[0].1);
         assert_eq!(app.session.active_layer(), "上");
-        click(&ctx, &mut app, name.center());
+        click(&ctx, &mut app, name.center(), GuiApp::view_panel);
         assert_eq!(app.session.active_layer(), "背景");
     }
 
