@@ -358,15 +358,20 @@ fn create_temporary(path: &Path) -> Result<(PathBuf, File), CliError> {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    for _ in 0..16 {
+    crate::fault::point("open").map_err(|error| io_failure("write", path, &error))?;
+    for attempt in 0..16 {
         let serial = TEMPORARY_COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.subsec_nanos());
-        let candidate = path.with_file_name(format!(
+        let mut candidate = path.with_file_name(format!(
             ".{name}.{}.{serial}.{nanos}.tmp",
             std::process::id()
         ));
+        // 障害注入時だけ、最初の候補を固定名にして既存ファイルとの衝突を再現する。
+        if let (0, Some(suffix)) = (attempt, crate::fault::collision_suffix()) {
+            candidate = path.with_file_name(format!(".{name}.{suffix}.tmp"));
+        }
         match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -397,7 +402,12 @@ fn create_temporary(path: &Path) -> Result<(PathBuf, File), CliError> {
 /// }
 fn write_temporary(path: &Path, bytes: &[u8]) -> Result<PathBuf, CliError> {
     let (temporary, mut file) = create_temporary(path)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    let written = crate::fault::point("write")
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| crate::fault::point("flush"))
+        .and_then(|()| file.flush())
+        .and_then(|()| crate::fault::point("fsync"))
+        .and_then(|()| file.sync_all());
     drop(file);
     if let Err(error) = written {
         // 失敗時に一時ファイルを残さない。消せなくても本来の失敗を優先して返す。
@@ -496,11 +506,16 @@ fn commit_outcome(path: &Path, synced: std::io::Result<()>) -> Result<(), CliErr
 /// }
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     let temporary = write_temporary(path, bytes)?;
-    if let Err(error) = fs::rename(&temporary, path) {
+    let renamed = crate::fault::point("rename").and_then(|()| fs::rename(&temporary, path));
+    if let Err(error) = renamed {
         let _ = fs::remove_file(&temporary);
         return Err(io_failure("write", path, &error));
     }
-    commit_outcome(path, sync_parent_directory(path))
+    // 置換の直後。ここで止めて強制終了すると「置換済みで同期前」を再現できる。
+    let synced = crate::fault::point("after_rename")
+        .and_then(|()| crate::fault::point("dir_sync"))
+        .and_then(|()| sync_parent_directory(path));
+    commit_outcome(path, synced)
 }
 
 /// {

@@ -18,6 +18,7 @@ mod command_table;
 mod detail_commands;
 mod document_summary;
 mod export_commands;
+mod fault;
 mod global_options;
 mod help_text;
 mod import_commands;
