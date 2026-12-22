@@ -60,6 +60,32 @@ impl GuiApp {
     }
 
     ///  {
+    ///    責務: [view_panel: 表示グループに、レイヤーごとの表示チェックと名前の一覧を描く]
+    ///    処理: [
+    ///      1: Coreの順（下層から上層）で1レイヤー1行を描き、選択中の名前は強調する
+    ///      2: チェックの切り替えは set_layer_visible、名前のクリックは select_layer を呼ぶ
+    ///    ]
+    ///    引数: [self: 現在の状態, ui: 右側の設定パネルの表示グループの描画先]
+    ///    戻り値: [なし。結果はmessageへ入る]
+    ///    副作用: [作品の表示状態・選択・messageを変えることがある]
+    ///    エラー: [操作の失敗は作品を変えずmessageに説明を入れる]
+    /// }
+    pub(super) fn view_panel(&mut self, ui: &mut egui::Ui) {
+        for (name, visible) in self.session.layers() {
+            ui.horizontal(|ui| {
+                let mut shown = visible;
+                if ui.checkbox(&mut shown, "").on_hover_text("表示").changed() {
+                    self.set_layer_visible(&name, shown);
+                }
+                let selected = self.session.active_layer() == name;
+                if ui.selectable_label(selected, &name).clicked() {
+                    self.select_layer(&name);
+                }
+            });
+        }
+    }
+
+    ///  {
     ///    責務: [add_layer: 名前の入力欄の名前でレイヤーを追加する（ボタンとメニューで共通）]
     ///    処理: [Sessionの追加を呼び、成功したら入力欄を空にする]
     ///    引数: [self: 現在の状態]
@@ -184,8 +210,117 @@ impl GuiApp {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui;
+
+    use crate::GuiApp;
     use crate::menu_model::MenuCommand;
     use crate::tests::test_app;
+
+    ///  {
+    ///    責務: [view_frame: 表示グループだけを画面なしで1フレーム描き、描いた文字と位置を返す]
+    ///    処理: [入力の列を渡して view_panel を描き、出力の図形から文字を集める]
+    ///    引数: [ctx: 描画の文脈, app: 対象の状態, events: このフレームの入力]
+    ///    戻り値: [(文字, 文字の範囲) の列（描いた順）]
+    ///    副作用: [入力に応じて app の作品・選択・messageが変わる]
+    /// }
+    fn view_frame(
+        ctx: &egui::Context,
+        app: &mut GuiApp,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.view_panel(ui));
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_owned(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+            .filter(|(text, _)| !text.is_empty())
+            .collect()
+    }
+
+    ///  {
+    ///    責務: [click: 指定の位置を左クリックする（移動・押下・解放を別フレームで送る）]
+    ///    処理: [view_frame を3回呼ぶ]
+    ///    引数: [ctx: 描画の文脈, app: 対象の状態, pos: クリックする位置]
+    ///    戻り値: [なし]
+    ///    副作用: [クリックに応じて app が変わる]
+    /// }
+    fn click(ctx: &egui::Context, app: &mut GuiApp, pos: egui::Pos2) {
+        view_frame(ctx, app, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let event = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            view_frame(ctx, app, vec![event]);
+        }
+    }
+
+    ///  {
+    ///    責務: [view_list_follows_core_order: 表示グループの一覧の順序がCoreのレイヤー順と一致することを確かめる]
+    ///    処理: [2層を足して描き、文字を上から並べて layers() の名前の順と比べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn view_list_follows_core_order() {
+        let mut app = test_app();
+        app.session.add_layer("b").expect("追加できる");
+        app.session.add_layer("a").expect("追加できる");
+        let ctx = egui::Context::default();
+        let mut texts = view_frame(&ctx, &mut app, Vec::new());
+        texts.sort_by(|left, right| left.1.top().total_cmp(&right.1.top()));
+        let shown: Vec<String> = texts.into_iter().map(|(text, _)| text).collect();
+        let core: Vec<String> = app.session.layers().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(shown, core);
+    }
+
+    ///  {
+    ///    責務: [view_check_and_name_click: 表示グループのチェックが取り消しで戻り、名前のクリックが選択することを確かめる]
+    ///    処理: [背景の行のチェックを押して非表示にし、取り消し・やり直しを確かめた後、名前を押して選択を確かめる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn view_check_and_name_click() {
+        let mut app = test_app();
+        app.session.add_layer("上").expect("追加できる");
+        let ctx = egui::Context::default();
+        let texts = view_frame(&ctx, &mut app, Vec::new());
+        let name = texts
+            .iter()
+            .find(|(text, _)| text == "背景")
+            .expect("背景の行がある")
+            .1;
+        // チェックは行の左端にある
+        let check_width = ctx.global_style().spacing.icon_width;
+        let checkbox = egui::pos2(check_width / 2.0, name.center().y);
+        click(&ctx, &mut app, checkbox);
+        assert!(!app.session.layers()[0].1);
+        app.session.undo().expect("取り消せる");
+        assert!(app.session.layers()[0].1);
+        app.session.redo().expect("やり直せる");
+        assert!(!app.session.layers()[0].1);
+        assert_eq!(app.session.active_layer(), "上");
+        click(&ctx, &mut app, name.center());
+        assert_eq!(app.session.active_layer(), "背景");
+    }
 
     ///  {
     ///    責務: [menu_and_toggle_drive_layer_operations: メニューの項目と表示切替が作品のレイヤーを操作することを確かめる]
