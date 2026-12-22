@@ -4,16 +4,17 @@
 use std::fmt;
 
 ///  {
-///    責務: [MenuTitle: メニューバーの見出し（ファイル・編集）を表す]
-///    フィールド: [File: ファイル (F)、Edit: 編集 (E)]
+///    責務: [MenuTitle: メニューバーの見出し（ファイル・編集・レイヤー）を表す]
+///    フィールド: [File: ファイル (F)、Edit: 編集 (E)、Layer: レイヤー (L)]
 ///    副作用: [なし]
 ///    エラー: [なし]
-///    補足: [見出しの文字 F と E は1段の Alt 表に入れない（alt_keys.rs のテストで確かめる）]
+///    補足: [見出しの文字 F・E・L は1段の Alt 表に入れない（alt_keys.rs のテストで確かめる）]
 /// }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuTitle {
     File,
     Edit,
+    Layer,
 }
 
 ///  {
@@ -27,7 +28,12 @@ pub enum MenuTitle {
 ///   ExportPng: PNG書き出し,
 ///   ExportAndQuit: 書き出して終了（--export つきの起動の時だけ出す。キーは X）,
 ///   Undo: 元に戻す（取り消し）,
-///   Redo: やり直す
+///   Redo: やり直す,
+///   AddLayer: レイヤーを追加,
+///   RemoveLayer: 選択中のレイヤーを削除,
+///   MoveLayerUp: 選択中のレイヤーを上へ移動,
+///   MoveLayerDown: 選択中のレイヤーを下へ移動,
+///   RenameLayer: 選択中のレイヤーの名称変更
 ///   ]
 ///    副作用: [なし（実際の処理は app_menu.rs が既存のメソッドを呼ぶ）]
 ///    エラー: [なし]
@@ -43,6 +49,11 @@ pub enum MenuCommand {
     ExportAndQuit,
     Undo,
     Redo,
+    AddLayer,
+    RemoveLayer,
+    MoveLayerUp,
+    MoveLayerDown,
+    RenameLayer,
 }
 
 ///  {
@@ -129,6 +140,35 @@ const EDIT_ITEMS: &[MenuItem] = &[
     },
 ];
 
+// レイヤー (L) の項目。選択と表示切替は1段（一覧のクリックと Alt＋Y）のため含めない
+const LAYER_ITEMS: &[MenuItem] = &[
+    MenuItem {
+        label: "追加",
+        key: 'A',
+        command: MenuCommand::AddLayer,
+    },
+    MenuItem {
+        label: "削除",
+        key: 'R',
+        command: MenuCommand::RemoveLayer,
+    },
+    MenuItem {
+        label: "上へ移動",
+        key: 'U',
+        command: MenuCommand::MoveLayerUp,
+    },
+    MenuItem {
+        label: "下へ移動",
+        key: 'D',
+        command: MenuCommand::MoveLayerDown,
+    },
+    MenuItem {
+        label: "名称変更",
+        key: 'N',
+        command: MenuCommand::RenameLayer,
+    },
+];
+
 ///  {
 ///    責務: [EXPORT_QUIT_KEY: 「書き出して終了」を選ぶ文字（Alt＋F のあと X。Python版と同じ）]
 ///    フィールド: [なし（定数）]
@@ -137,7 +177,7 @@ pub const EXPORT_QUIT_KEY: char = 'X';
 
 ///  {
 ///    責務: [MENU_GROUPS: メニューバーの見出しと項目の正本（Python版の menu_spec と同じ文字）]
-///    処理: [ファイル (F)、編集 (E) の順に並べる]
+///    処理: [ファイル (F)、編集 (E)、レイヤー (L) の順に並べる]
 ///    フィールド: [各要素は MenuGroup]
 ///    副作用: [なし]
 ///    エラー: [なし]
@@ -155,6 +195,12 @@ pub const MENU_GROUPS: &[MenuGroup] = &[
         label: "編集",
         key: 'E',
         items: EDIT_ITEMS,
+    },
+    MenuGroup {
+        title: MenuTitle::Layer,
+        label: "レイヤー",
+        key: 'L',
+        items: LAYER_ITEMS,
     },
 ];
 
@@ -329,7 +375,7 @@ impl MenuState {
 
     ///  {
     ///    責務: [alt_letter: Alt＋文字で見出しを開けるかを判定し、開く]
-    ///    処理: [同時押しとして記録し、F または E なら見出しを開いて待ちの状態にする]
+    ///    処理: [同時押しとして記録し、F・E・L なら見出しを開いて待ちの状態にする]
     ///    引数: [self: 現在の状態, key: Altと一緒に押した英字1文字]
     ///    戻り値: [見出しを開いたら真（文字は使った扱い）。それ以外は偽]
     ///    エラー: [なし]

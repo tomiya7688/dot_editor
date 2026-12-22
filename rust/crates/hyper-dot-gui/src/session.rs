@@ -1,4 +1,4 @@
-//! 作品の編集セッション。描画・消去・塗りつぶし・取り消し・やり直し・保存・読込を担い、eframe（画面）には依存しない。
+//! 作品の編集セッション。描画・消去・塗りつぶし・レイヤー操作・取り消し・やり直し・保存・読込を担い、eframe（画面）には依存しない。
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use hyper_dot_core::canvas_limits::{
     DEFAULT_MAX_PIXELS, default_canvas_limits_path, read_canvas_limits,
 };
 use hyper_dot_core::image_fit::add_image_layer;
-use hyper_dot_core::layered_canvas::LayeredCanvas;
+use hyper_dot_core::layered_canvas::{LayeredCanvas, MoveDirection};
 use hyper_dot_core::raster::{Color, Raster};
 use hyper_dot_core::resolution::Resolution;
 use hyper_dot_core::resolution_field::DetailPolicy;
@@ -101,6 +101,138 @@ impl Session {
             self.revision += 1;
         }
         Ok(count)
+    }
+
+    ///  {
+    ///    責務: [layers: 下層から上層の順に、レイヤー名と表示状態を返す]
+    ///    処理: [LayeredCanvasの名前の一覧に、各レイヤーの表示状態を添える]
+    ///    引数: [self: 対象のセッション]
+    ///    戻り値: [(名前, 表示中なら真) の列]
+    ///    副作用: [なし]
+    ///    エラー: [なし]
+    /// }
+    pub fn layers(&self) -> Vec<(String, bool)> {
+        self.canvas
+            .layer_names()
+            .into_iter()
+            .map(|name| {
+                let visible = self.canvas.is_layer_visible(Some(name)).unwrap_or(false);
+                (name.to_owned(), visible)
+            })
+            .collect()
+    }
+
+    ///  {
+    ///    責務: [active_layer: 選択中のレイヤー名を返す]
+    ///    処理: [LayeredCanvasの選択中の名前を読む]
+    ///    引数: [self: 対象のセッション]
+    ///    戻り値: [レイヤー名]
+    ///    副作用: [なし]
+    ///    エラー: [なし]
+    /// }
+    pub fn active_layer(&self) -> &str {
+        self.canvas.active_layer()
+    }
+
+    ///  {
+    ///    責務: [add_layer: 空のレイヤーを最上層へ追加して選択する]
+    ///    処理: [LayeredCanvasの追加へ委譲し、成功したら版番号を進める（取り消し1回分）]
+    ///    引数: [name: 新しいレイヤー名]
+    ///    戻り値: [成功はOk(())。失敗は説明の文字列]
+    ///    副作用: [作品にレイヤーが増え、選択が移る]
+    ///    エラー: [空名・重複・層数や画素数の上限超過は作品を変えず説明を返す]
+    /// }
+    pub fn add_layer(&mut self, name: &str) -> Result<(), String> {
+        self.canvas
+            .add_layer(name)
+            .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
+    }
+
+    ///  {
+    ///    責務: [select_layer: 編集対象のレイヤーを切り替える]
+    ///    処理: [LayeredCanvasの選択へ委譲し、選択が変わった時だけ版番号を進める（選択は保存内容に含まれるため）]
+    ///    引数: [name: 選択するレイヤー名]
+    ///    戻り値: [選択が変わればOk(true)、同じならOk(false)。失敗は説明の文字列]
+    ///    副作用: [選択と版番号を変える]
+    ///    エラー: [存在しない名前は作品を変えず説明を返す]
+    ///    補足: [Python版と同じく、選択は取り消しの履歴に積まない]
+    /// }
+    pub fn select_layer(&mut self, name: &str) -> Result<bool, String> {
+        let changed = self.canvas.active_layer() != name;
+        self.canvas
+            .select_layer(name)
+            .map_err(|error| error.to_string())?;
+        if changed {
+            self.revision += 1;
+        }
+        Ok(changed)
+    }
+
+    ///  {
+    ///    責務: [remove_layer: 選択中のレイヤーを削除する]
+    ///    処理: [LayeredCanvasの削除へ委譲し、成功したら版番号を進める（取り消し1回分）]
+    ///    引数: [self: 対象のセッション]
+    ///    戻り値: [成功はOk(())。失敗は説明の文字列]
+    ///    副作用: [作品のレイヤーが減り、選択は最下層へ移る]
+    ///    エラー: [最後の1層は削除できず、作品を変えず説明を返す]
+    /// }
+    pub fn remove_layer(&mut self) -> Result<(), String> {
+        self.canvas
+            .remove_layer(None)
+            .map_err(|error| error.to_string())
+            .inspect(|()| self.revision += 1)
+    }
+
+    ///  {
+    ///    責務: [set_layer_visibility: 指定のレイヤーの表示・非表示を切り替える]
+    ///    処理: [LayeredCanvasへ委譲し、変わった時だけ版番号を進める（取り消し1回分）]
+    ///    引数: [name: 対象のレイヤー名, visible: 新しい表示状態]
+    ///    戻り値: [変更したらOk(true)、同じ状態ならOk(false)。失敗は説明の文字列]
+    ///    副作用: [表示状態と版番号を変える]
+    ///    エラー: [存在しない名前は作品を変えず説明を返す]
+    /// }
+    pub fn set_layer_visibility(&mut self, name: &str, visible: bool) -> Result<bool, String> {
+        let result = self
+            .canvas
+            .set_layer_visibility(visible, Some(name))
+            .map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
+    }
+
+    ///  {
+    ///    責務: [rename_layer: 選択中のレイヤーの名前を変える]
+    ///    処理: [LayeredCanvasの改名へ委譲し、変わった時だけ版番号を進める（取り消し1回分）]
+    ///    引数: [new_name: 新しい名前]
+    ///    戻り値: [変更したらOk(true)、同じ名前ならOk(false)。失敗は説明の文字列]
+    ///    副作用: [レイヤー名と版番号を変える]
+    ///    エラー: [空名・重複は作品を変えず説明を返す]
+    /// }
+    pub fn rename_layer(&mut self, new_name: &str) -> Result<bool, String> {
+        let result = self
+            .canvas
+            .rename_layer(new_name, None)
+            .map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
+    }
+
+    ///  {
+    ///    責務: [move_layer: 選択中のレイヤーを合成順で1段動かす]
+    ///    処理: [LayeredCanvasの移動へ委譲し、動いた時だけ版番号を進める（取り消し1回分）]
+    ///    引数: [direction: 上層側か下層側か]
+    ///    戻り値: [動いたらOk(true)、端ならOk(false)。失敗は説明の文字列]
+    ///    副作用: [レイヤーの順と版番号を変える]
+    ///    エラー: [移動の失敗は作品を変えず説明を返す]
+    /// }
+    pub fn move_layer(&mut self, direction: MoveDirection) -> Result<bool, String> {
+        let result = self
+            .canvas
+            .move_layer(direction, None)
+            .map_err(|error| error.to_string());
+        self.note_change(&result);
+        result
     }
 
     ///  {
@@ -372,7 +504,7 @@ impl Session {
     }
 
     ///  {
-    ///    責務: [note_change: 解像度を変える操作が実際に変えた時だけ版番号を進める]
+    ///    責務: [note_change: 変更の有無を返す操作が実際に変えた時だけ版番号を進める]
     ///    処理: [結果が Ok(true) なら版番号を1つ進める]
     ///    引数: [result: 操作の結果]
     ///    戻り値: [なし]
@@ -460,5 +592,7 @@ pub fn pixel_budget() -> Result<u64, String> {
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod tests;

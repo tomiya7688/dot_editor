@@ -206,6 +206,7 @@ pub(crate) fn test_app() -> GuiApp {
         palette_confirm: PaletteConfirm::Nothing,
         discard_confirm: None,
         image_path: "image.png".to_owned(),
+        layer_name_input: String::new(),
         color_dialog: None,
         canvas_limit: None,
         limits_file: None,

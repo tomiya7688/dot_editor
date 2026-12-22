@@ -1,6 +1,7 @@
-//! メニューバー（ファイル・編集）の描画、メニューのキー操作（Altの単独押し・F/E・項目の文字・Esc）、項目から既存の処理を呼ぶ。
+//! メニューバー（ファイル・編集・レイヤー）の描画、メニューのキー操作（Altの単独押し・F/E/L・項目の文字・Esc）、項目から既存の処理を呼ぶ。
 
 use eframe::egui;
+use hyper_dot_core::layered_canvas::MoveDirection;
 
 use crate::GuiApp;
 use crate::PaletteConfirm;
@@ -38,7 +39,7 @@ impl GuiApp {
     ///    責務: [menu_frame: 1フレームぶんのメニューのキー操作を処理し、実行する項目を返す]
     ///    処理: [
     ///      1: Altの押下の変化を取り込み、確認段の表示中はメニューを閉じて何もしない
-    ///      2: Alt＋F/E と、Altなしの文字・Escを処理し、使った文字の押下と文字入力を取り除く
+    ///      2: Alt＋F/E/L と、Altなしの文字・Escを処理し、使った文字の押下と文字入力を取り除く
     ///      3: 項目が選ばれたら、その処理を返す（実行は呼び出し側が行う）
     ///    ]
     ///    引数: [self: 現在の状態, ctx: 描画の文脈]
@@ -118,7 +119,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [menu_command_enabled: 項目の処理が今の作品で使えるかを返す]
-    ///    処理: [元に戻す・やり直すは履歴の有無で決め、新規作品・画像を読み込む・読込・保存・名前を付けて保存・PNG書き出しは常に使える]
+    ///    処理: [元に戻す・やり直すは履歴の有無、レイヤーの削除と移動は層数と選択位置で決め、追加・名称変更、新規作品・画像を読み込む・読込・保存・名前を付けて保存・PNG書き出しは常に使える]
     ///    引数: [self: 現在の状態, command: 項目の処理]
     ///    戻り値: [使えれば真]
     ///    エラー: [なし]
@@ -127,19 +128,32 @@ impl GuiApp {
         match command {
             MenuCommand::Undo => self.session.can_undo(),
             MenuCommand::Redo => self.session.can_redo(),
+            MenuCommand::RemoveLayer => self.session.layers().len() > 1,
+            MenuCommand::MoveLayerUp => self
+                .session
+                .layers()
+                .last()
+                .is_some_and(|(name, _)| name != self.session.active_layer()),
+            MenuCommand::MoveLayerDown => self
+                .session
+                .layers()
+                .first()
+                .is_some_and(|(name, _)| name != self.session.active_layer()),
             MenuCommand::NewProject
             | MenuCommand::ImportImage
             | MenuCommand::Load
             | MenuCommand::Save
             | MenuCommand::SaveAs
-            | MenuCommand::ExportPng => true,
+            | MenuCommand::ExportPng
+            | MenuCommand::AddLayer
+            | MenuCommand::RenameLayer => true,
             MenuCommand::ExportAndQuit => self.export_quit_label().is_some(),
         }
     }
 
     ///  {
     ///    責務: [run_menu_command: メニューの項目から、既存の処理を呼ぶ]
-    ///    処理: [使えない項目は何もしない。使えれば新規作品（確認つき）・画像の読込・読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直しの既存のメソッドを呼ぶ]
+    ///    処理: [使えない項目は何もしない。使えれば新規作品（確認つき）・画像の読込・読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直し・レイヤー操作のメソッドを呼ぶ]
     ///    引数: [self: 現在の状態, command: 実行する項目の処理]
     ///    戻り値: [なし。結果はmessageへ入る（既存のメソッドと同じ）]
     ///    エラー: [なし（各処理の失敗はmessageへ入る）]
@@ -159,6 +173,11 @@ impl GuiApp {
             MenuCommand::ExportAndQuit => self.export_and_quit(),
             MenuCommand::Undo => self.undo(),
             MenuCommand::Redo => self.redo(),
+            MenuCommand::AddLayer => self.add_layer(),
+            MenuCommand::RemoveLayer => self.remove_layer(),
+            MenuCommand::MoveLayerUp => self.move_layer(MoveDirection::Up),
+            MenuCommand::MoveLayerDown => self.move_layer(MoveDirection::Down),
+            MenuCommand::RenameLayer => self.rename_layer(),
         }
     }
 
