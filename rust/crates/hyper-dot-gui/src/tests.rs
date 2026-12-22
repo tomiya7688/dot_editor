@@ -188,6 +188,7 @@ pub(crate) fn test_app() -> GuiApp {
     GuiApp {
         session: Session::new(resolution).expect("既定の作品は作れる"),
         color: Color32::from_rgb(20, 20, 20),
+        tool: crate::app_tool::Tool::Brush,
         path: "art.json".to_owned(),
         png_path: "art.png".to_owned(),
         message: String::new(),
@@ -697,4 +698,24 @@ fn palette_save_and_delete_go_through_store() {
         "{}",
         app.message
     );
+}
+
+///  {
+///    責務: [fill_tool_applies_once_via_apply_at: 塗りつぶしツールでのクリックが領域を塗り、消去は従来どおり動くことを確かめる]
+///    処理: [ツールを塗りつぶしにして画面座標を適用し、全画素が塗られること、右クリック相当の消去が1画素だけ消すことを調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn fill_tool_applies_once_via_apply_at() {
+    let mut app = test_app();
+    app.tool = crate::app_tool::Tool::Fill;
+    let origin = egui::pos2(0.0, 0.0);
+    app.apply_at(egui::pos2(30.0, 30.0), origin, false);
+    let image = app.session.composite().unwrap();
+    assert_eq!(image.sample(15, 15).unwrap(), [20, 20, 20, 255]);
+    app.apply_at(egui::pos2(30.0, 30.0), origin, true);
+    let image = app.session.composite().unwrap();
+    assert_eq!(image.sample(1, 1).unwrap()[3], 0);
+    assert_eq!(image.sample(2, 2).unwrap()[3], 255);
 }

@@ -14,6 +14,7 @@ mod app_menu;
 mod app_palette;
 mod app_resolution;
 mod app_settings;
+mod app_tool;
 mod canvas_limit_dialog;
 mod color_dialog;
 mod color_model;
@@ -87,6 +88,8 @@ const WINDOW_MIN_INNER_SIZE: [f32; 2] = [900.0, 640.0];
 ///    補足: [色の見本・PNG以外の欄・寸法の数値欄は表に名前がないため対象外（未決事項）]
 /// }
 const RUST_ALT_TARGETS: &[&str] = &[
+    "brush_button",
+    "fill_button",
     "color_button",
     "upscale_button",
     "halve_button",
@@ -118,6 +121,7 @@ enum PaletteConfirm {
 ///    フィールド: [
 ///   session: 編集中の作品と現在のファイルパス（編集はSessionのメソッドを通す）,
 ///   color: 描画に使うRGBA色,
+///   tool: 左クリックの描画ツール（ブラシまたは塗りつぶし）,
 ///   path: 保存・読込に使うファイルパス,
 ///   png_path: PNG書き出しに使うファイルパス,
 ///   message: 画面下部に出す直近の結果または失敗の説明,
@@ -149,6 +153,7 @@ enum PaletteConfirm {
 struct GuiApp {
     session: Session,
     color: Color32,
+    tool: app_tool::Tool,
     path: String,
     png_path: String,
     message: String,
@@ -201,6 +206,7 @@ impl GuiApp {
         let mut app = Self {
             session,
             color: Color32::from_rgb(20, 20, 20),
+            tool: app_tool::Tool::Brush,
             path: "art.json".to_owned(),
             png_path: "art.png".to_owned(),
             message: "準備できました".to_owned(),
@@ -272,6 +278,8 @@ impl eframe::App for GuiApp {
         egui::Panel::top("menubar").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                self.tool_buttons(ui);
+                ui.separator();
                 ui.label("色");
                 // 色の見本を押すか、Alt＋Kで任意の色を選ぶダイアログを開く
                 let swatch = egui::Button::new("")
@@ -334,7 +342,10 @@ impl eframe::App for GuiApp {
             // 色のダイアログを開いている間は、キャンバスへの描画を止める（ダイアログは操作を奪う）
             let canvas_active = self.color_dialog.is_none();
             if let Some(pos) = response.interact_pointer_pos().filter(|_| canvas_active) {
-                if response.dragged_by(egui::PointerButton::Primary) || response.clicked() {
+                // 塗りつぶしはドラッグ中に連続で塗らず、クリックの1回だけ適用する
+                let drag_paints = self.tool == app_tool::Tool::Brush
+                    && response.dragged_by(egui::PointerButton::Primary);
+                if drag_paints || response.clicked() {
                     self.apply_at(pos, rect.min, false);
                 }
                 if response.dragged_by(egui::PointerButton::Secondary) {

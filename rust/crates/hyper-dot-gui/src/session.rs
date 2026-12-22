@@ -1,4 +1,4 @@
-//! 作品の編集セッション。描画・消去・取り消し・やり直し・保存・読込を担い、eframe（画面）には依存しない。
+//! 作品の編集セッション。描画・消去・塗りつぶし・取り消し・やり直し・保存・読込を担い、eframe（画面）には依存しない。
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -79,6 +79,28 @@ impl Session {
             .map(|_| ())
             .map_err(|error| error.to_string())
             .inspect(|()| self.revision += 1)
+    }
+
+    ///  {
+    ///    責務: [fill: 範囲内の起点から、同色でつながった4近傍の領域を指定色で塗りつぶす]
+    ///    処理: [範囲外なら何もしない。範囲内ならLayeredCanvasの塗りつぶしへ委譲する（細部は保持）。実際に塗った時だけ版番号を進める]
+    ///    引数: [x: 起点の横座標, y: 起点の縦座標, color: RGBA8の色]
+    ///    戻り値: [塗った画素数（変化なしは0）。失敗は説明の文字列]
+    ///    エラー: [Coreの塗りつぶしが失敗した場合は状態を変えず説明を返す]
+    ///    補足: [取り消し・やり直しは通常の編集と同じ履歴で扱う（1回の塗りつぶしが1段階）]
+    /// }
+    pub fn fill(&mut self, x: u32, y: u32, color: Color) -> Result<usize, String> {
+        if !self.contains(x, y) {
+            return Ok(0);
+        }
+        let count = self
+            .canvas
+            .fill(x, y, color, DetailPolicy::Preserve)
+            .map_err(|error| error.to_string())?;
+        if count > 0 {
+            self.revision += 1;
+        }
+        Ok(count)
     }
 
     ///  {
