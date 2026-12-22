@@ -73,7 +73,8 @@ README-CLI.md                       # 配置・起動・JSON出力・終了コ�
 | 7 | 出所情報（attestation）の作成と検証（pushのみ。既存の方式に合わせる） | 真正性を示せない |
 
 - Pythonが入っていない環境での動作は、E2Eが子プロセスの環境変数を最小にして（`PATH`を空にして）実行することで確認します。検査の司令塔はPythonですが、検査対象の実行ファイルはPythonを使いません。
-- アップロード: [供給網の設計](supply-chain-security.md)の公開条件（#55）が満たされるまで、`actions/upload-artifact`は使いません（既存のテストが禁止）。ビルド・検査・出所情報の作成までを行い、公開は条件が整った後に別のジョブで行います。
+- 別ワークフロー`.github/workflows/release-cli.yml`（手動実行と`cli-v*`タグのみ。ci.ymlは変えません）が、3 OSでテスト・releaseビルド・実行ファイルの煙試験・アーカイブ検査を行い、`scripts/write_release_metadata.py`で版・target・SHA-256（`.sha256`と`.metadata.json`）を付けて、未署名のため保管7日のワークフロー成果物としてだけアップロードします（Release公開はしません）。Linux x86_64（gnu）のローカル測定: 基準6,281,008バイト、採用設定1,416,344バイト（−77%）、さらに`opt-level="s"`で1,048,920バイト。
+- アップロード（ci.ymlのジョブ）: [供給網の設計](supply-chain-security.md)の公開条件（#55）が満たされるまで、`actions/upload-artifact`は使いません（既存のテストが禁止）。ビルド・検査・出所情報の作成までを行い、公開は条件が整った後に別のジョブで行います。
 - 必須チェック名: 追加するジョブ名（例: `Rust release (windows-x86_64)`、`Rust release (linux-x86_64)`、`Rust release (macos-arm64)`）は、保護設定の必須チェックに加える候補として[保護設定の手順](main-protection-runbook.md)に載せます。名前は決めたら変えません。
 
 ## 利用者向けの案内
