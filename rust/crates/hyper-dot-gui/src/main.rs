@@ -10,6 +10,7 @@ mod app_dialogs;
 mod app_discard;
 mod app_files;
 mod app_launch;
+mod app_layer;
 mod app_menu;
 mod app_palette;
 mod app_resolution;
@@ -90,6 +91,7 @@ const WINDOW_MIN_INNER_SIZE: [f32; 2] = [900.0, 640.0];
 const RUST_ALT_TARGETS: &[&str] = &[
     "brush_button",
     "fill_button",
+    "layer_visibility_button",
     "color_button",
     "upscale_button",
     "halve_button",
@@ -139,6 +141,7 @@ enum PaletteConfirm {
 ///   palette_confirm: 上書きや削除の確認待ち,
 ///   discard_confirm: 未保存の変更を失う操作の確認待ち（無ければNone）,
 ///   image_path: 画像を読み込むファイルのパス,
+///   layer_name_input: レイヤーの追加と改名に使う名前の入力欄の値,
 ///   color_dialog: 任意の色を選ぶダイアログの状態（開いている間だけSome。閉じるとNone）,
 ///   canvas_limit: 作品の上限の窓の状態（開いている間だけSome。閉じるとNone）,
 ///   limits_file: 上限の設定ファイル canvas_limits.json の場所（決められなければNone）,
@@ -171,6 +174,7 @@ struct GuiApp {
     palette_confirm: PaletteConfirm,
     discard_confirm: Option<DiscardAction>,
     image_path: String,
+    layer_name_input: String,
     color_dialog: Option<ColorDialogState>,
     canvas_limit: Option<CanvasLimitState>,
     limits_file: Option<PathBuf>,
@@ -224,6 +228,7 @@ impl GuiApp {
             palette_confirm: PaletteConfirm::Nothing,
             discard_confirm: None,
             image_path: "image.png".to_owned(),
+            layer_name_input: String::new(),
             color_dialog: None,
             canvas_limit: None,
             limits_file: canvas_limits::default_canvas_limits_path(),

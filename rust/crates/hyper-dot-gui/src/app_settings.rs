@@ -85,7 +85,7 @@ impl GuiApp {
             "レイヤー",
             open.layer,
             &summary("layer"),
-            |_app, _ui| {},
+            |app, ui| app.layer_panel(ui),
         );
         self.groups_open.view = self.settings_group(
             ui,
@@ -93,7 +93,7 @@ impl GuiApp {
             "表示",
             open.view,
             &summary("view"),
-            |_app, _ui| {},
+            |app, ui| app.view_panel(ui),
         );
         self.groups_open.file = self.settings_group(
             ui,
