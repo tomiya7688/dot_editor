@@ -14,12 +14,34 @@ from pixel_backend import (
     write_image_file,
 )
 from pixel_layers_source import LayeredPixelSourceMixin
-from resolution_field import resolution
+from resolution_field import ResolutionField, resolution
 
 LayerState = tuple[list[tuple[str, CanvasState, bool]], str]
 
 # パッチの画像は RGBA 固定のため、1画素あたりのバイト数は4とする。
 RGBA_BYTES_PER_PIXEL = 4
+
+
+# {
+#   責務: [distinct_tile_pixels: 複数の空間フィールドが保持する画素を、同じタイルを1回だけ数えて合計する]
+#   処理: [各フィールドのタイルを順に見て、未確認のタイル（識別子で判定）の画素数を足す]
+#   引数: [fields: 数える対象の空間フィールドの列（同じタイルを共有していてよい）]
+#   戻り値: [重複を除いた保持画素数の合計]
+#   副作用: [なし]
+#   エラー: [なし]
+#   補足: [履歴は前後の状態でタイルを共有するため、単純に足すと実際より大きく数えてしまう。メモリ上の実体に合わせて1回だけ数える]
+# }
+def distinct_tile_pixels(fields: "list[ResolutionField]") -> int:
+    # 既に数えたタイルの識別子を集める（タイルは数え終わるまで参照されているため識別子は衝突しない）。
+    seen: set[int] = set()
+    total = 0
+    for field in fields:
+        for tile in field.tiles:
+            if id(tile) in seen:
+                continue
+            seen.add(id(tile))
+            total += tile.image.width * tile.image.height
+    return total
 
 
 # {
@@ -85,6 +107,9 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
     def __init__(
         self, size: int = 16, height: int | None = None, *, max_pixels: int = DEFAULT_MAX_PIXELS
     ) -> None:
+        # 背景の解像度を先に求め、上限を超えるなら背景を作る前に拒否する（何も確保しない）。
+        width, background_height = resolution(size, height)
+        check_pixel_budget(width * background_height, max_pixels)
         self.layers: dict[str, PixelCanvas] = {"背景": PixelCanvas(size, height)}
         self.layer_visibility: dict[str, bool] = {"背景": True}
         self.active_layer = "背景"
@@ -94,13 +119,25 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
         self.max_pixels = max_pixels
 
     # {
-    #   責務: [stored_pixels: 保持している全レイヤーの画素数の合計（保持細部を含む）を返す]
-    #   処理: [各レイヤーの保持画素数を足し合わせる]
+    #   責務: [stored_pixels: 保持している全レイヤーの画素数の合計（保持細部と履歴を含む）を返す]
+    #   処理: [
+    #     1: 現在の各層の空間フィールドを集める,
+    #     2: 層ごとの履歴・Redoと作品の履歴・Redo（削除した層の分を含む）の空間フィールドも集める,
+    #     3: 同じタイルは1回だけ数えて画素数の合計にする
+    #   ]
     #   引数: [self: 対象の作品]
     #   戻り値: [合計の画素数]
+    #   補足: [履歴は上限の判定に含める（設計 3.7・U2の決定）。作品の表示には使わない]
     # }
     def stored_pixels(self) -> int:
-        return sum(layer.stored_pixels() for layer in self.layers.values())
+        fields = [layer._field for layer in self.layers.values()]
+        # 層ごとの履歴とRedoに残る古い状態のフィールドも、保持している画素として集める。
+        for layer in self.layers.values():
+            fields.extend(state[1] for state in (*layer._history, *layer._future))
+        # 作品の履歴とRedoは、削除した層の状態も持つため全層分を集める。
+        for entries, _ in (*self._history, *self._future):
+            fields.extend(canvas_state[1] for _, canvas_state, _ in entries)
+        return distinct_tile_pixels(fields)
 
     # {
     #   責務: [_check_addition: 追加する画素数を足すと合計画素数の上限を超えるかを、確保の前に確かめる]
