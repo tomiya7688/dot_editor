@@ -7,6 +7,7 @@ use hyper_dot_core::resolution::Resolution;
 
 use crate::CELL_PIXELS;
 use crate::GuiApp;
+use crate::app_discard::DiscardAction;
 
 impl GuiApp {
     ///  {
@@ -140,7 +141,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [file_buttons: 作品ファイルとPNGの欄と操作を描く]
-    ///    処理: [作品の保存先の欄と保存・読込、画像の欄と画像の読込、PNGの保存先の欄とPNG書き出しを、上から順に描く]
+    ///    処理: [作品の保存先の欄と保存・読込（未保存なら確認つき）、画像の欄と画像の読込、PNGの保存先の欄とPNG書き出しを、上から順に描く]
     ///    引数: [ui: 右側の設定パネルのファイルグループの描画先]
     ///    戻り値: [なし。操作の結果はmessageへ入る]
     ///    エラー: [なし（各操作の失敗はmessageへ入る）]
@@ -152,7 +153,7 @@ impl GuiApp {
                 self.save();
             }
             if self.alt_button(ui, "load_project_button", true, "読込") {
-                self.load();
+                self.request_discard(DiscardAction::LoadProject);
             }
         });
         ui.text_edit_singleline(&mut self.image_path);
