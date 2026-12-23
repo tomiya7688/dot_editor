@@ -130,7 +130,7 @@
 
 1. **対象OSの最終決定。** 決定: Android を先に作り、iOS は費用と審査の確認を済ませた後に作ります。
    - 理由: Android は署名した APK を直接入れて試せ、Mac が要らないためです。
-2. **既存の文書（機能対等とRust版GUI）の Godot の記述の扱い。** 決定: Android は Kotlin ネイティブで作ります。併設版の Godot 部品は C ABI を使います。Godot 版の subprocess 記述の見直しは、後の単位で行います（この文書の単位では変更しません）。
+2. **既存の文書（機能対等とRust版GUI）の Godot の記述の扱い。** 決定: Android は Kotlin ネイティブで作ります。Godot 版は Godot 製の作品に組み込む部品として GDScript で作ります（C ABI は別の成果物）。Godot 版の subprocess 記述の見直しは、後の単位で行います（この文書の単位では変更しません）。
    - 理由: Android の正は mobile-android.md で、iOS はほかの実行ファイルを起動できないためです。
 3. **Godot の書き出しの前提。** 決定: 併設版の Godot の作業は、Godot 4 の取得が許可されるまで始めません。Android の作業は、この前提に依存しません。
    - 理由: 取得がプロキシで止まっており、Android の本線を止める理由がないためです。
