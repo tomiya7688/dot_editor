@@ -108,6 +108,24 @@ class DecodePngTest(unittest.TestCase):
             decode_png(bytes(png))
 
     # {
+    #   責務: [壊れたdeflateデータがPngErrorとして拒否されることを検査する]
+    #   処理: [
+    #     1: IDAT本体を不正なzlibデータに差し替え、CRCを正しく付け直して復号する
+    #   ]
+    #   引数: []
+    #   戻り値: [なし（unittestが結果を記録する）]
+    # }
+    def test_broken_deflate_data_is_rejected(self) -> None:
+        png = encode_png(1, 1, 6, [bytes([1, 2, 3, 4])])
+        start = png.index(b"IDAT") - 4
+        (length,) = struct.unpack(">I", png[start : start + 4])
+        body = b"\xff" * 8
+        chunk = struct.pack(">I", len(body)) + b"IDAT" + body
+        chunk += struct.pack(">I", zlib.crc32(b"IDAT" + body) & 0xFFFFFFFF)
+        with self.assertRaises(PngError):
+            decode_png(png[:start] + chunk + png[start + 12 + length :])
+
+    # {
     #   責務: [途中で切れたPNGが拒否されることを検査する]
     #   処理: [
     #     1: テスト用の入力を作り、実行して期待する結果と照合する
