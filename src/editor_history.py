@@ -35,9 +35,11 @@ class HistoryMixin:
     #     1: 実行前スナップショットを取得する
     #     2: 編集エラーを通知して失敗として返す
     #     3: 状態が変わった場合に編集を確定する
+    #     4: まとめ中に想定外の例外が出た場合は、まとめを終えて（成功済みの分は履歴へ確定）再送出する
     #   ]
     #   引数: [command: 呼び出す編集操作, args: 操作の位置引数, kwargs: 操作の名前付き引数]
     #   戻り値: [作品が変化した場合はTrue、それ以外はFalse]
+    #   エラー: [ValueError・IndexError・KeyError・OSErrorは通知してFalse。それ以外はそのまま再送出する]
     # }
     def perform_edit(self, command, *args, **kwargs):
         if getattr(self, "transaction_before", None) is not None:
@@ -46,6 +48,9 @@ class HistoryMixin:
             except (ValueError, IndexError, KeyError, OSError) as error:
                 self.report_error(error)
                 return False
+            except BaseException:
+                self.end_edit_transaction()
+                raise
             if changed:
                 self.transaction_changed = True
                 self.refresh_composite()
