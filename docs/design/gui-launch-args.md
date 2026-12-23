@@ -1,6 +1,6 @@
 # 起動引数で画像を開き、PNGへ書き出して終了する詳細設計（未実装）
 
-> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 設計案。最終確認日: 2026-12-19
+> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 設計案。最終確認日: 2026-12-23
 
 対象: [Issue #149](https://github.com/tomiya7688/dot_editor/issues/149)（親）。子: [#249](https://github.com/tomiya7688/dot_editor/issues/249)（Python版）、[#250](https://github.com/tomiya7688/dot_editor/issues/250)（Rust版）、[#251](https://github.com/tomiya7688/dot_editor/issues/251)（READMEと両版の確認）。正本の契約は[CLI契約](../CLI契約.md)。状態: 設計案。確認した範囲は、Python版の`src/dot_editor.py`の起動処理（`--smoke-test`のみ）と、Rust版GUIの`main.rs`（起動引数の解析なし）、CLI契約の`import image`と書き出しの節。
 
@@ -14,10 +14,9 @@
 
 ```bash
 python src/dot_editor.py --open sprite.png --export sprite_out.png --result result.json
-pixel-cli-gui --open sprite.png --export sprite_out.png --result result.json
 ```
 
-（Rust版のGUIの実行ファイル名は、配布の設計（#38）で決まります。この設計では`hyper-dot-gui`とします。）
+Rust版GUIも同じ引数で起動します。ただし、その実行ファイル名は配布の設計で決める（未決のまま）ため、この文書では`<Rust版GUIの実行ファイル名>`と書きます。
 
 ## 現状（確認した事実）
 
@@ -122,8 +121,8 @@ pixel-cli-gui --open sprite.png --export sprite_out.png --result result.json
 
 ## 未決・リスク・対象外
 
-- **未決（所有者の判断）**: 上書きを既定で拒否する方針（`--overwrite`が必要）でよいか。この設計は、事故を防ぐため拒否を既定にしました。逆（既定で上書き）にする場合は、この節を書き換えます。
-- **未決**: Rust版GUIの実行ファイル名（配布の設計#38で決める）。
+- **決定（上書きの既定）**: 書き出し先の既存ファイルは既定で上書きせず、`--overwrite`が付いたときだけ上書きします（「上書き」の節どおり）。理由: 利用者の既存の画像を誤って失わないよう、安全側の既定にするため。
+- **未決（配布の設計で決める）**: Rust版GUIの実行ファイル名。[配布の設計](release-distribution.md)（#38）は、CLIの実行ファイル（`pixel-cli`、`cli-anything-dot-editor`）だけを定めており、GUIの名前は決めていません。Rust版のcrate名は`hyper-dot-gui`ですが、これは開発時の名前で、配布名として決めたものではありません。決まるまで、この文書の例は`<Rust版GUIの実行ファイル名>`とします。
 - **リスク**: 呼出し元が「書き出して終了」の前にウィンドウを閉じると、終了値3になります。呼出し元は終了値で判定してください。
 - **対象外**: プラグインや常駐プロセスでの連携（#149の対象外）。GUIの画像取込（ドラッグ&ドロップ）。Godot・Unity版の呼出し（埋め込みライブラリ、#197で扱う）。
 - **対象外**: 読込の途中経過の表示や、非同期の書き出し。
