@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 import canvas_limits
+import pixel_image_export
 import ui_prefs
 from canvas_limits import CanvasLimitsError
 from ui_prefs import UiPrefsError
@@ -142,6 +145,28 @@ class AtomicWriteFailureTests(unittest.TestCase):
         self.assertTrue(path.exists())
         self.assertEqual(list(path.parent.glob("*.tmp")), [])
         self.assertEqual(canvas_limits.read_canvas_limits(path), 8192)
+
+    # {
+    #   責務: [test_image_export_replace_failure_keeps_original: 画像の書き出しの置換が失敗したら既存の画像が残り、一時ファイルも残らないことを検証する]
+    #   処理: [
+    #     1: 既存の画像ファイルを用意する
+    #     2: os.replaceを失敗させて同じ先へ書き出し、OSErrorになることを確かめる
+    #     3: 既存の画像のバイト列と一時ファイルの有無を確かめる
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗する]
+    # }
+    def test_image_export_replace_failure_keeps_original(self):
+        path = self.folder / "out.bmp"
+        pixel_image_export.write_image_file(Image.new("RGBA", (2, 2), (255, 0, 0, 255)), path)
+        before = path.read_bytes()
+        with patch("os.replace", side_effect=OSError("置換できない")):
+            with self.assertRaises(OSError):
+                pixel_image_export.write_image_file(
+                    Image.new("RGBA", (2, 2), (0, 0, 255, 255)), path
+                )
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.leftover_temporaries(), [])
 
 
 if __name__ == "__main__":
