@@ -12,7 +12,7 @@
 
 タブレットとスマホで使える版を、**Android を先に**、その後 **iOS** の順で作ります。
 
-- 作り方の前提: **Android は Kotlin ネイティブで作ります（[モバイル版（Android）](mobile-android.md)が正）。** Godot 製の作品に組み込み部品（Godot アドオン、[組み込みライブラリ](library-embedding.md)の8.1）を入れて書き出す方式は、併設版の設計として残します。
+- 作り方の前提: **Android は Kotlin ネイティブで作ります（[モバイル版（Android）](mobile-android.md)が正）。** Godot 製の作品に組み込み部品（GDScript で作る部品。C ABI は別の成果物として、[組み込みライブラリ](library-embedding.md)の8.1）を入れて書き出す方式は、併設版の設計として残します。
 - 併設版の前提の状態（事実）: Godot 4 の取得先（`downloads.godotengine.org`）が、プロキシで止まっているため、併設版の Godot 側の作業は**まだ始まっていません**。Android の作業は、この前提に依存しません。
 - 指の操作: 1本指で描画、2本指でのパン、ピンチでの拡大縮小、取り消しは、ボタンと2本指タップの両方にします（詳細は3節）。
 - 初版の範囲は、作品の読込・保存、描画・消去・取り消し、標準パレット、PNG書き出しです。
@@ -41,7 +41,7 @@
 | `pixel-cli` の利用 | **使わない。** モバイルでは、別の実行ファイルを外から起動する方式を前提にしない（iOS のアプリは、他の実行ファイルを起動できません）。Android でも、CLI をアプリに同梱する設計は、この文書では決めません |
 | 依存する前提 | 組み込みライブラリの C ABI（L-1。別の成果物）と、Godot 4 の取得（Godot版の作業の開始） |
 
-**注意（既存の文書との差）:** Android は [モバイル版（Android）](mobile-android.md)の Kotlin ネイティブが正です。[機能対等とRust版GUI](gui-parity.md)の Godot 書き出しの記述は古く、Godot 版が `pixel-cli` を subprocess で呼ぶ案は、モバイルでは使いません（未決事項 2）。
+**注意（既存の文書との差）:** Android は [モバイル版（Android）](mobile-android.md)の Kotlin ネイティブが正です。Godot 版は、Godot 製の作品に組み込む部品として GDScript で作ります（C ABI は別の成果物）。[機能対等とRust版GUI](gui-parity.md)の Godot 書き出しの記述（Godot 版が `pixel-cli` を subprocess で呼ぶ案）は古く、モバイルでは使いません（未決事項 2）。
 
 ## 3 タッチ操作
 
