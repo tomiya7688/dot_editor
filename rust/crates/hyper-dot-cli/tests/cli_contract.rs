@@ -459,6 +459,38 @@ fn export_writes_a_png_in_each_mode() {
 }
 
 /// {
+///   責務: [export_refuses_to_overwrite_without_force: 書き出しが既存ファイルを--forceなしで上書きしないことを回帰検証する]
+///   処理: [
+///     1: 既存ファイルへの書き出しを、通常実行と--dry-runでfile_existsとして拒否し、内容が変わらないことを確認する
+///     2: --forceを付けるとPNGに置き換わることを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn export_refuses_to_overwrite_without_force() {
+    let folder = workspace("export-force");
+    let project = new_project(&folder, "2");
+    let output = folder.join("art.png");
+    fs::write(&output, b"keep").unwrap();
+    let path = output.to_str().unwrap();
+    let arguments = ["--json", "-p", &project, "export", "render", "-o", path];
+    for extra in [&[][..], &["--dry-run"][..]] {
+        let mut refused = arguments.to_vec();
+        refused.extend_from_slice(extra);
+        let run = cli(&refused);
+        assert_eq!(run.code, 1, "{extra:?}: {}", run.stderr);
+        assert_eq!(run.json()["error"], "file_exists", "{extra:?}");
+        assert_eq!(fs::read(&output).unwrap(), b"keep", "{extra:?}");
+    }
+    let mut forced = arguments.to_vec();
+    forced.push("--force");
+    let run = cli(&forced);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(png_size(&output), (2, 2));
+}
+
+/// {
 ///   責務: [export_chooses_the_format_by_extension: 書き出しの拡張子でBMP・JPEG・GIFを選び、PNGの既定を保つことを回帰検証する]
 ///   処理: [
 ///     1: 4x4の作品を.bmp・.jpg・.jpeg・.gif（大文字を含む）と.pngへ書き出す

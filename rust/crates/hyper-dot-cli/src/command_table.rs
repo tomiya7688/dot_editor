@@ -30,6 +30,21 @@ const FORCE: FlagSpec = FlagSpec {
     values: 0,
     summary: "replace the project file if it already exists",
 };
+/// {
+///   責務: [FORCE_EXPORT: 書き出し先の置き換えを許可するオプションを定義する]
+///   フィールド: [
+///     name: オプション名
+///     short: 短い別名（なし）
+///     values: 値の個数（なし）
+///     summary: ヘルプの説明
+///   ]
+/// }
+const FORCE_EXPORT: FlagSpec = FlagSpec {
+    name: "--force",
+    short: None,
+    values: 0,
+    summary: "replace the output file if it already exists",
+};
 const SIZE_NEW: FlagSpec = FlagSpec {
     name: "--size",
     short: None,
@@ -233,7 +248,14 @@ pub static COMMANDS: [CommandSpec; 24] = [
         path: &["export", "render"],
         summary: "composite the visible layers into an image file (PNG, BMP, JPEG, GIF, WebP)",
         positionals: &[],
-        flags: &[OUTPUT, SIZE_EXPORT, RESOLUTION_EXPORT, LOSSY, QUALITY],
+        flags: &[
+            OUTPUT,
+            SIZE_EXPORT,
+            RESOLUTION_EXPORT,
+            LOSSY,
+            QUALITY,
+            FORCE_EXPORT,
+        ],
         handler: Handler::Export(export_commands::render_png),
     },
     CommandSpec {
