@@ -24,7 +24,3 @@ web-sys = { version = "0.3", features = [
     "Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement",
     "HtmlAnchorElement", "Node", "console", "Blob", "BlobPropertyBag", "Url", "Storage",
 ] }
-
-# テスト専用。pixel-cliが出力したJSONを読むために使う
-[dev-dependencies]
-serde_json = "1.0"
