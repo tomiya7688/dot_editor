@@ -174,4 +174,13 @@ class DocumentEditTest {
         assertFailsWith<IllegalArgumentException> { doc.setResolution(0, 1) }
         assertEquals(2, doc.width)
     }
+
+    @Test
+    fun twoLayersOf4096SquareAreWithinWorkBudget() {
+        // 作品全体の上限（1,090,519,040画素）は単一キャンバスの上限より大きく、4096×4096の2層（33,554,432画素）を許す
+        val doc = Document(4096, 4096)
+        doc.addLayer("Layer 2")
+        assertEquals(2, doc.layers.size)
+        assertEquals(4096, doc.width)
+    }
 }
