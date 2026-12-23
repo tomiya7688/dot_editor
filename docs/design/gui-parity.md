@@ -7,7 +7,7 @@
 
 ## 要約
 
-作品編集の機能は、**Python版・Rust版・Godot版で同じにします**。どの版でも、CLI利用者とGUI利用者の両方が使えるようにします。Rust版にはGUIを作ります。GUIの技術は **egui（eframe）** に決めました（純Rust、単一のexeで3 OS に出せる、画面が描画だけで済むので Rust Core を直接呼べる）。Godot版は GDScript で画面を作り、Godot版は現状、編集処理（`godot/addons/dot_editor/core/`）と画面（`dot_art_view.gd`）を GDScript で持ち、`pixel-cli` は呼んでいません（設計案の subprocess 呼び出しは未採用）。
+作品編集の機能は、**Python版・Rust版・Godot版で同じにします**。どの版でも、CLI利用者とGUI利用者の両方が使えるようにします。Rust版にはGUIを作ります。GUIの技術は **egui（eframe）** に決めました（純Rust、単一のexeで3 OS に出せる、画面が描画だけで済むので Rust Core を直接呼べる）。Godot版は、Godot 製の作品に組み込む部品として GDScript で作ります（C ABI は別の成果物です）。Godot版は現状、編集処理（`godot/addons/dot_editor/core/`）と画面（`dot_art_view.gd`）を GDScript で持ち、`pixel-cli` を外部プロセスとして呼ぶ方式（subprocess）は採りません。編集処理は部品として直接呼ぶ形にします。
 
 ## 要件
 
@@ -72,8 +72,10 @@
 | 人の確認 | レイヤー操作の画面での手動確認は未実施 |
 | 人の確認 | 右側の表示グループを追加。画面での手動確認は未実施 |
 
+**Godot版の決定**: Godot版は、Godot 製の作品に組み込む部品として GDScript で作ります。`pixel-cli` を subprocess で呼ばず、部品として直接呼ぶ形にします。C ABI は別の成果物です。
+
 ## 未決
 
-1. Godot版の範囲と、Godot 4 の取得許可（`downloads.godotengine.org` の許可が要る）。
+1. Godot 4 の取得許可（`downloads.godotengine.org` の許可が要る）。Godot版で画面を部品と別に作るかどうかは未決。
 2. Rust版GUIのmusl（Linux配布）ビルドの扱い。配布の成果物はCLIだけで、GUIはWindows・macOS・Linux（glibc）のビルドで確認する。
 3. Python版との機能差の解消順。
