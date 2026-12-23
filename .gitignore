@@ -26,3 +26,7 @@ dot_editor/pyvenv.cfg
 # ワンクリック起動確認の結果(個人の環境情報を含むため含めない)
 起動確認の結果.txt
 rust/crates/hyper-dot-wasm/pkg/
+
+# 並列作業の台帳（作業ごとの状態なのでコミットしない）。
+.claude/parallel-batch.json
+.claude/parallel-batch.json.*
