@@ -17,7 +17,7 @@ from pathlib import Path
 #   引数: [target: 書き込み先のパス, data: 書く内容（バイト列）]
 #   戻り値: [なし。書けなければOSErrorをそのまま送り直す]
 #   副作用: [親フォルダを作ることがある。最終ファイルを置き換える。失敗時は一時ファイルを残さない]
-#   エラー: [OSError（フォルダ作成・書込・同期・置換のいずれかで失敗した時）]
+#   エラー: [OSError（フォルダ作成・書込・同期・置換のいずれかで失敗した時）。内容がbytesでない等の型エラーもそのまま送り直す]
 #   補足: [呼び出し側が、自分の種類の例外へ包み直す]
 # }
 def write_atomic_bytes(target, data):
@@ -32,8 +32,8 @@ def write_atomic_bytes(target, data):
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, target)
-    except OSError:
-        # 置換前に失敗した一時ファイルを残さない。元のファイルは置換されていないので触らない
+    except BaseException:
+        # 置換前に失敗した一時ファイルを残さない（OSError以外の型・中断も同じ扱い）。元のファイルは置換されていないので触らない
         if temporary is not None and temporary.exists():
             temporary.unlink(missing_ok=True)
         raise
