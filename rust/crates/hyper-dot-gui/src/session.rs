@@ -593,6 +593,8 @@ pub fn pixel_budget() -> Result<u64, String> {
 }
 
 #[cfg(test)]
+mod cli_roundtrip_tests;
+#[cfg(test)]
 mod layer_tests;
 #[cfg(test)]
 mod tests;
