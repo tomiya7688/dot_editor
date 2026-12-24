@@ -501,7 +501,7 @@ def _check_arg(kind: str, value: Any, path: str, canvas: dict) -> None:
 # {
 #   責務: [_validate_op: 1件の操作をallowlistと引数形式に照らして検査する]
 #   処理: [
-#     1: 操作の形と cmd が許可リストにあるかを確かめる
+#     1: 操作の形と cmd が文字列で許可リストにあるかを確かめる
 #     2: 引数の必須・任意・余分を検査し、各値を種類ごとに検査する
 #     3: キャンバス解像度の変更を後続の範囲判定に反映する
 #     4: 矩形の分割領域がキャンバス内に収まるかを確かめる
@@ -517,6 +517,9 @@ def _validate_op(op: Any, path: str, canvas: dict) -> None:
     """1件の操作を検査する。"""
     _require_keys(op, path, frozenset({"cmd", "args"}))
     cmd = op["cmd"]
+    # list や dict は所属判定で TypeError になるため、先に型を検査する。
+    if not isinstance(cmd, str):
+        _fail(f"{path}.cmd", "文字列ではない")
     if cmd not in ALLOWED_COMMANDS:
         _fail(f"{path}.cmd", f"許可されていないコマンド: {cmd!r}")
     spec = ALLOWED_COMMANDS[cmd]
