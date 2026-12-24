@@ -86,6 +86,25 @@ class ProjectJsonTest {
     }
 
     @Test
+    fun acceptsLayersUpToWorkBudgetAndRejectsOneMore() {
+        // 2層×2×2＝合計8画素。上限8は通り、上限7は拒否される（単一キャンバスの上限では判定しない）
+        val text = """{"layers":[{"name":"a","source":{"pixels":[[null,null],[null,null]]}},""" +
+            """{"name":"b","source":{"pixels":[[null,null],[null,null]]}}]}"""
+        assertEquals(2, ProjectJson.fromJson(text, maxPixels = 8L).layers.size)
+        val error = assertFailsWith<ProjectFormatException> { ProjectJson.fromJson(text, maxPixels = 7L) }
+        assertEquals("project exceeds pixel budget", error.message)
+    }
+
+    @Test
+    fun rejectsTotalOverBudgetBeforeLayersAreBuilt() {
+        // 2層目の色は不正だが、合計の上限超過が先に検査されるため予算の理由で拒否される（確保の前に検査する）
+        val text = """{"layers":[{"name":"a","source":{"pixels":[[null,null],[null,null]]}},""" +
+            """{"name":"b","source":{"pixels":[["red","red"],["red","red"]]}}]}"""
+        val error = assertFailsWith<ProjectFormatException> { ProjectJson.fromJson(text, maxPixels = 4L) }
+        assertEquals("project exceeds pixel budget", error.message)
+    }
+
+    @Test
     fun loadedDocumentHasNoHistory() {
         val doc = ProjectJson.fromJson(layered)
         assertTrue(!doc.layers[0].canvas.canUndo)

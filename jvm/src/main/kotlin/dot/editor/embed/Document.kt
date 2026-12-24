@@ -135,7 +135,7 @@ class Document(width: Int, height: Int) {
         require(name.isNotBlank()) { "layer name must not be empty" }
         require(list.none { it.name == name }) { "duplicate layer name" }
         require(list.size < MAX_LAYERS) { "too many layers" }
-        require((list.size + 1L) * width * height <= PixelCanvas.MAX_PIXELS) { "project exceeds pixel budget" }
+        require((list.size + 1L) * width * height <= MAX_PROJECT_PIXELS) { "project exceeds pixel budget" }
         val before = snapshot()
         val layer = owned(Layer(name, true, PixelCanvas(width, height)))
         list.add(layer)
@@ -201,7 +201,7 @@ class Document(width: Int, height: Int) {
     // }
     fun setResolution(newWidth: Int, newHeight: Int, policy: DetailPolicy = DetailPolicy.PRESERVE): Boolean {
         require(newWidth > 0 && newHeight > 0) { "canvas size must be positive" }
-        require(list.size.toLong() * newWidth * newHeight <= PixelCanvas.MAX_PIXELS) { "resolution exceeds limit" }
+        require(list.size.toLong() * newWidth * newHeight <= MAX_PROJECT_PIXELS) { "resolution exceeds limit" }
         if (newWidth == width && newHeight == height && policy == DetailPolicy.PRESERVE) return false
         val before = snapshot()
         val resized = list.map {
@@ -276,6 +276,12 @@ class Document(width: Int, height: Int) {
         //   責務: [MAX_LAYERS: レイヤー数の上限（Rust版と同じ256）]
         // }
         const val MAX_LAYERS = 256
+
+        // {
+        //   責務: [MAX_PROJECT_PIXELS: 作品全体（全レイヤーの合計）の画素数の上限。Rust版のDEFAULT_MAX_PIXELSと同じ（4160 MiB ÷ 4バイト/画素 = 1,090,519,040）]
+        //   補足: [単一キャンバスの上限PixelCanvas.MAX_PIXELSとは別。作品全体の上限をこの値で判定する]
+        // }
+        const val MAX_PROJECT_PIXELS = 1_090_519_040L
 
         // {
         //   責務: [MAX_HISTORY: 作品履歴に残す最大の段数]

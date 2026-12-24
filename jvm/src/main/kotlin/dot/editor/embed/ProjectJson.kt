@@ -13,11 +13,12 @@ object ProjectJson {
 
     // {
     //   責務: [fromJson: 作品JSONを読み込む]
-    //   処理: [layersがあれば複数レイヤー、無ければ単一キャンバスを1レイヤーとして復元する。全体を検証してから返す]
-    //   引数: [text: JSON文字列]
+    //   処理: [layersがあれば複数レイヤー、無ければ単一キャンバスを1レイヤーとして復元する。レイヤーを作る前に宣言された合計画素数を検査し、全体を検証してから返す]
+    //   引数: [text: JSON文字列, maxPixels: 作品全体の画素数の上限（既定はDocument.MAX_PROJECT_PIXELS）]
     //   戻り値: [履歴のない作品。不正ならProjectFormatException]
+    //   エラー: [作品全体の画素数が上限を超えるとProjectFormatException（"project exceeds pixel budget"）]
     // }
-    fun fromJson(text: String): Document {
+    fun fromJson(text: String, maxPixels: Long = Document.MAX_PROJECT_PIXELS): Document {
         val root = Json.parse(text) as? Map<*, *> ?: invalid("project must be an object")
         val version = when (val v = root["version"]) {
             null -> 1L
@@ -29,12 +30,14 @@ object ProjectJson {
         if (root.containsKey("layers")) {
             val raw = root["layers"] as? List<*>
             if (raw == null || raw.size !in 1..Document.MAX_LAYERS) invalid("layer source must contain 1..256 layers")
+            checkDeclaredBudget(raw.map { (it as? Map<*, *>)?.get("source") }, maxPixels)
             entries = raw.map { layerEntry(it) }.map { it.name to it }
             if (root.containsKey("active_layer")) {
                 activeName = root["active_layer"] as? String
                     ?: invalid("active_layer must reference an existing layer")
             }
         } else {
+            checkDeclaredBudget(listOf(root), maxPixels)
             entries = listOf("Layer 1" to canvasLayer("Layer 1", true, root))
         }
         val first = entries[0].second.canvas
@@ -49,8 +52,34 @@ object ProjectJson {
         val active = if (activeName == null) 0 else entries.indexOfFirst { it.first == activeName }
         if (active < 0) invalid("active_layer must reference an existing layer")
         val total = entries.size.toLong() * first.width * first.height
-        if (total > PixelCanvas.MAX_PIXELS) invalid("project exceeds pixel budget")
+        if (total > maxPixels) invalid("project exceeds pixel budget")
         return Document(first.width, first.height).also { it.replaceLayers(entries.map { e -> e.second }, active) }
+    }
+
+    // {
+    //   責務: [checkDeclaredBudget: レイヤーを作る前に、元データに宣言された合計画素数が上限内か確かめる]
+    //   処理: [各sourceのpixelsの行数と1行目の幅から画素数を数えて合計し、上限を超えたら拒否する。キャンバスは確保しない]
+    //   引数: [sources: レイヤーごとの元データ（Map以外は0として数える）, maxPixels: 作品全体の画素数の上限]
+    //   戻り値: [なし。上限内ならそのまま戻る]
+    //   エラー: [合計が上限を超えるとProjectFormatException（"project exceeds pixel budget"）]
+    //   補足: [形の詳細な検証はcanvasLayerで行う。ここは確保の前に拒否するための事前検査]
+    // }
+    private fun checkDeclaredBudget(sources: List<Any?>, maxPixels: Long) {
+        var total = 0L
+        for (source in sources) total += declaredPixels(source)
+        if (total > maxPixels) invalid("project exceeds pixel budget")
+    }
+
+    // {
+    //   責務: [declaredPixels: 元データに宣言された画素数（行数×1行目の幅）を、キャンバスを作らずに数える]
+    //   処理: [pixelsが配列で1行目も配列なら、行数と幅を掛ける。それ以外は0を返す（不正な形は後段で拒否される）]
+    //   引数: [source: レイヤーの元データ（Map想定）]
+    //   戻り値: [宣言された画素数。数えられなければ0]
+    // }
+    private fun declaredPixels(source: Any?): Long {
+        val rows = (source as? Map<*, *>)?.get("pixels") as? List<*> ?: return 0L
+        val width = (rows.firstOrNull() as? List<*>)?.size ?: return 0L
+        return rows.size.toLong() * width
     }
 
     private fun layerEntry(entry: Any?): Layer {
