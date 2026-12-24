@@ -10,6 +10,7 @@ from typing import Any
 from canvas_limits import DEFAULT_MAX_PIXELS, check_pixel_budget
 from pixel_backend import ChildCoordinate, Color, DetailPolicy, PixelCanvas
 from pixel_layers import LayeredPixelCanvas
+from resolution_field import ResolutionField, resolution
 
 Canvas = PixelCanvas | LayeredPixelCanvas
 
@@ -19,6 +20,7 @@ Canvas = PixelCanvas | LayeredPixelCanvas
 #   処理: [
 #     1: ルートが辞書であることを検証する
 #     2: layersキーの有無に応じて単一またはレイヤー付きモデルを復元する。保持画素数の合計が上限を超えれば拒否する
+#     3: 単一作品は、宣言された保持画素数が上限を超えれば画像を作る前に拒否する
 #   ]
 #   引数: [
 #     source: 読み込んだプロジェクトのルート値,
@@ -32,6 +34,9 @@ def canvas_from_source(source: object, *, max_pixels: int = DEFAULT_MAX_PIXELS) 
         raise ValueError("project root must be a JSON object")
     if "layers" in source:
         return LayeredPixelCanvas.from_source(source, max_pixels=max_pixels)
+    # 画像を作る前に、宣言された寸法の合計が上限を超えないか確かめる。
+    declared_pixels = ResolutionField.declared_stored_pixels(source.get("retained_field"))
+    check_pixel_budget(declared_pixels, max_pixels)
     model = PixelCanvas.from_source(source)
     # 単一作品も保持画素数の合計を上限と比べ、超えれば開く前に拒否する。
     check_pixel_budget(model.stored_pixels(), max_pixels)
@@ -186,23 +191,35 @@ class PixelCommandAPI:
     # {
     #   責務: [new: 指定解像度の新規作品と共有APIを作成する]
     #   処理: [
-    #     1: layeredに応じてPixelCanvasかLayeredPixelCanvasを生成する
-    #     2: 生成したモデルをclsでラップして返す
+    #     1: layeredに応じてPixelCanvasかLayeredPixelCanvasを生成する。上限を超える解像度は生成前に拒否する
+    #     2: 生成したモデルを上限と共にclsでラップして返す
     #   ]
     #   引数: [
     #     cls: PixelCommandAPI型
     #     width: 横解像度
     #     height: 縦解像度またはNone
     #     layered: レイヤー付き作品を作るか
+    #     max_pixels: 合計画素数の上限（画素数）。省略時は既定値
     #   ]
     #   戻り値: [新規作品を操作するPixelCommandAPI]
+    #   エラー: [ValueError（解像度）、PixelBudgetExceeded（上限を超える）]
     # }
     @classmethod
     def new(
-        cls, width: int = 16, height: int | None = None, *, layered: bool = False
+        cls,
+        width: int = 16,
+        height: int | None = None,
+        *,
+        layered: bool = False,
+        max_pixels: int = DEFAULT_MAX_PIXELS,
     ) -> "PixelCommandAPI":
-        model: Canvas = LayeredPixelCanvas(width, height) if layered else PixelCanvas(width, height)
-        return cls(model)
+        if layered:
+            return cls(
+                LayeredPixelCanvas(width, height, max_pixels=max_pixels), max_pixels=max_pixels
+            )
+        target_width, target_height = resolution(width, height)
+        check_pixel_budget(target_width * target_height, max_pixels)
+        return cls(PixelCanvas(width, height), max_pixels=max_pixels)
 
     # {
     #   責務: [load: 保存済みプロジェクトから共有APIを作成する]
@@ -326,9 +343,10 @@ class PixelCommandAPI:
 
     # {
     #   責務: [set_resolution: 作品の論理解像度を変更する]
-    #   処理: [検証と細部方針の適用をバックエンドへ委譲する]
+    #   処理: [単一作品の拡大は上限を確かめ、検証と細部方針の適用をバックエンドへ委譲する]
     #   引数: [width: 横解像度, height: 縦解像度またはNone, detail_policy: 細部の保持・破棄方針]
     #   戻り値: [解像度が変化した場合はTrue、それ以外はFalse]
+    #   エラー: [ValueError（解像度・方針）、PixelBudgetExceeded（上限を超える。何も変えない）]
     # }
     def set_resolution(
         self,
@@ -336,16 +354,22 @@ class PixelCommandAPI:
         height: int | None = None,
         detail_policy: DetailPolicy = "preserve",
     ) -> bool:
+        # レイヤー付き作品は作品側で判定する。単一作品は拡大の時だけ、設定の上限で判定する。
+        if not isinstance(self.canvas, LayeredPixelCanvas):
+            target_width, target_height = resolution(width, height)
+            area = target_width * target_height
+            if area > self.canvas.width * self.canvas.height:
+                check_pixel_budget(area, self.max_pixels)
         return self.canvas.set_resolution(width, height, detail_policy=detail_policy)
 
     # {
     #   責務: [upscale: 現在の論理解像度を縦横2倍にする]
-    #   処理: [現在寸法の2倍と細部方針をバックエンドの解像度変更へ渡す]
+    #   処理: [現在寸法の2倍と細部方針を、上限の判定を含むset_resolutionへ渡す]
     #   引数: [detail_policy: 拡大時の細部保持・破棄方針]
     #   戻り値: [解像度が変化した場合はTrue、それ以外はFalse]
     # }
     def upscale(self, detail_policy: DetailPolicy = "preserve") -> bool:
-        return self.canvas.set_resolution(
+        return self.set_resolution(
             self.canvas.width * 2,
             self.canvas.height * 2,
             detail_policy=detail_policy,
