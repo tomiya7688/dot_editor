@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from dot_editor import PixelEditor
 from pixel_layers import LayeredPixelCanvas
@@ -84,6 +85,26 @@ class MouseStrokeTests(unittest.TestCase):
         self.assertEqual(len(editor.history), 2)
         editor.on_canvas_release()
         self.assertEqual(len(editor.history), 3)
+
+    # {
+    #   責務: [test_unexpected_error_closes_transaction: まとめ中に想定外の例外が出ても、まとめが残らず例外が伝わることを検証する]
+    #   処理: [
+    #     1: 押して1か所を塗った後、作品モデルの描画がRuntimeErrorを投げるようにする
+    #     2: 例外が再送出され、まとめが終わり、それまでの分が1件の履歴になることを確認する
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_unexpected_error_closes_transaction(self):
+        editor = make_editor()
+        editor.on_canvas_press(SimpleNamespace(x=0))
+        with patch.object(editor.backend, "paint", side_effect=RuntimeError("boom")):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                editor.paint_pixel(SimpleNamespace(x=1))
+        self.assertIsNone(editor.transaction_before)
+        self.assertEqual(len(editor.history), 1)
+        editor.undo()
+        self.assertEqual(editor.commands.sample(0, 0)[3], 0)
 
 
 if __name__ == "__main__":
