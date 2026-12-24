@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -366,10 +367,11 @@ def _dataset_checksum(samples: list[Sample]) -> str:
 #   責務: [load_dataset: manifest.json と画像からデータセットを読み込み、検査して返す]
 #   処理: [
 #     1: manifest.json を読み、samples の形式を確かめる
-#     2: 各項目を _check_entry で検査し、除外を記録する
-#     3: 分割を跨ぐ共有を _resolve_leaks で除外する
-#     4: 同じ画素の重複を後の項目から除外する
-#     5: 採用項目の再現性チェックサムを作る
+#     2: sample_id が重複する項目は全件 duplicate_sample_id として除外する
+#     3: 残りの各項目を _check_entry で検査し、除外を記録する
+#     4: 分割を跨ぐ共有を _resolve_leaks で除外する
+#     5: 同じ画素の重複を後の項目から除外する
+#     6: 採用項目の再現性チェックサムを作る
 #   ]
 #   引数: [
 #     root: manifest.json と画像があるディレクトリ
@@ -398,8 +400,19 @@ def load_dataset(
     accepted: list[Sample] = []
     rejections: list[Rejection] = []
     seen_pixels: dict[str, str] = {}
+    ids = [_sample_id_of(entry, index) for index, entry in enumerate(manifest["samples"])]
+    id_counts = Counter(ids)
     for index, entry in enumerate(manifest["samples"]):
-        sample_id = _sample_id_of(entry, index)
+        sample_id = ids[index]
+        if id_counts[sample_id] > 1:
+            rejections.append(
+                Rejection(
+                    sample_id,
+                    "duplicate_sample_id",
+                    f"sample_id が {id_counts[sample_id]} 件あるため、すべて除外しました",
+                )
+            )
+            continue
         try:
             sample = _check_entry(base, entry, max_file_bytes, max_dimension, max_caption_chars)
         except _EntryRejected as exc:
