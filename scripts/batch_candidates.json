@@ -1,5 +1,94 @@
 [
-  {"issue": 352, "kind": "実装", "title": "JS版 version 1 読込", "files": ["js/src/project-json.ts", "js/test/project-json.test.ts"], "check": "cd js && npm test"},
-  {"issue": 118, "kind": "実装", "title": "CLI 障害注入の残りの段階", "files": ["rust/crates/hyper-dot-cli/tests/fault_injection.rs"], "check": "cargo test -p hyper-dot-cli --features fault-injection"},
-  {"issue": 313, "kind": "実装", "title": "GUI 保存確認（apply_discard_choice・launch_frame）", "files": ["rust/crates/hyper-dot-gui/src/app_discard.rs", "rust/crates/hyper-dot-gui/src/app_launch.rs"], "check": "cargo test -p hyper-dot-gui"}
+  {
+    "issue": 352,
+    "kind": "実装",
+    "title": "JS版 version 1 読込",
+    "files": [
+      "js/src/project-json.ts",
+      "js/test/project-json.test.ts"
+    ],
+    "check": "cd js && npm test"
+  },
+  {
+    "issue": 118,
+    "kind": "実装",
+    "title": "CLI 障害注入の残りの段階",
+    "files": [
+      "rust/crates/hyper-dot-cli/tests/fault_injection.rs"
+    ],
+    "check": "cargo test -p hyper-dot-cli --features fault-injection"
+  },
+  {
+    "issue": 313,
+    "kind": "実装",
+    "title": "GUI 保存確認（apply_discard_choice・launch_frame）",
+    "files": [
+      "rust/crates/hyper-dot-gui/src/app_discard.rs",
+      "rust/crates/hyper-dot-gui/src/app_launch.rs"
+    ],
+    "check": "cargo test -p hyper-dot-gui"
+  },
+  {
+    "issue": 196,
+    "kind": "設計",
+    "title": "Web版の設計を深める",
+    "files": [
+      "docs/design/web-version.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 198,
+    "kind": "設計",
+    "title": "スマホ版（Android Kotlin）の設計を深める",
+    "files": [
+      "docs/design/mobile-android.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 200,
+    "kind": "設計",
+    "title": "JS版の設計を深める",
+    "files": [
+      "docs/design/js-version.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 201,
+    "kind": "設計",
+    "title": "JVM版の設計を深める",
+    "files": [
+      "docs/design/jvm-version.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 181,
+    "kind": "設計",
+    "title": "8Kの設計を深める",
+    "files": [
+      "docs/design/canvas-size-8k.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 162,
+    "kind": "設計",
+    "title": "機能対等の表（gui-parity）を更新する",
+    "files": [
+      "docs/design/gui-parity.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  },
+  {
+    "issue": 197,
+    "kind": "設計",
+    "title": "組み込みライブラリ（C ABI）の設計を深める",
+    "files": [
+      "docs/design/library-embedding.md"
+    ],
+    "check": "python3 tools/check_docs.py docs && python3 scripts/check_file_size.py"
+  }
 ]
