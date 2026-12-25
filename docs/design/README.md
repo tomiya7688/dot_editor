@@ -28,6 +28,7 @@
 | #66 | コマンド表の自動生成と同梱 | [コマンド表の同梱](command-reference-delivery.md)、[スキーマ](catalog-schema-v1.json) | 実装済み（Rust表・Python表・Windows ZIP・wheel/sdist・Rustアーカイブへ同梱。署名後の最終配布物の照合のみ#55待ち） |
 | — | 3実装（Python・Rust・Godot）の機能対等、Rust版GUI | [機能対等とRust版GUI](gui-parity.md) | 設計案（Rust版GUIの第1段階は`rust/crates/hyper-dot-gui/`に実装済み） |
 | — | GUI操作性（灰色・パレット保存・画素数変更・Altキー） | [GUI操作性](gui-usability.md) | 設計案（実装なし。未決あり） |
+| #216 | 液晶・ペンタブレットの入力（ペンはマウスと同じ扱い、筆圧は使わない） | [GUI操作性 §6](gui-usability.md) | 設計案（実装なし。未決2件） |
 | #162 | 画像形式（作業データ・完成絵形式・GIF/JPEG/BMP/WebP） | [画像形式の対応](image-formats.md) | 設計案（HEICは対象外。未決2件） |
 | #181 | 作品の大きさの上限を8Kまで広げる（辺8192・総画素数33,177,600、合計メモリ上限） | [作品サイズを8Kまで広げる設計](canvas-size-8k.md) | 設計案（実装なし。未決8件） |
 | #181 計測 | 8Kの計測結果（基準値・作業データJSON・1点描画の応答） | [8K計測の結果](canvas-size-8k-measurements.md) | 計測済み |
