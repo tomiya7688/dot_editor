@@ -237,6 +237,150 @@ fn dir_sync_failure_is_commit_uncertain() {
 }
 
 /// {
+///   責務: [after_rename_failure_is_commit_uncertain: 置換の直後の失敗が、旧ファイル維持を主張せずcommit_uncertainになることを検証する]
+///   処理: [
+///     1: after_renameの失敗を注入して編集する
+///     2: commit_uncertainで再読込の案内が出て、ファイルは新しい内容に変わっていることを確認する
+///     3: 一時ファイルが残らず、次の編集が成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn after_rename_failure_is_commit_uncertain() {
+    let (work, project, signals) = setup("after-rename");
+    let before = fs::read(&project).unwrap();
+    let (code, json) = finish(
+        paint(&project, &[], "0", Some("after_rename=fail"), &signals)
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(code, 1, "{json}");
+    assert_eq!(json["error"], "commit_uncertain", "{json}");
+    assert!(json["message"].as_str().unwrap().contains("read it again"));
+    assert_ne!(fs::read(&project).unwrap(), before);
+    assert!(leftovers(&work).is_empty());
+    assert_recovers(&project, &signals);
+}
+
+/// {
+///   責務: [create: project newの引数列でコマンドを作る]
+///   処理: [
+///     1: 4x4の新規作成の引数を組み立てて起動前のコマンドを返す
+///   ]
+///   引数: [
+///     project: 作成先のパス
+///     fault: 障害の指定
+///     signals: 合図フォルダ
+///   ]
+///   戻り値: [起動前のコマンド]
+/// }
+fn create(project: &str, fault: Option<&str>, signals: &Path) -> Command {
+    command(
+        &["--json", "-p", project, "project", "new", "--size", "4"],
+        fault,
+        signals,
+    )
+}
+
+/// {
+///   責務: [new_failures_before_publish_leave_nothing: 新規作成で名前ができる前の失敗が、作品も一時ファイルも残さないことを検証する]
+///   処理: [
+///     1: open/write/flush/fsync/renameの各段階で失敗を注入して新規作成する
+///     2: io_error・作品なし・一時ファイルなしを確認し、再実行が成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn new_failures_before_publish_leave_nothing() {
+    for stage in ["open", "write", "flush", "fsync", "rename"] {
+        let (work, _, signals) = setup(&format!("new-pre-{stage}"));
+        let project = work.join("new.json").to_string_lossy().into_owned();
+        let fault = format!("{stage}=fail");
+        let (code, json) = finish(create(&project, Some(&fault), &signals).spawn().unwrap());
+        assert_eq!(code, 1, "{stage}: {json}");
+        assert_eq!(json["error"], "io_error", "{stage}: {json}");
+        assert!(!Path::new(&project).exists(), "{stage}");
+        assert!(
+            leftovers(&work).is_empty(),
+            "{stage}: {:?}",
+            leftovers(&work)
+        );
+        let (code, json) = finish(create(&project, None, &signals).spawn().unwrap());
+        assert_eq!(code, 0, "{stage}: {json}");
+        assert_recovers(&project, &signals);
+    }
+}
+
+/// {
+///   責務: [new_failures_after_publish_are_commit_uncertain: 新規作成で名前ができた後の失敗がcommit_uncertainになることを検証する]
+///   処理: [
+///     1: after_rename/dir_syncの失敗を注入して新規作成する
+///     2: commit_uncertainで、作品は作られて読め、一時ファイルが残らないことを確認する
+///     3: 再実行は既存の作品を置き換えずfile_existsになることを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn new_failures_after_publish_are_commit_uncertain() {
+    for stage in ["after_rename", "dir_sync"] {
+        let (work, _, signals) = setup(&format!("new-post-{stage}"));
+        let project = work.join("new.json").to_string_lossy().into_owned();
+        let fault = format!("{stage}=fail");
+        let (code, json) = finish(create(&project, Some(&fault), &signals).spawn().unwrap());
+        assert_eq!(code, 1, "{stage}: {json}");
+        assert_eq!(json["error"], "commit_uncertain", "{stage}: {json}");
+        assert!(leftovers(&work).is_empty(), "{stage}");
+        let before = fs::read(&project).unwrap();
+        let (code, json) = finish(create(&project, None, &signals).spawn().unwrap());
+        assert_eq!(code, 1, "{stage}: {json}");
+        assert_eq!(json["error"], "file_exists", "{stage}: {json}");
+        assert_eq!(fs::read(&project).unwrap(), before, "{stage}");
+        assert_recovers(&project, &signals);
+    }
+}
+
+/// {
+///   責務: [kill_during_new_leaves_nothing_or_valid_project: 新規作成の各段階で強制終了しても、作品は無いか読める完全なものになることを検証する]
+///   処理: [
+///     1: 各段階で停止させ、停止の合図を待ってから強制終了する
+///     2: 名前ができる前なら作品が無く、再実行が成功することを確認する
+///     3: 名前ができた後（一時ファイル削除後）なら作品が読め、次の編集が成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+///   補足: [名前の作成と一時ファイル削除の間の強制終了は、注入点が無いため対象外]
+/// }
+#[test]
+fn kill_during_new_leaves_nothing_or_valid_project() {
+    for (stage, published) in [
+        ("open", false),
+        ("write", false),
+        ("flush", false),
+        ("fsync", false),
+        ("rename", false),
+        ("after_rename", true),
+        ("dir_sync", true),
+    ] {
+        let (work, _, signals) = setup(&format!("new-kill-{stage}"));
+        let project = work.join("new.json").to_string_lossy().into_owned();
+        let fault = format!("{stage}=pause");
+        let mut child = create(&project, Some(&fault), &signals).spawn().unwrap();
+        wait_for(&signals.join(format!("{stage}.reached")));
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert_eq!(Path::new(&project).exists(), published, "{stage}");
+        if !published {
+            let (code, json) = finish(create(&project, None, &signals).spawn().unwrap());
+            assert_eq!(code, 0, "{stage}: {json}");
+        }
+        assert_recovers(&project, &signals);
+    }
+}
+
+/// {
 ///   責務: [temporary_name_collision_does_not_touch_existing_file: 一時名が既存ファイルと衝突しても、既存ファイルを壊さず保存できることを検証する]
 ///   処理: [
 ///     1: 最初の一時名を固定にする注入で、その名前のファイルとシンボリックリンクでない通常ファイルを先に置く
@@ -264,7 +408,7 @@ fn temporary_name_collision_does_not_touch_existing_file() {
 /// {
 ///   責務: [kill_at_each_stage_leaves_valid_project: 保存の各段階で強制終了しても作品が読め、ロックが残らないことを検証する]
 ///   処理: [
-///     1: write/fsync/rename/after_renameの各段階で停止させ、停止の合図を待ってから強制終了する
+///     1: open/write/flush/fsync/rename/after_rename/dir_syncの各段階で停止させ、停止の合図を待ってから強制終了する
 ///     2: 置換前の段階では作品が旧バイトのまま、置換後の段階では新しい内容であることを確認する
 ///     3: どの段階でも作品が読め、次の編集がロック待ちにならず成功することを確認する
 ///   ]
@@ -274,10 +418,13 @@ fn temporary_name_collision_does_not_touch_existing_file() {
 #[test]
 fn kill_at_each_stage_leaves_valid_project() {
     for (stage, replaced) in [
+        ("open", false),
         ("write", false),
+        ("flush", false),
         ("fsync", false),
         ("rename", false),
         ("after_rename", true),
+        ("dir_sync", true),
     ] {
         let (_work, project, signals) = setup(&format!("kill-{stage}"));
         let before = fs::read(&project).unwrap();

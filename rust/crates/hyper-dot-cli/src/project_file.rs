@@ -524,6 +524,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
 ///     1: 一時ファイルへ全内容を書いて同期する
 ///     2: ハードリンクで最終名を作る（既に存在すれば失敗する）
 ///     3: 一時ファイルを消す
+///     4: 名前ができた後に親フォルダを同期し、失敗はcommit_uncertainで知らせる
+///     5: 障害注入の段階は置換と共通（rename=名前の作成前、after_rename、dir_sync）
 ///   ]
 ///   引数: [
 ///     path: 作成先のパス
@@ -533,10 +535,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
 /// }
 pub fn create_new_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     let temporary = write_temporary(path, bytes)?;
-    let linked = fs::hard_link(&temporary, path);
+    let linked = crate::fault::point("rename").and_then(|()| fs::hard_link(&temporary, path));
     let _ = fs::remove_file(&temporary);
     match linked {
-        Ok(()) => commit_outcome(path, sync_parent_directory(path)),
+        Ok(()) => {
+            let synced = crate::fault::point("after_rename")
+                .and_then(|()| crate::fault::point("dir_sync"))
+                .and_then(|()| sync_parent_directory(path));
+            commit_outcome(path, synced)
+        }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(CliError::failure(
             "file_exists",
             format!(
