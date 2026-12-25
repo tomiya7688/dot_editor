@@ -20,13 +20,13 @@ FILE_NAME = "canvas_limits.json"
 MAX_FILE_BYTES = 64 * 1024
 # 1 MiBに入る画素数（RGBAの4バイト/画素で換算する。1,048,576 ÷ 4）。
 PIXELS_PER_MIB = 262_144
-# 既定の合計上限（MiB）。RGBAで4 GiB＋64 MiB（保持細部の上限を含む）。
-DEFAULT_MAX_MEMORY_MIB = 4160
+# 既定の合計上限（MiB）。RGBAで8 GiB（8192 MiB）。
+DEFAULT_MAX_MEMORY_MIB = 8192
 # 設定できる下限（MiB）。8K 1レイヤー（約126.6 MiB）が1枚入る最小の値。
 MIN_MAX_MEMORY_MIB = 128
 # 設定できる上限（MiB）。
 MAX_MAX_MEMORY_MIB = 16_384
-# 既定の合計画素数の上限（画素数）。4160 × 262,144 = 1,090,519,040。
+# 既定の合計画素数の上限（画素数）。8192 × 262,144 = 2,147,483,648。
 DEFAULT_MAX_PIXELS = DEFAULT_MAX_MEMORY_MIB * PIXELS_PER_MIB
 # 設定ファイルの最上位キー。過不足があれば壊れたファイルとする。
 TOP_KEYS = {"format", "version", "max_memory_mib"}

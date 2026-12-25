@@ -46,15 +46,15 @@ class CanvasLimitGuiTests(unittest.TestCase):
         self.temp.cleanup()
 
     # {
-    #   責務: [test_default_limit_and_budget_on_start: 設定が無い起動では既定の4160 MiBが作品の上限になることを検証する]
+    #   責務: [test_default_limit_and_budget_on_start: 設定が無い起動では既定の8192 MiBが作品の上限になることを検証する]
     #   処理: [エディタを作り、上限のMiBと作品の上限の画素数を確かめる]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗する]
     # }
     def test_default_limit_and_budget_on_start(self):
         editor = dot_editor.PixelEditor(self.root)
-        self.assertEqual(editor.max_memory_mib, 4160)
-        self.assertEqual(editor.backend.max_pixels, 4160 * PIXELS_PER_MIB)
+        self.assertEqual(editor.max_memory_mib, 8192)
+        self.assertEqual(editor.backend.max_pixels, 8192 * PIXELS_PER_MIB)
         self.assertEqual(editor.canvas_limit_error, "")
 
     # {
@@ -69,7 +69,7 @@ class CanvasLimitGuiTests(unittest.TestCase):
             with self.subTest(text=text):
                 reason = editor.apply_canvas_limit_text(text)
                 self.assertIn("128", reason)
-                self.assertEqual(editor.max_memory_mib, 4160)
+                self.assertEqual(editor.max_memory_mib, 8192)
         self.assertFalse(self.path.exists())
 
     # {
