@@ -628,6 +628,65 @@ fn load_through_work_store_replaces_or_keeps() {
 }
 
 ///  {
+///    責務: [load_dirty_asks_before_replacing: 未保存なら読込が確認を求め、確認なしでは作品が変わらないことを確かめる]
+///    処理: [塗ってからメニューの読込を呼び、確認待ちで作品が残ること、キャンセルで元のまま、破棄で読み込むことを順に調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn load_dirty_asks_before_replacing() {
+    let mut app = test_app();
+    app.works = Box::new(FakeWorks {
+        saved: Rc::new(RefCell::new(Vec::new())),
+        fail: None,
+    });
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.run_menu_command(crate::menu_model::MenuCommand::Load);
+    assert!(app.discard_confirm.is_some());
+    assert!(app.session.can_undo());
+    app.apply_discard_choice(DiscardChoice::Cancel);
+    assert!(app.discard_confirm.is_none());
+    assert!(app.session.can_undo());
+    assert!(app.session.is_dirty());
+    app.run_menu_command(crate::menu_model::MenuCommand::Load);
+    app.apply_discard_choice(DiscardChoice::Discard);
+    assert!(!app.session.can_undo());
+    assert!(app.message.starts_with("読み込みました"), "{}", app.message);
+}
+
+///  {
+///    責務: [load_save_choice_never_overwrites_source: 読込前の保存は現在の保存先へ書き、読込元と同じなら保存も読込もしないことを確かめる]
+///    処理: [保存先が無い時は拒否され作品が残ること、別の保存先がある時はそこへ保存してから読み込むことを順に調べる]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn load_save_choice_never_overwrites_source() {
+    let mut app = test_app();
+    let saved = Rc::new(RefCell::new(Vec::new()));
+    app.works = Box::new(FakeWorks {
+        saved: saved.clone(),
+        fail: None,
+    });
+    app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+    app.request_discard(DiscardAction::LoadProject);
+    app.apply_discard_choice(DiscardChoice::Save);
+    assert!(saved.borrow().is_empty());
+    assert!(app.session.can_undo());
+    assert!(app.message.contains("保存できません"), "{}", app.message);
+
+    let current = std::env::temp_dir().join(format!("hdgui-load-{}.json", std::process::id()));
+    app.session.save(&current).unwrap();
+    let _ = std::fs::remove_file(&current);
+    app.session.paint(1, 1, [1, 2, 3, 255]).unwrap();
+    app.request_discard(DiscardAction::LoadProject);
+    app.apply_discard_choice(DiscardChoice::Save);
+    assert_eq!(saved.borrow().len(), 1);
+    assert!(!app.session.can_undo());
+    assert!(app.message.starts_with("読み込みました"), "{}", app.message);
+}
+
+///  {
 ///    責務: [palettes_load_through_palette_store: パレットの読込が差し替え口の一覧を映すことを確かめる]
 ///    処理: [1件入った試験用実装を入れて一覧を読み直し、名前が映ることを調べる]
 ///    引数: []
