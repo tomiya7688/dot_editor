@@ -1,0 +1,5 @@
+[
+  {"issue": 352, "kind": "実装", "title": "JS版 version 1 読込", "files": ["js/src/project-json.ts", "js/test/project-json.test.ts"], "check": "cd js && npm test"},
+  {"issue": 118, "kind": "実装", "title": "CLI 障害注入の残りの段階", "files": ["rust/crates/hyper-dot-cli/tests/fault_injection.rs"], "check": "cargo test -p hyper-dot-cli --features fault-injection"},
+  {"issue": 313, "kind": "実装", "title": "GUI 保存確認（apply_discard_choice・launch_frame）", "files": ["rust/crates/hyper-dot-gui/src/app_discard.rs", "rust/crates/hyper-dot-gui/src/app_launch.rs"], "check": "cargo test -p hyper-dot-gui"}
+]
