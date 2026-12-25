@@ -276,8 +276,8 @@ hyper-dot-gui --open sprite.png --export sprite_out.png --result result.json
 | `--open PATH` | 開く作品JSON（`.json`）または画像（PNG・WebP・BMP・JPEG・GIF）。他の引数は `--open` と一緒に使います |
 | `--canvas N` または `--canvas W H` | 画像を開くときの作品の大きさ。省略時は画像の大きさ |
 | `--export PATH` | 「書き出して終了」の書き出し先（`.png`）。指定時だけ、ファイル メニューに「書き出して終了」が出ます |
-| `--export-size N` または `--export-size W H` | 書き出しの解像度。省略時は作品の表示中の大きさ |
-| `--overwrite` | 書き出し先に既存のファイルがあるとき、上書きを許します。省略時は既存のファイルを上書きしません |
+| `--export-size N` または `--export-size W H` | 書き出しの解像度。省略時は作品の表示中の大きさ。`--export` と一緒に使います |
+| `--overwrite` | 書き出し先に既存のファイルがあるとき、上書きを許します。省略時は既存のファイルを上書きしません。`--export` と一緒に使います |
 | `--result PATH` | 終了時の結果を書くJSONファイル |
 
 大きさの値は1以上8192以下の整数です（画素数は33,177,600以下）。誤りや読めない対象があると、理由を標準エラーに出して終了値2で終了します。
