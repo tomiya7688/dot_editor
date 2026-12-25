@@ -278,10 +278,10 @@ class Document(width: Int, height: Int) {
         const val MAX_LAYERS = 256
 
         // {
-        //   責務: [MAX_PROJECT_PIXELS: 作品全体（全レイヤーの合計）の画素数の上限。Rust版のDEFAULT_MAX_PIXELSと同じ（4160 MiB ÷ 4バイト/画素 = 1,090,519,040）]
+        //   責務: [MAX_PROJECT_PIXELS: 作品全体（全レイヤーの合計）の画素数の上限。Rust版のDEFAULT_MAX_PIXELSと同じ（8192 MiB ÷ 4バイト/画素 = 2,147,483,648）]
         //   補足: [単一キャンバスの上限PixelCanvas.MAX_PIXELSとは別。作品全体の上限をこの値で判定する]
         // }
-        const val MAX_PROJECT_PIXELS = 1_090_519_040L
+        const val MAX_PROJECT_PIXELS = 2_147_483_648L
 
         // {
         //   責務: [MAX_HISTORY: 作品履歴に残す最大の段数]

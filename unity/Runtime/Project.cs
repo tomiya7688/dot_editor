@@ -14,8 +14,8 @@ namespace HyperDot
         public const long MaxPixels = 33177600;
         public const int MaxLayers = 256;
         public const string DefaultLayerName = "背景";
-        // 設定の既定値（4160 MiB）を画素数にした合計上限。Python版のDEFAULT_MAX_PIXELSと同じ。
-        public const long DefaultMaxPixels = 4160L * 262144L;
+        // 設定の既定値（8192 MiB）を画素数にした合計上限。Python版のDEFAULT_MAX_PIXELSと同じ。
+        public const long DefaultMaxPixels = 8192L * 262144L;
         const int MaxHistory = 1000;
 
         sealed class Layer
