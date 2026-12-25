@@ -311,14 +311,15 @@ fn edit(
 ///   処理: [
 ///     1: プロジェクトを読み込み、ハンドラで書き出し計画を作る
 ///     2: 書き出し先がプロジェクト自身なら拒否する
-///     3: --dry-runでなければ原子的に書き出す
+///     3: 書き出し先が既にあり--forceがなければfile_existsで拒否する（--dry-runでも同じ）
+///     4: --dry-runでなければ原子的に書き出し、新規の場合は既存ファイルを置き換えない作成にする
 ///   ]
 ///   引数: [
 ///     options: 共通オプション
 ///     command: 解析済みコマンド
 ///     plan: 書き出し計画を作るハンドラ
 ///   ]
-///   戻り値: [結果の出力、書き出しの失敗はエラー。プロジェクトは変更しない]
+///   戻り値: [結果の出力、--forceなしの既存ファイルや書き出しの失敗はエラー。プロジェクトは変更しない]
 /// }
 fn export(
     options: &GlobalOptions,
@@ -335,8 +336,25 @@ fn export(
         ));
     }
     project_file::ensure_safe_target(&planned.path)?;
+    let exists = planned
+        .path
+        .try_exists()
+        .map_err(|error| project_file::io_failure("inspect", &planned.path, &error))?;
+    if exists && !command.has_flag("--force") {
+        return Err(CliError::failure(
+            "file_exists",
+            format!(
+                "{} already exists; use --force to replace it",
+                planned.path.display()
+            ),
+        ));
+    }
     if !options.dry_run {
-        project_file::write_atomic(&planned.path, &planned.bytes)?;
+        if exists {
+            project_file::write_atomic(&planned.path, &planned.bytes)?;
+        } else {
+            project_file::create_new_atomic(&planned.path, &planned.bytes)?;
+        }
     }
     Ok(finish(
         options,

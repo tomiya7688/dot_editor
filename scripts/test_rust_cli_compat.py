@@ -82,7 +82,7 @@ def image_rows(image):
 # {
 #   責務: [export_rows: CLIで書き出したPNGをPillowで読んでRGBA行列にする]
 #   処理: [
-#     1: pixel-cliのexport renderを実行する
+#     1: pixel-cliのexport renderを実行する（同じ出力先を使い回すため--forceを付ける）
 #     2: 書き出されたPNGをPillowで開き、RGBAであることを確認する
 #   ]
 #   引数: [
@@ -94,7 +94,7 @@ def image_rows(image):
 #   戻り値: [PNGのRGBA行列]
 # }
 def export_rows(binary, project, output, *options):
-    run_cli(binary, project, "export", "render", "-o", str(output), *options)
+    run_cli(binary, project, "export", "render", "-o", str(output), "--force", *options)
     with Image.open(output) as image:
         image.load()
         assert image.mode == "RGBA", image.mode
