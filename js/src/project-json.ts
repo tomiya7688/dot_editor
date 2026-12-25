@@ -13,7 +13,7 @@ import {
   ResolutionField,
 } from "./resolution-field.js";
 
-import { MAX_DIMENSION, MAX_LAYERS, MAX_PIXELS, MAX_SPLIT_CELLS } from "./limits.js";
+import { DEFAULT_MAX_PIXELS, MAX_DIMENSION, MAX_LAYERS, MAX_PIXELS, MAX_SPLIT_CELLS } from "./limits.js";
 export { MAX_DIMENSION, MAX_LAYERS, MAX_PIXELS };
 const MAX_SPLITS = MAX_SPLIT_CELLS;
 
@@ -528,18 +528,74 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 /**
  * {
+ *   "責務": "1枚のレイヤーが宣言する保持画素数（保持細部のパッチの寸法の積の和）を、画像を作らずに数える",
+ *   "処理": [
+ *     "1: source.retained_field の各パッチの resolution を取り、幅×高さを足す",
+ *     "2: 形が合わないもの（オブジェクトでない・寸法が整数でない等）は数えず、後段の readLayer の検査に任せる"
+ *   ],
+ *   "引数": {
+ *     "entry": "レイヤーのJSON値"
+ *   },
+ *   "戻り値": "宣言された保持画素数（不正な形は0）",
+ *   "エラー": "なし（不正は後段で invalid_project にする）"
+ * }
+ */
+function declaredStoredPixels(entry: unknown): number {
+  if (!isRecord(entry) || !isRecord(entry.source) || !Array.isArray(entry.source.retained_field)) {
+    return 0;
+  }
+  let pixels = 0;
+  for (const patch of entry.source.retained_field) {
+    if (!isRecord(patch) || !Array.isArray(patch.resolution) || patch.resolution.length !== 2) {
+      continue;
+    }
+    const [width, height] = patch.resolution as unknown[];
+    if (Number.isSafeInteger(width) && Number.isSafeInteger(height) && (width as number) > 0 && (height as number) > 0) {
+      pixels += (width as number) * (height as number);
+    }
+  }
+  return pixels;
+}
+
+/**
+ * {
+ *   "責務": "全レイヤーの宣言された保持画素数の合計が既定の上限を超えないかを、画像を作る前に確かめる",
+ *   "処理": [
+ *     "1: 各レイヤーの declaredStoredPixels を順に足す",
+ *     "2: 合計が DEFAULT_MAX_PIXELS を超えた時点で resource_limit で拒否する（レイヤーの画像はまだ作らない）"
+ *   ],
+ *   "引数": {
+ *     "rawLayers": "作品の layers のJSON値の配列"
+ *   },
+ *   "戻り値": "なし（超えれば例外）",
+ *   "エラー": "合計が上限を超えれば resource_limit（CLI・Rust と同じ種別）"
+ * }
+ */
+function checkDeclaredPixelBudget(rawLayers: unknown[]): void {
+  let total = 0;
+  for (const entry of rawLayers) {
+    total += declaredStoredPixels(entry);
+    if (total > DEFAULT_MAX_PIXELS) {
+      throw new DotEditorError("resource_limit", "合計画素数が上限を超えます");
+    }
+  }
+}
+
+/**
+ * {
  *   "責務": "作品文字列を JSON v2 として検査し、作品の記録にする",
  *   "処理": [
  *     "1: JSONとして解析し、ルートがオブジェクトで version が 2 かを確認する",
  *     "2: 解像度、canvas_size の整合を確認する",
- *     "3: レイヤー数（1〜256）、名前の重複、選択中の名前を確認する",
- *     "4: 各レイヤーを検査して状態にする"
+ *     "3: レイヤー数（1〜256）を確認し、全レイヤーの宣言された保持画素数の合計が既定の上限以内かを、画像を作る前に確かめる",
+ *     "4: 名前の重複、選択中の名前を確認する",
+ *     "5: 各レイヤーを検査して状態にする"
  *   ],
  *   "引数": {
  *     "text": "作品JSONの文字列"
  *   },
  *   "戻り値": "検査済みの作品の記録",
- *   "エラー": "JSONでない・不正な作品は invalid_project"
+ *   "エラー": "JSONでない・不正な作品は invalid_project、合計画素数の上限超えは resource_limit"
  * }
  */
 export function parseProject(text: string): ProjectData {
@@ -563,6 +619,7 @@ export function parseProject(text: string): ProjectData {
   if (!Array.isArray(rawLayers) || rawLayers.length < 1 || rawLayers.length > MAX_LAYERS) {
     throw invalid(`レイヤーは1〜${MAX_LAYERS}枚にしてください`);
   }
+  checkDeclaredPixelBudget(rawLayers);
   const layers: LayerRecord[] = [];
   for (const entry of rawLayers) {
     const layer = readLayer(entry, width, height);

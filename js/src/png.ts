@@ -1,4 +1,5 @@
 import { adler32, inflateZlib } from "./inflate.js";
+import { MAX_DIMENSION, MAX_PIXELS } from "./limits.js";
 
 /** PNG の署名（8バイト） */
 const SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -157,12 +158,13 @@ export function encodePng(
  *   "責務": "8bit の RGB / RGBA の PNG（インターレースなし）を RGBA の画素列に読む",
  *   "処理": [
  *     "1: 署名とチャンクの並び・CRC を検査し、IHDR と IDAT を集める",
- *     "2: IDAT を zlib で伸長し、走査線のフィルタ（0〜4）を戻す",
- *     "3: RGB は不透明な RGBA にして返す"
+ *     "2: IHDR の寸法が辺と総画素数の上限（limits.ts）以内かを確かめ、超えれば画素を確保する前に拒否する",
+ *     "3: IDAT を zlib で伸長し、走査線のフィルタ（0〜4）を戻す",
+ *     "4: RGB は不透明な RGBA にして返す"
  *   ],
  *   "引数": { "data": "PNG ファイルのバイト列" },
  *   "戻り値": "幅・高さ・RGBA の画素列",
- *   "エラー": "壊れた・未対応の PNG は Error（呼び出し側が usage にする）"
+ *   "エラー": "壊れた・未対応・寸法が上限超えの PNG は Error（呼び出し側が usage にする）"
  * }
  */
 export function decodePng(data: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
@@ -205,6 +207,9 @@ export function decodePng(data: Uint8Array): { width: number; height: number; rg
   const colorType = header[9]!;
   if (header[8] !== 8 || (colorType !== 6 && colorType !== 2) || header[12] !== 0 || width === 0 || height === 0) {
     throw new Error("未対応の PNG です（8bit の RGB / RGBA・インターレースなしのみ）");
+  }
+  if (width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_PIXELS) {
+    throw new Error("PNG の寸法が上限を超えています");
   }
   const channels = colorType === 6 ? 4 : 3;
   const rowBytes = width * channels;
