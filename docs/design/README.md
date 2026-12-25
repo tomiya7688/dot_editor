@@ -34,6 +34,7 @@
 | #223 | 8Kの1点描画が遅い。履歴の保存を差分方式にし、履歴のメモリ上限を持つ | [履歴を差分で持つ設計](history-diff.md) | 設計案（実装なし。未決あり） |
 | #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計案（組み込みライブラリは実装済み） |
 | #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | C ABIの核は実装済み・部品は設計案 |
+| #199 | Unity版（C# 組み込みパッケージ、`unity/`） | [Unity版の設計](unity-version.md) | 一部実装（Unity Editor での確認・配布の整備・パレットは未実装） |
 | — | Python版を import して使う組み込みAPI（dot_editor_api） | [Python組み込みライブラリ](python-library.md) | 実装済み |
 | #201 | JVM版（Kotlinだけで動く組み込みライブラリ） | [JVM版の設計](jvm-version.md) | 一部実装（`jvm/`。PRESERVE編集・細部からの再描画・セル分割は未対応） |
 | #200 | JavaScript版（JSだけで動く npm 組み込みライブラリ、`js/`） | [JavaScript版の設計](js-version.md) | 実装済み |
