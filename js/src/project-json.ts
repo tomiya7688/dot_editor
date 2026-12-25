@@ -483,6 +483,80 @@ function readCanvas(source: Record<string, unknown>, width: number, height: numb
 
 /**
  * {
+ *   "責務": "version 欄を読み、対応する版番号（1 か 2）にする",
+ *   "処理": ["1: 欄の省略は 1 とみなし、1 と 2 以外を拒否する"],
+ *   "引数": {"record": "作品のルートか、レイヤーの source"},
+ *   "戻り値": "版番号",
+ *   "エラー": "対応外の版（null を含む）は invalid_project"
+ * }
+ */
+function readVersion(record: Record<string, unknown>): 1 | 2 {
+  const version = "version" in record ? record.version : 1;
+  if (version !== 1 && version !== 2) {
+    throw invalid("対応しているのは version 1 と 2 だけです");
+  }
+  return version;
+}
+
+/**
+ * {
+ *   "責務": "version 1 の単一作品を、保持細部と分割記録の状態へ移行する（Rust の legacy_canvas と同じ規則）",
+ *   "処理": [
+ *     "1: canvas_size を一辺とする正方形の pixels と、refined_cells（4096件以下）を確かめる",
+ *     "2: 子の色を、倍の格子の局所パッチにする（細部は捨てる方針）",
+ *     "3: 親の色と展開状態（省略は展開）を分割記録にする"
+ *   ],
+ *   "引数": {"source": "version 1 の作品か source のオブジェクト"},
+ *   "戻り値": "状態",
+ *   "エラー": "不正、範囲外・重複の座標、保持細部の上限超えは invalid_project"
+ * }
+ */
+function readLegacyCanvas(source: Record<string, unknown>): CanvasState {
+  const size = uint(source.canvas_size);
+  const resolution = readShape([size, size]);
+  const image = readRaster(source.pixels, resolution);
+  const entries = array("refined_cells" in source ? source.refined_cells : []);
+  if (entries.length > MAX_SPLITS) {
+    throw invalid("分割記録が多すぎます");
+  }
+  let field = ResolutionField.fromRaster(image);
+  const childGrid = { width: size * 2, height: size * 2 };
+  const keys = new Set<string>();
+  const splits = entries.map((entry) => {
+    if (!isRecord(entry)) {
+      throw invalid("分割記録はオブジェクトにしてください");
+    }
+    const x = uint(entry.x);
+    const y = uint(entry.y);
+    if (x >= size || y >= size || keys.has(`${x},${y}`)) {
+      throw invalid("分割記録の座標が範囲外か重複しています");
+    }
+    keys.add(`${x},${y}`);
+    const expanded = "expanded" in entry ? entry.expanded : true;
+    if (typeof expanded !== "boolean") {
+      throw invalid("expanded は真偽値にしてください");
+    }
+    if (expanded) {
+      readShape([childGrid.width, childGrid.height]);
+    }
+    const children = readRaster(entry.children, { width: 2, height: 2 });
+    try {
+      for (let cy = 0; cy < 2; cy++) {
+        for (let cx = 0; cx < 2; cx++) {
+          field = field.paint(childGrid, x * 2 + cx, y * 2 + cy, children.sample(cx, cy), "discard") ?? field;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof DotEditorError)) throw error;
+      throw invalid("旧形式の細部が保持細部の上限を超えます");
+    }
+    return { resolution, x, y, base: image.sample(x, y), expanded };
+  });
+  return new CanvasState(resolution, field, splits);
+}
+
+/**
+ * {
  *   "責務": "バイト列が同じかを判定する",
  *   "処理": ["1: 長さと各バイトを比べる"],
  *   "引数": {
@@ -530,7 +604,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
  * {
  *   "責務": "1枚のレイヤーが宣言する保持画素数（保持細部のパッチの寸法の積の和）を、画像を作らずに数える",
  *   "処理": [
- *     "1: source.retained_field の各パッチの resolution を取り、幅×高さを足す",
+ *     "1: version 1 は canvas_size の2乗、version 2 は source.retained_field の各パッチの幅×高さの和にする",
  *     "2: 形が合わないもの（オブジェクトでない・寸法が整数でない等）は数えず、後段の readLayer の検査に任せる"
  *   ],
  *   "引数": {
@@ -541,7 +615,14 @@ function deepEqual(a: unknown, b: unknown): boolean {
  * }
  */
 function declaredStoredPixels(entry: unknown): number {
-  if (!isRecord(entry) || !isRecord(entry.source) || !Array.isArray(entry.source.retained_field)) {
+  if (!isRecord(entry) || !isRecord(entry.source)) {
+    return 0;
+  }
+  const { version = 1, canvas_size: size } = entry.source;
+  if (version === 1) {
+    return typeof size === "number" && Number.isSafeInteger(size) && size > 0 && size * size <= MAX_PIXELS ? size * size : 0;
+  }
+  if (!Array.isArray(entry.source.retained_field)) {
     return 0;
   }
   let pixels = 0;
@@ -583,13 +664,13 @@ function checkDeclaredPixelBudget(rawLayers: unknown[]): void {
 
 /**
  * {
- *   "責務": "作品文字列を JSON v2 として検査し、作品の記録にする",
+ *   "責務": "作品文字列（JSON の version 1 か 2）を検査し、作品の記録にする",
  *   "処理": [
- *     "1: JSONとして解析し、ルートがオブジェクトで version が 2 かを確認する",
- *     "2: 解像度、canvas_size の整合を確認する",
+ *     "1: JSONとして解析し、ルートがオブジェクトで version が 1（省略を含む）か 2 かを確認する。layers の無い version 1 は背景1層にする",
+ *     "2: 寸法（version 2 は resolution、version 1 は先頭レイヤー）と canvas_size の整合を確認する",
  *     "3: レイヤー数（1〜256）を確認し、全レイヤーの宣言された保持画素数の合計が既定の上限以内かを、画像を作る前に確かめる",
  *     "4: 名前の重複、選択中の名前を確認する",
- *     "5: 各レイヤーを検査して状態にする"
+ *     "5: 各レイヤーを検査して状態にし、寸法の一致と保持画素数の合計の上限を確認する"
  *   ],
  *   "引数": {
  *     "text": "作品JSONの文字列"
@@ -608,25 +689,39 @@ export function parseProject(text: string): ProjectData {
   if (!isRecord(root)) {
     throw invalid("ルートはオブジェクトにしてください");
   }
-  if (root.version !== 2) {
-    throw invalid("対応しているのは version 2 だけです");
+  const version = readVersion(root);
+  if (version === 1 && !("layers" in root)) {
+    const canvas = readLegacyCanvas(root);
+    const layer = { name: "背景", visible: true, canvas, extraSource: {}, extraLayer: {} };
+    const extraRoot = unknownKeys(root, new Set([...ROOT_KEYS, ...SOURCE_KEYS]));
+    return { width: canvas.width, height: canvas.height, activeLayer: layer.name, layers: [layer], extraRoot };
   }
-  const { width, height } = readShape(root.resolution);
-  if (root.canvas_size !== undefined && root.canvas_size !== null && root.canvas_size !== width) {
-    throw invalid("canvas_size が解像度の幅と一致しません");
-  }
+  let shape = version === 2 ? readShape(root.resolution) : undefined;
   const rawLayers = root.layers;
   if (!Array.isArray(rawLayers) || rawLayers.length < 1 || rawLayers.length > MAX_LAYERS) {
     throw invalid(`レイヤーは1〜${MAX_LAYERS}枚にしてください`);
   }
   checkDeclaredPixelBudget(rawLayers);
   const layers: LayerRecord[] = [];
+  let stored = 0;
   for (const entry of rawLayers) {
-    const layer = readLayer(entry, width, height);
+    const layer = readLayer(entry);
+    shape ??= layer.canvas.resolution;
+    if (layer.canvas.width !== shape.width || layer.canvas.height !== shape.height) {
+      throw invalid("レイヤーの resolution が作品の解像度と一致しません");
+    }
     if (layers.some((existing) => existing.name === layer.name)) {
       throw invalid("レイヤー名が重複しています");
     }
+    stored += layer.canvas.field.storedPixels();
+    if (stored > DEFAULT_MAX_PIXELS) {
+      throw new DotEditorError("resource_limit", "合計画素数が上限を超えます");
+    }
     layers.push(layer);
+  }
+  const { width, height } = shape!;
+  if (root.canvas_size !== undefined && root.canvas_size !== null && root.canvas_size !== width) {
+    throw invalid("canvas_size が解像度の幅と一致しません");
   }
   let activeLayer = layers[0]!.name;
   if (root.active_layer !== undefined && root.active_layer !== null) {
@@ -643,17 +738,16 @@ export function parseProject(text: string): ProjectData {
  *   "責務": "1枚のレイヤーのJSONを検査して、レイヤーの記録にする",
  *   "処理": [
  *     "1: オブジェクトで、名前が空でなく、表示が真偽値（省略は真）かを確認する",
- *     "2: source の解像度が作品の解像度と一致するかを確認する",
- *     "3: source を readCanvas で状態にする"
+ *     "2: source の version が 1 なら移行し、2 なら resolution を読んで readCanvas で状態にする"
  *   ],
  *   "引数": {
- *     "value": "レイヤーのJSON値", "width": "作品の横幅", "height": "作品の縦幅"
+ *     "value": "レイヤーのJSON値"
  *   },
- *   "戻り値": "レイヤーの記録（名前の重複は呼び出し側で確認する）",
+ *   "戻り値": "レイヤーの記録（名前の重複と寸法の一致は呼び出し側で確認する）",
  *   "エラー": "不正なら invalid_project"
  * }
  */
-function readLayer(value: unknown, width: number, height: number): LayerRecord {
+function readLayer(value: unknown): LayerRecord {
   if (!isRecord(value)) {
     throw invalid("レイヤーはオブジェクトにしてください");
   }
@@ -669,14 +763,17 @@ function readLayer(value: unknown, width: number, height: number): LayerRecord {
     throw invalid("レイヤーの source はオブジェクトにしてください");
   }
   const source = value.source;
-  const shape = readShape(source.resolution);
-  if (shape.width !== width || shape.height !== height) {
-    throw invalid("レイヤーの resolution が作品の解像度と一致しません");
+  let canvas: CanvasState;
+  if (readVersion(source) === 1) {
+    canvas = readLegacyCanvas(source);
+  } else {
+    const { width, height } = readShape(source.resolution);
+    canvas = readCanvas(source, width, height);
   }
   return {
     name,
     visible,
-    canvas: readCanvas(source, width, height),
+    canvas,
     extraSource: unknownKeys(source, SOURCE_KEYS),
     extraLayer: unknownKeys(value, LAYER_KEYS),
   };

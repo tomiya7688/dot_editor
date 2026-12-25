@@ -74,7 +74,9 @@ describe("JSON v2 の読込と書出し", () => {
 
 describe("JSON v2 の検査（不正な作品は全体を拒否する）", () => {
   const cases: Array<[string, (c: Record<string, any>) => void]> = [
-    ["版が2でない", (c) => (c.version = 1)],
+    ["版が1でも2でもない", (c) => (c.version = 3)],
+    ["版が null", (c) => (c.version = null)],
+    ["レイヤーの版が文字列", (c) => (c.layers[0].source.version = "2")],
     ["レイヤーが0枚", (c) => (c.layers = [])],
     ["解像度の要素が0", (c) => (c.resolution = [0, 1])],
     ["canvas_size が幅と違う", (c) => (c.canvas_size = 3)],
@@ -120,7 +122,7 @@ describe("JSON v2 の検査（不正な作品は全体を拒否する）", () =>
     const layers = Array.from({ length: 33 }, (_, i) => ({
       name: `L${i}`,
       visible: true,
-      source: { canvas_size: 8192, resolution: [8192, 4048], pixels: [], retained_field: [patch], retained_splits: [] },
+      source: { version: 2, canvas_size: 8192, resolution: [8192, 4048], pixels: [], retained_field: [patch], retained_splits: [] },
     }));
     const data = { version: 2, canvas_size: 8192, resolution: [8192, 4048], active_layer: "L0", layers };
     let caught: unknown = null;
@@ -132,4 +134,61 @@ describe("JSON v2 の検査（不正な作品は全体を拒否する）", () =>
     expect(caught).toBeInstanceOf(DotEditorError);
     expect((caught as DotEditorError).code).toBe("resource_limit");
   });
+});
+
+describe("version 1 の移行（Rust の legacy_canvas と同じ規則）", () => {
+  const legacyText = readFileSync(join(here, "../../tests/fixtures/project_json/legacy_refinement_v1.json"), "utf8");
+  const legacy = (): Record<string, any> => JSON.parse(legacyText);
+  const layered = (source: Record<string, any>): Record<string, any> => ({ layers: [{ name: "下", source }] });
+  const load = (value: unknown) => JSON.parse(Document.fromJson(JSON.stringify(value)).toJson());
+
+  it("単一作品は背景1層になり、画素・分割記録・子の色を保って version 2 で保存する", () => {
+    const out = load(legacy());
+    expect(out.version).toBe(2);
+    expect(out.resolution).toEqual([2, 2]);
+    expect(out.active_layer).toBe("背景");
+    const source = out.layers[0].source;
+    expect(source.version).toBe(2);
+    expect(source.pixels).toEqual([["#112233", null], [null, null]]);
+    expect(source.retained_splits).toEqual([
+      { resolution: [2, 2], x: 0, y: 0, base: "#112233", expanded: false },
+    ]);
+    expect(source.refined_cells).toEqual(legacy().refined_cells);
+    expect(load(out)).toEqual(out);
+  });
+
+  it("version 1・省略のレイヤー付き作品を読み、expanded の省略は展開にする", () => {
+    const source = legacy();
+    delete source.refined_cells[0].expanded;
+    for (const value of [layered(source), { version: 1, ...layered({ version: 1, ...source }) }]) {
+      const out = load({ ...value, extra_root: 1 });
+      expect(out.version).toBe(2);
+      expect(out.extra_root).toBe(1);
+      expect(out.layers[0].source.retained_splits[0].expanded).toBe(true);
+      expect(load(out)).toEqual(out);
+    }
+  });
+
+  const bad: Array<[string, (c: Record<string, any>) => void]> = [
+    ["座標が範囲外", (c) => (c.refined_cells[0].x = 2)],
+    ["座標が重複", (c) => c.refined_cells.push(c.refined_cells[0])],
+    ["件数超過", (c) => (c.refined_cells = Array.from({ length: 4097 }, () => c.refined_cells[0]))],
+    ["expanded が null", (c) => (c.refined_cells[0].expanded = null)],
+    ["children が 2×2 でない", (c) => (c.refined_cells[0].children = [[null, null]])],
+    ["pixels が正方形でない", (c) => c.pixels.pop()],
+    ["展開時の寸法超過", (c) => {
+      c.canvas_size = 4097;
+      c.pixels = Array.from({ length: 4097 }, () => new Array(4097).fill(null));
+      c.refined_cells[0].expanded = true;
+    }],
+  ];
+  for (const [label, mutate] of bad) {
+    it(`${label}は invalid_project で拒否する`, () => {
+      const data = legacy();
+      mutate(data);
+      expect(() => Document.fromJson(JSON.stringify(data))).toThrow(
+        expect.objectContaining({ code: "invalid_project" }),
+      );
+    });
+  }
 });
