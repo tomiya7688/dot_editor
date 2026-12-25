@@ -40,7 +40,7 @@ fn with_budget(document: &LayeredCanvas, max_pixels: u64) -> LayeredCanvas {
 }
 
 /// {
-///   責務: [new_document_uses_default_budget: 新しい作品は既定の上限（4160 MiB）を持つことを検証する]
+///   責務: [new_document_uses_default_budget: 新しい作品は既定の上限（8192 MiB）を持つことを検証する]
 ///   処理: [4×4の作品を作り、上限と現在の合計画素数を確かめる]
 ///   引数: []
 ///   戻り値: [なし、不一致があればassertionで失敗する]
@@ -49,7 +49,7 @@ fn with_budget(document: &LayeredCanvas, max_pixels: u64) -> LayeredCanvas {
 fn new_document_uses_default_budget() {
     let document = LayeredCanvas::new(grid(4, 4)).unwrap();
     assert_eq!(document.pixel_budget(), DEFAULT_MAX_PIXELS);
-    assert_eq!(document.pixel_budget(), 1_090_519_040);
+    assert_eq!(document.pixel_budget(), 2_147_483_648);
     assert_eq!(document.total_pixels(), 16);
 }
 
