@@ -77,3 +77,17 @@
 1. Godot版の範囲と、Godot 4 の取得許可（`downloads.godotengine.org` の許可が要る）。
 2. Rust版GUIのmusl（Linux配布）ビルドの扱い。配布の成果物はCLIだけで、GUIはWindows・macOS・Linux（glibc）のビルドで確認する。
 3. Python版との機能差の解消順。
+4. **新規作品（N）**: 決定: 必要です。全ての版で実装します。理由: Python版のファイル (F) メニューにあり、基本の操作です。
+   - 根拠: `src/editor_definitions.py` の「ファイル (F)」（122行）に `("command", "新規作品", "N", "new_project")` があります。`src/editor_files.py` の `new_project`（171行）は、未保存の変更の確認、大きさの入力、作品の作成の順に進みます。
+   - Rust版: 作品の新規作成（解像度の指定を含む）は実装済みですが、メニューの項目がありません（「G-6の追加」の段落で未実装と記録）。
+   - Issue化する内容（Rust版）: ファイル (F) メニューに「新規作品 (N)」を足す。未保存の変更の確認を先に行う（Rust版に確認の仕組みがないため、確認を同じ単位で作るか、確認の単位を前に置く）。大きさの入力と比率ボタンは `canvas-size-8k.md` の3.8節に従う。Alt＋F→N の割当はPython版と同じにする。
+   - Issue化する内容（Godot版）: 画面から新規作品を作れるようにする（未決1の範囲の確認と合わせる）。
+5. **画像を読み込む（I）**: 決定: 必要です。全ての版で実装します。理由: Python版のファイル (F) メニューにあり、Rust版はPNG読込を実装済みです。
+   - 根拠: `src/editor_definitions.py` の「ファイル (F)」（123行）に `("command", "画像を読み込む", "I", "import_image")` があります。`src/editor_files.py` の `import_image`（25行）は、画像ファイルを選ぶダイアログを開き、対応する拡張子は png・jpg・jpeg・bmp・gif・webp です。
+   - Rust版: PNG読込（PNG・WebP・BMP・JPEG・GIF）は実装済みですが、メニューの項目がありません（G-6の追加の段落で未実装と記録）。
+   - Issue化する内容（Rust版）: ファイル (F) メニューに「画像を読み込む (I)」を足す。既存の読込処理を呼ぶだけにする。Alt＋F→I の割当はPython版と同じにする。
+   - Issue化する内容（Godot版）: 表の差を解消する。Godot版の `import_image_file` は GIF が対象外です（表の行）。Python版とRust版にあるため、GIFの読込を対象に入れます。画面からの読込も作ります。
+6. **最近使った作品（E）**: 決定: 不要です。どの版にも実装せず、削ります。理由: Python版は#255で既に削除しており、Python版にない機能を他の版に残すと版ごとに差が出ます。
+   - 根拠: `src/editor_definitions.py` の「ファイル (F)」（120〜131行）に、最近使った作品の項目がありません。作業ツリーに `src/recent_files.py` はなく、コミット `b64d7fa`・`947d5c0`（#255「Python版から最近使った作品を外す」）で削除されています。`docs/design/lightweight-gui.md` の6行目も「作品の入口は『開く』で足りるため削除した」と記録しています。
+   - Rust版: 未実装の項目の記録（「G-6の追加」の段落）から「最近使った作品」を外します。Issueは作りません。
+   - Godot版: 対応する機能はありません。
