@@ -9,7 +9,7 @@ use eframe::egui;
 use hyper_dot_core::resolution::Resolution;
 
 use crate::GuiApp;
-use crate::app_discard::DiscardAction;
+use crate::app_discard::{DiscardAction, needs_confirm};
 use crate::image_file::read_image;
 use crate::launch_args::{LaunchArgs, LaunchStatus, check_export_target, exit_code, write_result};
 use crate::session::{Session, pixel_budget};
@@ -122,6 +122,26 @@ pub fn launch_startup(args: &LaunchArgs) -> Result<Session, String> {
         ));
     }
     Ok(session)
+}
+
+///  {
+///    責務: [close_approval_id: 通常起動の閉じる許可を描画の文脈へ置くための識別子を返す]
+///    処理: [固定の名前から識別子を作る]
+///    引数: []
+///    戻り値: [識別子]
+/// }
+fn close_approval_id() -> egui::Id {
+    egui::Id::unique("hyper_dot_close_approved")
+}
+
+///  {
+///    責務: [approve_close: 通常起動で、次の閉じる要求を止めないと記録する]
+///    処理: [描画の文脈の一時データへ真を置く]
+///    引数: [ctx: 描画の文脈]
+///    戻り値: [なし]
+/// }
+pub(crate) fn approve_close(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(close_approval_id(), true));
 }
 
 impl GuiApp {
@@ -241,12 +261,13 @@ impl GuiApp {
 
     ///  {
     ///    責務: [launch_frame: 1フレームの終わりに、閉じる操作と窓を閉じる命令を処理する]
-    ///    処理: [閉じてよいと決まっていれば窓を閉じる命令を出す。そうでなく閉じる要求が来たら止め、未保存なら既存の確認、無ければ cancelled で終わる]
+    ///    処理: [起動引数なしの起動は normal_close_frame へ任せる。起動引数つきでは、閉じてよいと決まっていれば窓を閉じる命令を出す。そうでなく閉じる要求が来たら止め、未保存なら既存の確認、無ければ cancelled で終わる]
     ///    引数: [self: 現在の状態, ctx: 描画の文脈]
-    ///    戻り値: [なし。起動引数なしの起動では何もしない]
+    ///    戻り値: [なし]
     /// }
     pub(super) fn launch_frame(&mut self, ctx: &egui::Context) {
         let Some(launch) = self.launch.as_mut() else {
+            self.normal_close_frame(ctx);
             return;
         };
         if launch.want_close {
@@ -265,11 +286,32 @@ impl GuiApp {
             ctx.request_repaint();
         }
     }
+
+    ///  {
+    ///    責務: [normal_close_frame: 起動引数なしの起動で、閉じる要求を処理する]
+    ///    処理: [閉じる要求があり、閉じる許可がなく未保存なら、閉じるのを止めて保存・破棄・キャンセルの確認待ちにする（別の確認が出ていればそのまま）。それ以外は閉じるに任せる]
+    ///    引数: [ctx: 描画の文脈]
+    ///    戻り値: [なし]
+    /// }
+    fn normal_close_frame(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|input| input.viewport().close_requested())
+            || ctx.data(|data| data.get_temp::<bool>(close_approval_id()).unwrap_or(false))
+            || !needs_confirm(self.session.is_dirty())
+        {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if self.discard_confirm.is_none() {
+            self.request_discard(DiscardAction::QuitApp);
+        }
+        ctx.request_repaint();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_discard::DiscardChoice;
     use hyper_dot_core::raster::Raster;
     use std::path::PathBuf;
 
@@ -603,6 +645,75 @@ mod tests {
         app.export_and_quit();
         assert!(dir.join("o.png").exists());
         assert_eq!(exit.get(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    ///  {
+    ///    責務: [close_commands: 閉じる要求つきの1フレームを処理し、出た窓の命令を返す]
+    ///    処理: [閉じる要求を入れた入力で launch_frame を呼び、主窓への命令を取り出す]
+    ///    引数: [app: GUI, ctx: 描画の文脈]
+    ///    戻り値: [命令の並び]
+    /// }
+    fn close_commands(app: &mut GuiApp, ctx: &egui::Context) -> Vec<egui::ViewportCommand> {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        let mut output = ctx.run_ui(input, |ui| app.launch_frame(ui.ctx()));
+        output.textures_delta.clear();
+        output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone()
+    }
+
+    ///  {
+    ///    責務: [normal_close_asks_and_discard_closes: 起動引数なしの×が、未保存なら3択を出し、破棄の後は閉じられることを確かめる]
+    ///    処理: [未変更では止めないこと、未保存では止めて確認待ちになること、キャンセルで残り、破棄で閉じる命令が出て次の要求を止めないことを順に調べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn normal_close_asks_and_discard_closes() {
+        let mut app = crate::tests::test_app();
+        let ctx = egui::Context::default();
+        assert!(!close_commands(&mut app, &ctx).contains(&egui::ViewportCommand::CancelClose));
+        app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+        assert!(close_commands(&mut app, &ctx).contains(&egui::ViewportCommand::CancelClose));
+        assert_eq!(app.discard_confirm, Some(DiscardAction::QuitApp));
+        assert_eq!(
+            crate::app_discard::discard_buttons(DiscardAction::QuitApp).len(),
+            3
+        );
+        app.finish_dialog_choice(&ctx, DiscardAction::QuitApp, DiscardChoice::Cancel);
+        assert!(app.discard_confirm.is_none());
+        assert!(close_commands(&mut app, &ctx).contains(&egui::ViewportCommand::CancelClose));
+        app.finish_dialog_choice(&ctx, DiscardAction::QuitApp, DiscardChoice::Discard);
+        assert!(app.discard_confirm.is_none());
+        assert!(!close_commands(&mut app, &ctx).contains(&egui::ViewportCommand::CancelClose));
+    }
+
+    ///  {
+    ///    責務: [normal_close_save_failure_stays_in_dialog: 閉じる前の保存に失敗したら閉じず、確認待ちに戻ることを確かめる]
+    ///    処理: [書けない保存先で保存を選び、確認待ちが残り、次の閉じる要求も止まることを調べる]
+    ///    引数: []
+    ///    戻り値: [なし。失敗はテストの失敗]
+    /// }
+    #[test]
+    fn normal_close_save_failure_stays_in_dialog() {
+        let dir = work_dir("quit-save-fail");
+        let mut app = crate::tests::test_app();
+        app.path = dir.join("none").join("p.json").display().to_string();
+        app.works = Box::new(crate::file_store::DesktopStore);
+        let ctx = egui::Context::default();
+        app.session.paint(0, 0, [1, 2, 3, 255]).unwrap();
+        close_commands(&mut app, &ctx);
+        app.finish_dialog_choice(&ctx, DiscardAction::QuitApp, DiscardChoice::Save);
+        assert_eq!(app.discard_confirm, Some(DiscardAction::QuitApp));
+        assert!(app.message.contains("保存できません"), "{}", app.message);
+        assert!(close_commands(&mut app, &ctx).contains(&egui::ViewportCommand::CancelClose));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
