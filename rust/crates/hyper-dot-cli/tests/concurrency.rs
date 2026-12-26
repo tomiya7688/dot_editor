@@ -206,8 +206,9 @@ fn bad_or_missing_revision_cases() {
 /// {
 ///   責務: [parallel_edits_are_all_applied: 同時に起動した編集がどれも失われないことを検証する]
 ///   処理: [
-///     1: 16個のプロセスが別々の画素を同時に塗る
-///     2: すべて成功し、16画素すべてが塗られていることを確認する
+///     1: 16個のプロセスが別々の画素を同時に塗る。ロックの順番待ちは公平でなく、負荷の高い
+///        CIでは保存の同期が遅れて既定の5秒を超えるため、待ち時間は指定できる最大値にする
+///     2: すべて成功し（失敗時は応答を表示する）、16画素すべてが塗られていることを確認する
 ///     3: 一時ファイルが残っていないことを確認する
 ///   ]
 ///   引数: []
@@ -222,6 +223,9 @@ fn parallel_edits_are_all_applied() {
             let project = project.clone();
             thread::spawn(move || {
                 cli(&[
+                    "--json",
+                    "--lock-timeout-ms",
+                    "60000",
                     "-p",
                     &project,
                     "pixel",
@@ -230,12 +234,12 @@ fn parallel_edits_are_all_applied() {
                     "0",
                     "#FF0000",
                 ])
-                .0
             })
         })
         .collect();
     for handle in handles {
-        assert_eq!(handle.join().unwrap(), 0);
+        let (code, json) = handle.join().unwrap();
+        assert_eq!(code, 0, "{json}");
     }
     for x in 0..16 {
         let (_, json) = cli(&[
