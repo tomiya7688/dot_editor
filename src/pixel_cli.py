@@ -377,7 +377,7 @@ def build_parser(*, session: bool = False) -> argparse.ArgumentParser:
                 help=(
                     "this run only: total pixel budget in MiB "
                     f"({MIN_MAX_MEMORY_MIB} to {MAX_MAX_MEMORY_MIB}; "
-                    "default: the user's canvas_limits.json, else 4160)"
+                    "default: the user's canvas_limits.json, else 8192)"
                 ),
             )
     return parser

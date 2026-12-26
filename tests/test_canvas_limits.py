@@ -32,15 +32,15 @@ AREA_8K = 33_177_600
 # }
 class BudgetNumberTests(unittest.TestCase):
     # {
-    #   責務: [test_default_is_4160_mib_in_pixels: 既定の上限が4160 MiB（1,090,519,040画素）であることを検証する]
+    #   責務: [test_default_is_8192_mib_in_pixels: 既定の上限が8192 MiB（2,147,483,648画素）であることを検証する]
     #   処理: [既定値のMiBと画素数を期待値と照合する]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗する]
     # }
-    def test_default_is_4160_mib_in_pixels(self):
-        self.assertEqual(canvas_limits.DEFAULT_MAX_MEMORY_MIB, 4160)
-        self.assertEqual(DEFAULT_MAX_PIXELS, 1_090_519_040)
-        self.assertEqual(canvas_limits.max_pixels_for_mib(4160), 1_090_519_040)
+    def test_default_is_8192_mib_in_pixels(self):
+        self.assertEqual(canvas_limits.DEFAULT_MAX_MEMORY_MIB, 8192)
+        self.assertEqual(DEFAULT_MAX_PIXELS, 2_147_483_648)
+        self.assertEqual(canvas_limits.max_pixels_for_mib(8192), 2_147_483_648)
         self.assertEqual(PIXELS_PER_MIB, 262_144)
 
     # {
@@ -84,8 +84,8 @@ class BudgetNumberTests(unittest.TestCase):
         with self.assertRaises(PixelBudgetExceeded) as caught:
             check_pixel_budget(DEFAULT_MAX_PIXELS + 1, DEFAULT_MAX_PIXELS)
         message = str(caught.exception)
-        self.assertIn("必要: 4161 MiB", message)
-        self.assertIn("現在の上限: 4160 MiB", message)
+        self.assertIn("必要: 8193 MiB", message)
+        self.assertIn("現在の上限: 8192 MiB", message)
         self.assertIsInstance(caught.exception, ValueError)
 
 
@@ -120,7 +120,7 @@ class SettingsFileTests(unittest.TestCase):
     #   戻り値: [なし、不一致なら失敗する]
     # }
     def test_missing_file_gives_default_without_creating_file(self):
-        self.assertEqual(canvas_limits.read_canvas_limits(self.path), 4160)
+        self.assertEqual(canvas_limits.read_canvas_limits(self.path), 8192)
         self.assertFalse(self.path.exists())
 
     # {
@@ -387,9 +387,10 @@ class LayeredBudgetTests(unittest.TestCase):
     def test_load_rejects_declared_size_before_decoding(self):
         source = LayeredPixelCanvas(16).to_source()
         layer = source["layers"][0]["source"]
-        layer["retained_field"][0]["resolution"] = [40000, 40000]
+        # 寸法は1〜8192の範囲内にし、保持画素数（8192×4000）だけを上限超過にする。
+        layer["retained_field"][0]["resolution"] = [8192, 4000]
         with self.assertRaises(PixelBudgetExceeded):
-            LayeredPixelCanvas.from_source(source, max_pixels=DEFAULT_MAX_PIXELS)
+            LayeredPixelCanvas.from_source(source, max_pixels=16 * 16)
 
     # {
     #   責務: [test_flat_load_and_import_use_the_same_budget: 単一作品の読込と取込も同じ上限で判定することを検証する]
