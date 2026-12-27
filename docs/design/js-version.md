@@ -19,9 +19,11 @@
 | --- | --- | --- |
 | `Document.create(width, height)` | 透明な背景1枚の新規作品 | `usage`（解像度の範囲外） |
 | `Document.fromJson(text)` | JSON v2 を検査して読む（履歴は空） | `invalid_project` |
+| `Document.fromPng(bytes)` | 8bit の RGB / RGBA の PNG を読み、寸法をそのまま背景1枚の作品にする（履歴は空。CLI の `import image` のように寸法を合わせる処理は含まない） | `usage` |
 | `doc.toJson()` | JSON v2 の文字列を作る（履歴は含めない） | `resource_limit` |
 | `doc.paint(x, y, color, options?)` | 画素に色を描く。`options` は `{ layer?, discardDetail? }` | `invalid_color`・`out_of_bounds`・`usage`・`resource_limit` |
 | `doc.erase(x, y, options?)` | 画素を透明にする | 同上 |
+| `doc.fill(x, y, color, options?)` | 起点と同じ表示色の4近傍の領域を塗る。`options` は `{ layer?, discardDetail?, erase? }`（`erase` は透明にする）。変更した画素数を返す（`pixel fill`）。1回の履歴にまとめる | `out_of_bounds`・`invalid_color`・`resource_limit` |
 | `doc.pixel(x, y, layer?)` | 表示の色（`null` または `#RRGGBB` / `#RRGGBBAA`） | `out_of_bounds`・`usage` |
 | `doc.undo()` / `doc.redo()` | 直前の編集を取り消す・やり直す（上限50件） | なし |
 | `doc.renderRgba()` | 表示中のレイヤーを合成した RGBA（幅×高さ×4 バイト） | なし |
@@ -116,7 +118,7 @@
 
 ## 8 未実装と既知の制限
 
-- **未実装:** レイヤーの名前変更（`layer rename`）・表示の切替（`layer visibility`）・並べ替え（`layer move`）・選択（`layer select`）、子セルの描画（`pixel paint --child`）・折りたたみ（細部の子セルを親へ戻す操作）、塗りつぶし（`pixel fill`）、`export render` の拡大（`--size`・`--resolution`）と非可逆・BMP・JPEG・GIF・WebP の書き出し、画像の取込（`import image`）。
+- **未実装:** レイヤーの名前変更（`layer rename`）・表示の切替（`layer visibility`）・並べ替え（`layer move`）、子セルの描画（`pixel paint --child`）・折りたたみ（細部の子セルを親へ戻す操作）、`export render` の拡大（`--size`・`--resolution`）と非可逆・BMP・JPEG・GIF・WebP の書き出し、CLI の画像の取込（`import image`。寸法をキャンバスへ合わせる規則を含む）。PNG から作品を作る `Document.fromPng` は実装済みです。
 - **エラー種別名の対応:** Rust CLI の `invalid_region`・`last_layer`・`invalid_layer_name` は、JS では `usage` にまとめています（種別名の集合を増やさないため）。`canvas resolution set` の寸法超過は、Rust では `resource_limit`、JS の `setResolution` では `usage` です（`create` と同じ）。
 - **性能:** 保持細部を使う描画・書き出しは、セルごとにパッチを探すため遅いです。1024×1024 の作品で、`toJson` が約 0.9 秒、`toPng` が約 1.4 秒です（測定値）。8K の作品では数十秒以上を見込みます。主な時間は既存の `ResolutionField.render` で、合成の処理は透明な画素を飛ばしています。
 - **JSON の重複キー:** Rust Core は重複キーを拒否しますが、JS は `JSON.parse` の挙動に従い、後の値を採ります（未対応）。
@@ -126,4 +128,4 @@
 
 1. npm への公開の有無と、公開名（`@dot-editor/core` は仮）。
 2. 8K の作品の描画・書き出しの速さ（`ResolutionField.render` の改善が必要か）。
-3. 残りの操作（レイヤーの名前変更・表示切替・並べ替え、子セルの描画・折りたたみ・塗りつぶし）を JS に入れるかどうか。
+3. 残りの操作（レイヤーの名前変更・表示切替・並べ替え、子セルの描画・折りたたみ）を JS に入れるかどうか。
