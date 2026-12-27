@@ -5,8 +5,6 @@ import java.util.zip.CRC32
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 // {
 //   責務: [DotArtMeta: dtEdに書く、ドット1つの大きさと作者表記]
@@ -408,9 +406,8 @@ object PngCodec {
         return when (head.type) {
             0 -> {
                 val max = (1 shl depth) - 1
-                // 深度8未満でtRNSが無い場合だけは、ガンマ変換せず等間隔に広げる（ImageIOと同じ）
-                val linear = depth >= 8 || trns != null
-                val table = IntArray(max + 1) { if (linear) toSrgb(it.toDouble() / max) else it * 255 / max }
+                // ガンマ変換はせず、8ビット未満は最大値が255になるよう等間隔に広げる（Rust版・Pillowと同じ）。16ビットは従来どおり四捨五入する
+                val table = IntArray(max + 1) { if (depth == 16) narrow(it) else it * 255 / max }
                 val transparent = if (trns != null && trns.size >= 2) key(0) else -1
                 // 深度8未満の透明色は、ImageIOと同じく8ビットへ広げた値と比べる
                 ({ s -> val v = table[s[0]]
@@ -419,7 +416,8 @@ object PngCodec {
             }
             4 -> {
                 val max = (1 shl depth) - 1
-                val table = IntArray(max + 1) { toSrgb(it.toDouble() / max) }
+                // グレーの明るさはガンマ変換せず、16ビットは四捨五入して8ビットにする
+                val table = IntArray(max + 1) { narrow(it) }
                 ({ s -> val v = table[s[0]]; Rgba(v, v, v, narrow(s[1])) })
             }
             2 -> {
@@ -440,14 +438,6 @@ object PngCodec {
             else -> ({ s -> Rgba(narrow(s[0]), narrow(s[1]), narrow(s[2]), narrow(s[3])) })
         }
     }
-
-    // {
-    //   責務: [toSrgb: 線形の明るさをsRGBの8ビット値にする]
-    //   引数: [x: 0.0..1.0]
-    //   戻り値: [0..255]
-    // }
-    private fun toSrgb(x: Double): Int =
-        ((if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1 / 2.4) - 0.055) * 255).roundToInt()
 
     // {
     //   責務: [toDocument: 読み込んだ画像を1レイヤーの作品にする]
