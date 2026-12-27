@@ -299,6 +299,39 @@ fn kill_at_each_stage_leaves_valid_project() {
 }
 
 /// {
+///   責務: [interrupted_create_does_not_block_next_edit: 新規作成が最終名を張った直後に中断されても、次の編集が成功することを検証する]
+///   処理: [
+///     1: 新規作成を最終名のリンクの直後で止め、合図を待ってから強制終了する
+///     2: 一時名が残っていること（リンク数が2のままであること）を確認する
+///     3: 次の編集がunsafe_pathにならず成功することを確認する
+///   ]
+///   引数: []
+///   戻り値: [なし、不一致ならテストを失敗させる]
+/// }
+#[test]
+fn interrupted_create_does_not_block_next_edit() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fault-interrupted-create");
+    let _ = fs::remove_dir_all(&folder);
+    let signals = folder.join("signals");
+    let work = folder.join("work");
+    fs::create_dir_all(&signals).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    let project = work.join("art.json").to_string_lossy().into_owned();
+    let mut child = command(
+        &["--json", "-p", &project, "project", "new", "--size", "4"],
+        Some("after_link=pause"),
+        &signals,
+    )
+    .spawn()
+    .unwrap();
+    wait_for(&signals.join("after_link.reached"));
+    child.kill().unwrap();
+    let _ = child.wait();
+    assert_eq!(leftovers(&work).len(), 1, "{:?}", leftovers(&work));
+    assert_recovers(&project, &signals);
+}
+
+/// {
 ///   責務: [held_lock_blocks_second_process_then_sequences: 保存の途中で止めた1つ目が、2つ目をロックで締め出し、再開後に順次適用されることを検証する]
 ///   処理: [
 ///     1: 1つ目をrenameの直前で止め、合図を待つ

@@ -143,19 +143,28 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 ///   責務: [ensure_safe_target: 書き込み先が、同一性を安全に判定できる通常のファイルか確かめる]
 ///   処理: [
 ///     1: 存在しなければ安全とする
-///     2: シンボリックリンクと通常でないもの（フォルダなど）を拒否する
-///     3: UnixとWindowsでは、ハードリンクが複数あるファイル（Windowsはリンク数を調べられない場合も）を拒否する
+///     2: 通常のファイルでハードリンクが複数あれば、作成の中断で残った一時名のリンクだけを片付けて調べ直す
+///     3: シンボリックリンクと通常でないもの（フォルダなど）を拒否する
+///     4: UnixとWindowsでは、ハードリンクが複数あるファイル（Windowsはリンク数を調べられない場合も）を拒否する
 ///   ]
 ///   引数: [
 ///     path: 書き込み先のパス
 ///   ]
 ///   戻り値: [安全なら単位値、危険ならunsafe_path]
+///   副作用: [作成の中断で残った一時名のリンクを消すことがある。作品の中身は変わらない]
 /// }
 pub fn ensure_safe_target(path: &Path) -> Result<(), CliError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(io_failure("inspect", path, &error)),
+    };
+    // 中断された作成の残りを先に片付け、残ったリンクで判定し直す。他の別名のリンクは消さないので安全側は変わらない。
+    let metadata = if metadata.is_file() && has_other_hard_links(path, &metadata) {
+        remove_interrupted_temporaries(path, &metadata)?;
+        fs::symlink_metadata(path).map_err(|error| io_failure("inspect", path, &error))?
+    } else {
+        metadata
     };
     let reason = if metadata.file_type().is_symlink() {
         Some("is a symbolic link")
@@ -173,6 +182,104 @@ pub fn ensure_safe_target(path: &Path) -> Result<(), CliError> {
         )),
         None => Ok(()),
     }
+}
+
+/// {
+///   責務: [is_interrupted_temporary_name: 名前が、作成の途中で残る一時ファイルの形かを調べる]
+///   処理: [
+///     1: 「.作品名.プロセス番号.連番.時刻.tmp」の形（数字3つ）かを確かめる
+///     2: 利用者が付けた似た名前は対象にしない
+///   ]
+///   引数: [
+///     name: 一覧にあるファイル名
+///     target_name: 作品のファイル名
+///   ]
+///   戻り値: [一時ファイルの形なら真]
+/// }
+#[cfg(unix)]
+fn is_interrupted_temporary_name(name: &str, target_name: &str) -> bool {
+    let Some(middle) = name
+        .strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(target_name))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+    else {
+        return false;
+    };
+    let parts: Vec<&str> = middle.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// {
+///   責務: [remove_interrupted_temporaries: 作成が中断されて残った、作品と同じファイルへの一時名のリンクを片付ける]
+///   処理: [
+///     1: 作品のフォルダで、一時ファイルの形の名前を持つ通常のファイルを集める
+///     2: 作品と同じ機器・同じinodeのものだけを消す（同じ中身への別名を外すだけなので、作品のデータは残る）
+///     3: 別名のリンクや別のファイルは消さない
+///   ]
+///   引数: [
+///     path: 作品のパス
+///     target: 作品のメタデータ（機器番号とinodeの比較に使う）
+///   ]
+///   戻り値: [成功時は単位値、フォルダを読めない・消せない場合は実行失敗]
+/// }
+#[cfg(unix)]
+fn remove_interrupted_temporaries(path: &Path, target: &fs::Metadata) -> Result<(), CliError> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(target_name) = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+    else {
+        return Ok(());
+    };
+    let folder = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let entries = fs::read_dir(folder).map_err(|error| io_failure("inspect", folder, &error))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| io_failure("inspect", folder, &error))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_interrupted_temporary_name(&name, &target_name) {
+            continue;
+        }
+        let candidate = entry.path();
+        let metadata = match fs::symlink_metadata(&candidate) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(io_failure("inspect", &candidate, &error)),
+        };
+        let same_file =
+            metadata.is_file() && metadata.dev() == target.dev() && metadata.ino() == target.ino();
+        if same_file {
+            match fs::remove_file(&candidate) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(io_failure("write", &candidate, &error)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// {
+///   責務: [remove_interrupted_temporaries: 一時名のリンクの片付けは、Unix以外では行わない（安全側に残す）]
+///   処理: [
+///     1: 何もせず成功を返す
+///   ]
+///   引数: [
+///     _path: 使わない
+///     _target: 使わない
+///   ]
+///   戻り値: [常に成功]
+///   補足: [Windowsでは同じ問題が残るため、未対応として報告する]
+/// }
+#[cfg(not(unix))]
+fn remove_interrupted_temporaries(_path: &Path, _target: &fs::Metadata) -> Result<(), CliError> {
+    Ok(())
 }
 
 /// {
@@ -530,10 +637,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
 ///     bytes: 書き込む内容
 ///   ]
 ///   戻り値: [成功時は単位値、既に存在すればfile_exists、その他は実行失敗]
+///   補足: [3の前に中断されると一時名が残る。次の書き込み前のensure_safe_targetが、同じファイルの一時名だけを片付ける]
 /// }
 pub fn create_new_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     let temporary = write_temporary(path, bytes)?;
     let linked = fs::hard_link(&temporary, path);
+    if linked.is_ok() {
+        // 最終名を張った直後。ここで止めて強制終了すると、一時名が残ってリンク数が2のままになる状態を再現できる。
+        // この段階は止める動作だけを使うため、結果は見ない。
+        let _ = crate::fault::point("after_link");
+    }
     let _ = fs::remove_file(&temporary);
     match linked {
         Ok(()) => commit_outcome(path, sync_parent_directory(path)),
@@ -675,5 +788,41 @@ mod tests {
         let second = super::ensure_safe_target(&linked).unwrap_err();
         assert_eq!(first.code, "unsafe_path");
         assert_eq!(second.code, "unsafe_path");
+    }
+
+    /// {
+    ///   責務: [temporary_name_shape_is_strict: 中断された作成の一時名だけを片付け対象とし、利用者の別名は対象にしないことを検証する]
+    ///   処理: [
+    ///     1: 一時ファイルの形（数字3つ）の名前は真になることを確認する
+    ///     2: 数字でない部分や余分な部分がある名前は偽になることを確認する
+    ///   ]
+    ///   引数: []
+    ///   戻り値: [なし。不一致ならテストが失敗する]
+    /// }
+    #[cfg(unix)]
+    #[test]
+    fn temporary_name_shape_is_strict() {
+        use super::is_interrupted_temporary_name;
+        assert!(is_interrupted_temporary_name(
+            ".art.json.12.3.456.tmp",
+            "art.json"
+        ));
+        assert!(!is_interrupted_temporary_name("art.json", "art.json"));
+        assert!(!is_interrupted_temporary_name(
+            ".art.json.backup.tmp",
+            "art.json"
+        ));
+        assert!(!is_interrupted_temporary_name(
+            ".art.json.1.2.tmp",
+            "art.json"
+        ));
+        assert!(!is_interrupted_temporary_name(
+            ".art.json.1.2.3.4.tmp",
+            "art.json"
+        ));
+        assert!(!is_interrupted_temporary_name(
+            ".other.json.1.2.3.tmp",
+            "art.json"
+        ));
     }
 }
