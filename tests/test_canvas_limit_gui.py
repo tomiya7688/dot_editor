@@ -118,13 +118,14 @@ class CanvasLimitGuiTests(unittest.TestCase):
 
     # {
     #   責務: [test_exceeded_budget_is_reported_through_the_error_route: 上限超えが既存のエラー表示へ渡ることを検証する]
-    #   処理: [上限を1画素にした作品で追加を試し、報告の関数に上限超えの文が渡ることを確かめる]
+    #   処理: [既定上限で作品を作り、作成後に上限を1画素へ下げてから追加を試し、報告の関数に上限超えの文が渡ることを確かめる]
     #   引数: [self: テストケース]
     #   戻り値: [なし、不一致なら失敗する]
     # }
     def test_exceeded_budget_is_reported_through_the_error_route(self):
         editor = dot_editor.PixelEditor(self.root)
-        editor.backend = LayeredPixelCanvas(16, max_pixels=1)
+        editor.backend = LayeredPixelCanvas(16)
+        editor.backend.max_pixels = 1
         reported = []
         with patch.object(editor, "report_error", side_effect=reported.append):
             changed = editor.perform_edit(editor.commands.add_layer, "上")
