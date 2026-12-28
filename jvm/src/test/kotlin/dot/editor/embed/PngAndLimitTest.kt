@@ -79,4 +79,42 @@ class PngAndLimitTest {
         val p = findRatioPreset("1:1")!!
         assertEquals(5760, Document(p.width, p.height).width)
     }
+
+    // {
+    //   責務: [grayscaleIsNotGammaCorrected: グレースケールPNGの明るさをガンマ変換せず、Rust版・Pillowと同じ値にすることを確認する]
+    //   処理: [8ビットの128は128のまま、2ビットの1は最大値255に合わせて85、tRNSの透明色は明るさを変えずに透明にする]
+    // }
+    @Test
+    fun grayscaleIsNotGammaCorrected() {
+        assertEquals(Rgba(128, 128, 128, 255), PngCodec.decode(grayPng(8, 128)).pixels[0])
+        assertEquals(Rgba(85, 85, 85, 255), PngCodec.decode(grayPng(2, 1)).pixels[0])
+        assertEquals(Rgba(128, 128, 128, 0), PngCodec.decode(grayPng(8, 128, 128)).pixels[0])
+    }
+
+    // {
+    //   責務: [grayPng: 1x1のグレースケールPNGのバイト列を作る（テスト用）]
+    //   引数: [depth: ビット深度（1・2・4・8・16の8ビット以下を使う）, value: 標本値, trnsKey: 透明色の標本値（無ければnull）]
+    //   戻り値: [PNGのバイト列]
+    // }
+    private fun grayPng(depth: Int, value: Int, trnsKey: Int? = null): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+        fun chunk(type: String, data: ByteArray) {
+            val body = type.toByteArray(Charsets.US_ASCII) + data
+            val crc = java.util.zip.CRC32().apply { update(body) }.value
+            out.write(java.nio.ByteBuffer.allocate(4).putInt(data.size).array())
+            out.write(body)
+            out.write(java.nio.ByteBuffer.allocate(4).putInt(crc.toInt()).array())
+        }
+        chunk("IHDR", java.nio.ByteBuffer.allocate(13).putInt(1).putInt(1)
+            .put(depth.toByte()).put(0).put(0).put(0).put(0).array())
+        if (trnsKey != null) chunk("tRNS", java.nio.ByteBuffer.allocate(2).putShort(trnsKey.toShort()).array())
+        val raw = byteArrayOf(0, (value shl (8 - depth)).toByte())
+        val deflater = java.util.zip.Deflater().apply { setInput(raw); finish() }
+        val buf = ByteArray(64)
+        val n = deflater.deflate(buf)
+        chunk("IDAT", buf.copyOf(n))
+        chunk("IEND", ByteArray(0))
+        return out.toByteArray()
+    }
 }
