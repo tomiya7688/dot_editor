@@ -3,7 +3,10 @@
 use std::fs;
 use std::path::Path;
 
-use super::{CliError, io_failure};
+use super::CliError;
+#[cfg(unix)]
+use super::io_failure;
+#[cfg(unix)]
 use std::io::ErrorKind;
 
 /// {
@@ -110,7 +113,7 @@ pub(super) fn remove_interrupted_temporaries(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::is_interrupted_temporary_name;
 
@@ -123,7 +126,6 @@ mod tests {
     ///   引数: []
     ///   戻り値: [なし。不一致ならテストが失敗する]
     /// }
-    #[cfg(unix)]
     #[test]
     fn temporary_name_shape_is_strict() {
         assert!(is_interrupted_temporary_name(
