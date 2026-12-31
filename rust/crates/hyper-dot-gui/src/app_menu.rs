@@ -133,6 +133,7 @@ impl GuiApp {
             | MenuCommand::Save
             | MenuCommand::SaveAs
             | MenuCommand::ExportPng => true,
+            MenuCommand::ExportAndQuit => self.export_quit_label().is_some(),
         }
     }
 
@@ -155,6 +156,7 @@ impl GuiApp {
                 self.save();
             }
             MenuCommand::ExportPng => self.export_png(),
+            MenuCommand::ExportAndQuit => self.export_and_quit(),
             MenuCommand::Undo => self.undo(),
             MenuCommand::Redo => self.redo(),
         }
@@ -210,6 +212,16 @@ impl GuiApp {
                         draw_hint(ui.painter(), response.rect, item.key);
                         if response.clicked() {
                             picked = Some(item.command);
+                        }
+                    }
+                    // --export つきの起動の時だけ、ファイル メニューの下へ「書き出して終了」を足す
+                    if title == MenuTitle::File
+                        && let Some(label) = self.export_quit_label()
+                    {
+                        let response = ui.add(egui::Button::new(label));
+                        draw_hint(ui.painter(), response.rect, menu_model::EXPORT_QUIT_KEY);
+                        if response.clicked() {
+                            picked = Some(MenuCommand::ExportAndQuit);
                         }
                     }
                 });

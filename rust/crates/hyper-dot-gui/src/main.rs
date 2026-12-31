@@ -7,6 +7,7 @@ mod app_alt;
 mod app_dialogs;
 mod app_discard;
 mod app_files;
+mod app_launch;
 mod app_menu;
 mod app_palette;
 mod app_resolution;
@@ -16,6 +17,7 @@ mod color_dialog;
 mod color_model;
 mod default_palette;
 mod image_file;
+mod launch_args;
 mod menu_model;
 mod session;
 #[cfg(test)]
@@ -132,7 +134,8 @@ enum PaletteConfirm {
 ///   groups_file: 画面設定ファイル（決められなければNone。保存はせず画面の状態だけ変える）,
 ///   alt_fired: 今のフレームでAlt＋文字により実行するアクセスキー（無ければNone）,
 ///   alt_targets: 描画中に積む、今のフレームで描いた部品の名前と画面上の矩形（次のフレームでAlt＋文字の対象にし、印もこの記録で描く）,
-///   menu: メニューバーの開いている見出しと、Altの単独押し・F/Eの操作の状態
+///   menu: メニューバーの開いている見出しと、Altの単独押し・F/Eの操作の状態,
+///   launch: 起動引数つきの起動の状態（引数なしの起動ではNone）
 ///   ]
 /// }
 struct GuiApp {
@@ -161,6 +164,7 @@ struct GuiApp {
     alt_fired: Option<char>,
     alt_targets: Vec<(&'static str, egui::Rect)>,
     menu: MenuState,
+    launch: Option<app_launch::LaunchState>,
 }
 
 impl GuiApp {
@@ -210,6 +214,7 @@ impl GuiApp {
             alt_fired: None,
             alt_targets: Vec::new(),
             menu: MenuState::default(),
+            launch: None,
         };
         if let Err(error) = alt_keys::validate_alt_key_table(ALT_KEY_TABLE) {
             app.message = format!("アクセスキーの表が規則に合いません: {error}");
@@ -344,16 +349,48 @@ impl eframe::App for GuiApp {
         if alt_visible {
             self.draw_alt_hints(ui.ctx());
         }
+        // 起動引数つきの起動の時だけ、閉じる操作と終了の命令を処理する
+        self.launch_frame(ui.ctx());
     }
 }
 
 ///  {
+///    責務: [fail_start: 開始前の誤りを知らせて終了値2で終わる]
+///    処理: [理由をstderrへ出し、結果ファイルの指定があれば error を書いて、プロセスを終了値2で終える]
+///    引数: [message: 理由, result: 結果ファイルの場所（あれば）]
+///    戻り値: [戻らない]
+/// }
+fn fail_start(message: &str, result: Option<&std::path::Path>) -> ! {
+    eprintln!("{message}");
+    if let Some(path) = result
+        && let Err(error) =
+            launch_args::write_result(path, &launch_args::LaunchStatus::Error(message.to_owned()))
+    {
+        eprintln!("結果ファイルを書けません: {error}");
+    }
+    std::process::exit(2)
+}
+
+///  {
 ///    責務: [main: ウィンドウを開いてGUIを動かす]
-///    処理: [ネイティブのウィンドウを作り、GuiAppを実行する]
+///    処理: [起動引数を読み、誤りは開始前に終了値2で終える。ネイティブのウィンドウを作り、GuiAppを実行する。起動引数つきの起動は、窓を閉じたあとに決まった終了値で終わる]
 ///    引数: []
 ///    戻り値: [終了コード]
 /// }
 fn main() -> eframe::Result {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let launch = match launch_args::parse_args(&argv) {
+        Ok(launch) => launch,
+        Err(error) => fail_start(&error.message, error.result.as_deref()),
+    };
+    let startup = launch.map(|args| match app_launch::launch_startup(&args) {
+        Ok(session) => (session, args),
+        Err(message) => fail_start(&message, args.result.as_deref()),
+    });
+    // 窓を閉じたあとの終了値。既定の3は、結果を決めずに終わった時（書き出さない扱い）
+    let exit = std::rc::Rc::new(std::cell::Cell::new(3));
+    let exit_for_app = std::rc::Rc::clone(&exit);
+    let has_launch = startup.is_some();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(WINDOW_INNER_SIZE)
@@ -363,6 +400,15 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Hyper Dot",
         options,
-        Box::new(|_cc| Ok(Box::new(GuiApp::new()))),
-    )
+        Box::new(move |_cc| {
+            Ok(Box::new(match startup {
+                Some((session, args)) => GuiApp::with_launch(session, args, exit_for_app),
+                None => GuiApp::new(),
+            }))
+        }),
+    )?;
+    if has_launch {
+        std::process::exit(exit.get());
+    }
+    Ok(())
 }
