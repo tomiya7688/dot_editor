@@ -96,20 +96,20 @@
 
 ## 実装の順序・受け入れ条件
 
-実装単位の対応表です。「対応Issue番号」は、子Issueを起票するまで「未起票」と書きます。
+実装単位の対応表です。各単位は子Issue（#390〜#395、親は #201）に対応します。
 
 | 順 | 実装単位 | 対応Issue番号 | 依存Issue | 対象コード/テスト | 完了条件 |
 |---|---|---|---|---|---|
-| 1 | 生成物の整理（`jvm/.kotlin/` を追跡から外し、`.gitignore` に足す） | 未起票 | なし | `jvm/.gitignore`、`jvm/.kotlin/` | 追跡ファイルに `jvm/.kotlin/` が無く、`gradle test` 後に新しい生成物が追跡対象にならない |
-| 2 | Gradle wrapper の追加 | 未起票 | なし（1と同じPRでよい） | `jvm/gradlew`、`jvm/gradle/wrapper/` | JDK 21 で `./gradlew test` が成功する |
-| 3 | CI に JVM のジョブを追加 | 未起票 | 2 | `.github/workflows/ci.yml` | PR の CI で JVM のテストが実行され、成功する |
-| 4 | 本書の追随（構成表・検査節の更新） | 未起票 | なし | `docs/design/jvm-version.md` | 本書の内容が `jvm/` の現状と一致する（`check_docs.py` が成功） |
-| 5 | 残りの操作（PRESERVE 編集、細部からの再描画、セル分割・子セルの描画、レイヤーの名前変更・並べ替え） | 未起票 | 3 | `Retained.kt`、`Document.kt`、`RetainedParityTest` | Rust 版の正解（jsonl の件数を増やす）と一致し、未対応の表から行が消える |
-| 6 | Rust 版・Python 版が書いた実ファイルとの往復照合 | 未起票 | 3 | `ProjectJsonTest` と fixture | 実ファイルを読んで書き戻すと内容が一致する |
+| 1 | 生成物の整理（`jvm/.kotlin/` を追跡から外し、`.gitignore` に足す） | #390 | なし | `jvm/.gitignore`、`jvm/.kotlin/` | 追跡ファイルに `jvm/.kotlin/` が無く、`gradle test` 後に新しい生成物が追跡対象にならない |
+| 2 | Gradle wrapper の追加 | #391 | なし（1と同じPRでよい） | `jvm/gradlew`、`jvm/gradle/wrapper/` | JDK 21 で `./gradlew test` が成功する |
+| 3 | CI に JVM のジョブを追加 | #392 | 2 | `.github/workflows/ci.yml` | PR の CI で JVM のテストが実行され、成功する |
+| 4 | 本書の追随（構成表・検査節の更新） | #393 | なし | `docs/design/jvm-version.md` | 本書の内容が `jvm/` の現状と一致する（`check_docs.py` が成功） |
+| 5 | 残りの操作（PRESERVE 編集、細部からの再描画、セル分割・子セルの描画、レイヤーの名前変更・並べ替え） | #394 | 3 | `Retained.kt`、`Document.kt`、`RetainedParityTest` | Rust 版の正解（jsonl の件数を増やす）と一致し、未対応の表から行が消える |
+| 6 | Rust 版・Python 版が書いた実ファイルとの往復照合 | #395 | 3 | `ProjectJsonTest` と fixture | 実ファイルを読んで書き戻すと内容が一致する |
 
 1. 1 と 2 は JVM の実行環境を整えるだけで、仕様を変えません。最初に行います。
 2. 5 と 6 は仕様の差を埋める単位です。範囲が大きいため、1 単位ずつ子Issueにします。
-3. 子Issueを起票するまで、この表の「未起票」は残ります。[設計書の書き方](../../doc/ワークフロー/設計書.md)の規則により、設計PRの完了前に起票します。
+3. 子Issueは設計PRの完了前に起票します（[設計書の書き方](../../doc/ワークフロー/設計書.md)の規則）。起票済みのため、対応表は番号で示します。
 
 ## テスト観点
 
