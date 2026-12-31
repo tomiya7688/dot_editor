@@ -221,7 +221,7 @@ namespace HyperDot.Tests
         [Fact]
         public void DefaultBudgetMatchesPython()
         {
-            Assert.Equal(4160L * 262144L, Project.DefaultMaxPixels);
+            Assert.Equal(8192L * 262144L, Project.DefaultMaxPixels);
         }
     }
 }
