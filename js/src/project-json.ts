@@ -1,9 +1,11 @@
 import { CanvasState, type SplitCell } from "./canvas-state.js";
-import { decodeColor, encodeColor } from "./color.js";
+import { encodeColor } from "./color.js";
 import { DotEditorError } from "./errors.js";
 import { FieldBounds } from "./field-bounds.js";
 import { Rational } from "./rational.js";
-import { Raster, type Color, type RawColor, type Size } from "./raster.js";
+import { type Color, type RawColor, type Size } from "./raster.js";
+import { array, invalid, isRecord, readColor, readRaster, readShape, uint } from "./project-json-read-base.js";
+import { readLegacyCanvas, readVersion } from "./project-json-read-legacy.js";
 import {
   FieldPatch,
   MAX_COORDINATE,
@@ -99,99 +101,6 @@ export function checkResolution(width: number, height: number): void {
 
 /**
  * {
- *   "責務": "作品の不正を示す invalid_project の例外を作る",
- *   "処理": ["1: 理由を付けて DotEditorError を作る"],
- *   "引数": {
- *     "reason": "不正の理由（日本語）"
- *   },
- *   "戻り値": "DotEditorError のインスタンス",
- *   "エラー": "なし"
- * }
- */
-function invalid(reason: string): DotEditorError {
-  return new DotEditorError("invalid_project", `作品が不正です: ${reason}`);
-}
-
-/**
- * {
- *   "責務": "値がプレーンなオブジェクトか確かめ、型を絞り込む",
- *   "処理": ["1: null でない object で、配列でないかを確認する"],
- *   "引数": {
- *     "value": "検査する値"
- *   },
- *   "戻り値": "オブジェクトなら true",
- *   "エラー": "なし"
- * }
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * {
- *   "責務": "非負の整数（JSON の uint）を読む",
- *   "処理": ["1: 安全な整数で0以上かを確かめる"],
- *   "引数": {
- *     "value": "検査する値"
- *   },
- *   "戻り値": "非負の整数",
- *   "エラー": "形式が違う場合は invalid_project"
- * }
- */
-function uint(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw invalid("整数（0以上）にしてください");
-  }
-  return value;
-}
-
-/**
- * {
- *   "責務": "配列を読む（配列でなければ不正）",
- *   "処理": ["1: 配列か確かめて返す"],
- *   "引数": {
- *     "value": "検査する値"
- *   },
- *   "戻り値": "配列",
- *   "エラー": "配列でなければ invalid_project"
- * }
- */
-function array(value: unknown): unknown[] {
-  if (!Array.isArray(value)) {
-    throw invalid("配列にしてください");
-  }
-  return value;
-}
-
-/**
- * {
- *   "責務": "寸法 [幅, 高さ] を読み、正の整数の組で上限の内かを確かめる",
- *   "処理": [
- *     "1: 要素が2つの非負整数かを確かめる",
- *     "2: 1以上、辺の上限、総画素数の上限を確かめる"
- *   ],
- *   "引数": {
- *     "value": "寸法の値"
- *   },
- *   "戻り値": "寸法",
- *   "エラー": "不正なら invalid_project"
- * }
- */
-function readShape(value: unknown): Size {
-  const values = array(value);
-  if (values.length !== 2) {
-    throw invalid("寸法は [幅, 高さ] の2つにしてください");
-  }
-  const width = uint(values[0]);
-  const height = uint(values[1]);
-  if (width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_PIXELS) {
-    throw invalid("寸法が範囲外です");
-  }
-  return { width, height };
-}
-
-/**
- * {
  *   "責務": "分数の座標 [[分子, 分母] × 4] の矩形を読む",
  *   "処理": [
  *     "1: 4組の分数を読み、分母は1以上・分子は分母以下・分母は上限以下か確かめる",
@@ -226,60 +135,6 @@ function readBounds(value: unknown): FieldBounds {
     throw invalid("矩形の面積が正ではありません");
   }
   return new FieldBounds(left, top, right, bottom);
-}
-
-/**
- * {
- *   "責務": "色の値（null または #RRGGBB / #RRGGBBAA）を読む",
- *   "処理": [
- *     "1: null は透明黒にする",
- *     "2: 文字列なら形式を確かめて、RGBA にする"
- *   ],
- *   "引数": {
- *     "value": "色の値"
- *   },
- *   "戻り値": "RGBA の色",
- *   "エラー": "形式が違う場合は invalid_project"
- * }
- */
-function readColor(value: unknown): Color {
-  if (value === null || value === undefined) {
-    return [0, 0, 0, 0];
-  }
-  if (typeof value !== "string" || !/^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(value)) {
-    throw invalid("画素は null か #RRGGBB / #RRGGBBAA にしてください");
-  }
-  return decodeColor(value.toUpperCase());
-}
-
-/**
- * {
- *   "責務": "画素の格子（行の配列）を読み、寸法と色を検査して画像にする",
- *   "処理": [
- *     "1: 行数と各行の長さが寸法と一致するかを確かめる",
- *     "2: 各色を読んで画像に書く"
- *   ],
- *   "引数": {
- *     "value": "pixels の値", "size": "期待する寸法"
- *   },
- *   "戻り値": "画像",
- *   "エラー": "不正なら invalid_project"
- * }
- */
-function readRaster(value: unknown, size: Size): Raster {
-  const rows = array(value);
-  if (rows.length !== size.height) {
-    throw invalid("pixels の行数が解像度と一致しません");
-  }
-  const raster = new Raster(size.width, size.height);
-  rows.forEach((row, y) => {
-    const cells = array(row);
-    if (cells.length !== size.width) {
-      throw invalid("pixels の列数が解像度と一致しません");
-    }
-    cells.forEach((cell, x) => raster.paint(x, y, readColor(cell)));
-  });
-  return raster;
 }
 
 /**
@@ -479,80 +334,6 @@ function readCanvas(source: Record<string, unknown>, width: number, height: numb
     throw invalid("refined_cells が保持細部と一致しません");
   }
   return canvas;
-}
-
-/**
- * {
- *   "責務": "version 欄を読み、対応する版番号（1 か 2）にする",
- *   "処理": ["1: 欄の省略は 1 とみなし、1 と 2 以外を拒否する"],
- *   "引数": {"record": "作品のルートか、レイヤーの source"},
- *   "戻り値": "版番号",
- *   "エラー": "対応外の版（null を含む）は invalid_project"
- * }
- */
-function readVersion(record: Record<string, unknown>): 1 | 2 {
-  const version = "version" in record ? record.version : 1;
-  if (version !== 1 && version !== 2) {
-    throw invalid("対応しているのは version 1 と 2 だけです");
-  }
-  return version;
-}
-
-/**
- * {
- *   "責務": "version 1 の単一作品を、保持細部と分割記録の状態へ移行する（Rust の legacy_canvas と同じ規則）",
- *   "処理": [
- *     "1: canvas_size を一辺とする正方形の pixels と、refined_cells（4096件以下）を確かめる",
- *     "2: 子の色を、倍の格子の局所パッチにする（細部は捨てる方針）",
- *     "3: 親の色と展開状態（省略は展開）を分割記録にする"
- *   ],
- *   "引数": {"source": "version 1 の作品か source のオブジェクト"},
- *   "戻り値": "状態",
- *   "エラー": "不正、範囲外・重複の座標、保持細部の上限超えは invalid_project"
- * }
- */
-function readLegacyCanvas(source: Record<string, unknown>): CanvasState {
-  const size = uint(source.canvas_size);
-  const resolution = readShape([size, size]);
-  const image = readRaster(source.pixels, resolution);
-  const entries = array("refined_cells" in source ? source.refined_cells : []);
-  if (entries.length > MAX_SPLITS) {
-    throw invalid("分割記録が多すぎます");
-  }
-  let field = ResolutionField.fromRaster(image);
-  const childGrid = { width: size * 2, height: size * 2 };
-  const keys = new Set<string>();
-  const splits = entries.map((entry) => {
-    if (!isRecord(entry)) {
-      throw invalid("分割記録はオブジェクトにしてください");
-    }
-    const x = uint(entry.x);
-    const y = uint(entry.y);
-    if (x >= size || y >= size || keys.has(`${x},${y}`)) {
-      throw invalid("分割記録の座標が範囲外か重複しています");
-    }
-    keys.add(`${x},${y}`);
-    const expanded = "expanded" in entry ? entry.expanded : true;
-    if (typeof expanded !== "boolean") {
-      throw invalid("expanded は真偽値にしてください");
-    }
-    if (expanded) {
-      readShape([childGrid.width, childGrid.height]);
-    }
-    const children = readRaster(entry.children, { width: 2, height: 2 });
-    try {
-      for (let cy = 0; cy < 2; cy++) {
-        for (let cx = 0; cx < 2; cx++) {
-          field = field.paint(childGrid, x * 2 + cx, y * 2 + cy, children.sample(cx, cy), "discard") ?? field;
-        }
-      }
-    } catch (error) {
-      if (!(error instanceof DotEditorError)) throw error;
-      throw invalid("旧形式の細部が保持細部の上限を超えます");
-    }
-    return { resolution, x, y, base: image.sample(x, y), expanded };
-  });
-  return new CanvasState(resolution, field, splits);
 }
 
 /**
