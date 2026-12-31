@@ -54,6 +54,7 @@
 ### 組み込み・プラットフォーム
 
 - [組み込みライブラリ（C ABI・Python・Unity・Godot）](design/library-embedding.md): Rust Coreを共有ライブラリとして公開する設計
+- [Unity版（C# 組み込みパッケージ）](design/unity-version.md): C# で同じ仕様を実装する Unity パッケージの設計（一部実装）
 - [ブラウザ版（WebAssembly）](design/web-version.md): Rust版GUIをブラウザで動かす方式と、組み込みライブラリ hyper-dot-wasm の範囲
 - [JVM版（Kotlinライブラリ）](design/jvm-version.md): JNIなしで動く作品データ・描画・履歴の部品
 - [JavaScript版（npm 組み込みライブラリ）](design/js-version.md): JSだけで動く作品データの読み書き・描画・取り消しの部品。Rust の規則を移し、CLI との遷移の照合で確かめる
