@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn new_shows_current_value() {
         let state = CanvasLimitState::new(DEFAULT_MAX_MEMORY_MIB, None);
-        assert_eq!(state.text(), "4160");
+        assert_eq!(state.text(), "8192");
         assert_eq!(state.notice(), None);
         assert_eq!(state.error(), None);
         let broken = CanvasLimitState::new(4160, Some("壊れています".to_owned()));

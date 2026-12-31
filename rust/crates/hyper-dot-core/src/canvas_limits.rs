@@ -1,5 +1,5 @@
 //! 作品の合計画素数の上限（保持しているレイヤーの画素数の合計）を、利用者の設定ファイル canvas_limits.json として保存・読込する。
-//! 既定は4160 MiB、設定できる範囲は128〜16384 MiB。規則は docs/design/canvas-size-8k.md の3.3〜3.5に従い、ui_prefs.rs と同じ作りにする。
+//! 既定は8192 MiB、設定できる範囲は128〜16384 MiB。規則は docs/design/canvas-size-8k.md の3.3〜3.5に従い、ui_prefs.rs と同じ作りにする。
 
 use std::fmt;
 use std::fs::{self, File};
@@ -22,13 +22,13 @@ pub const FILE_NAME: &str = "canvas_limits.json";
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// 1 MiB に入る画素数（RGBAの4バイト/画素で換算する。1,048,576 ÷ 4）。
 pub const PIXELS_PER_MIB: u64 = 262_144;
-/// 既定の合計上限（MiB）。RGBAで4 GiB＋64 MiB（保持細部の上限を含む）。
-pub const DEFAULT_MAX_MEMORY_MIB: u64 = 4160;
+/// 既定の合計上限（MiB）。RGBAで8 GiB（保持細部の上限を含む）。
+pub const DEFAULT_MAX_MEMORY_MIB: u64 = 8192;
 /// 設定できる下限（MiB）。8K 1レイヤー（約126.6 MiB）が1枚入る最小の値。
 pub const MIN_MAX_MEMORY_MIB: u64 = 128;
 /// 設定できる上限（MiB）。
 pub const MAX_MAX_MEMORY_MIB: u64 = 16_384;
-/// 既定の合計画素数の上限（画素数）。4160 × 262,144 = 1,090,519,040。
+/// 既定の合計画素数の上限（画素数）。8192 × 262,144 = 2,147,483,648。
 pub const DEFAULT_MAX_PIXELS: u64 = DEFAULT_MAX_MEMORY_MIB * PIXELS_PER_MIB;
 
 /// 一時ファイル名を一意にするための連番。
@@ -50,7 +50,7 @@ pub struct CanvasLimits {
 
 impl Default for CanvasLimits {
     /// {
-    ///   責務: [default: 既定の上限（4160 MiB）を作る]
+    ///   責務: [default: 既定の上限（8192 MiB）を作る]
     ///   処理: [既定のMiB値を入れる（範囲内が保証されている）]
     ///   引数: []
     ///   戻り値: [既定の上限]
@@ -383,17 +383,17 @@ mod tests {
     }
 
     /// {
-    ///   責務: [default_is_4160_mib_in_pixels: 既定の上限が4160 MiB（1,090,519,040画素）であることを検証する]
+    ///   責務: [default_is_8192_mib_in_pixels: 既定の上限が8192 MiB（2,147,483,648画素）であることを検証する]
     ///   処理: [既定値のMiBと画素数を期待値と照合する]
     ///   引数: []
     ///   戻り値: [なし、不一致があればassertionで失敗する]
     /// }
     #[test]
-    fn default_is_4160_mib_in_pixels() {
+    fn default_is_8192_mib_in_pixels() {
         let limits = CanvasLimits::default();
-        assert_eq!(limits.max_memory_mib(), 4160);
-        assert_eq!(limits.max_pixels(), 1_090_519_040);
-        assert_eq!(DEFAULT_MAX_PIXELS, 1_090_519_040);
+        assert_eq!(limits.max_memory_mib(), 8192);
+        assert_eq!(limits.max_pixels(), 2_147_483_648);
+        assert_eq!(DEFAULT_MAX_PIXELS, 2_147_483_648);
     }
 
     /// {
@@ -544,8 +544,8 @@ mod tests {
     #[test]
     fn budget_message_shows_needed_mib() {
         let message = budget_exceeded_message(DEFAULT_MAX_PIXELS + 1, DEFAULT_MAX_PIXELS);
-        assert!(message.contains("必要: 4161 MiB"), "{message}");
-        assert!(message.contains("現在の上限: 4160 MiB"), "{message}");
+        assert!(message.contains("必要: 8193 MiB"), "{message}");
+        assert!(message.contains("現在の上限: 8192 MiB"), "{message}");
     }
 
     /// {
