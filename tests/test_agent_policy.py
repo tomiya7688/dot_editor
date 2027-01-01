@@ -40,6 +40,35 @@ class AgentPolicyTests(unittest.TestCase):
         self.assertTrue(check_pr_body("## Issue\n<!-- Closes #123 -->\n"))
 
     # {
+    #   責務: [test_pr_issue_reference_forms: Issue節の参照を、リポジトリ付きの書き方でも受け付ける]
+    #   処理: [
+    #     1: owner/repo#N 形式の本文を作る
+    #     2: Issue節の指摘が出ないことを確かめる
+    #     3: 参照の無い本文では指摘が出ることを確かめる
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗]
+    # }
+    def test_pr_issue_reference_forms(self):
+        body = (
+            "## Issue\ntomiya7688/dot_editor#162（関連する設計のIssue）\n"
+            "## Summary\nOne focused documentation change.\n"
+            "## Validation\npython scripts/check_agent_policy.py passed.\n"
+            "## Risks\nNone for product data; only PR metadata validation.\n"
+            "## Handoff\nBranch claude/example, ready for review.\n"
+        )
+        self.assertEqual(check_pr_body(body), [])
+        without_reference = body.replace(
+            "tomiya7688/dot_editor#162（関連する設計のIssue）", "設計のIssueに関連する変更"
+        )
+        self.assertTrue(
+            any(
+                "needs a GitHub Issue reference" in item
+                for item in check_pr_body(without_reference)
+            )
+        )
+
+    # {
     #   責務: [test_pr_rejects_duplicate_and_todo: 不正なPR本文を拒否する]
     #   処理: [
     #     1: 重複見出しと未記入の内容を作成する

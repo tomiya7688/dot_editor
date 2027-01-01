@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # PRブランチへのpushは pull_request（synchronize）でも走るため、pushはmainだけに限る。
+  # 全ブランチで走らせると、同じ内容を2回検証して待ち行列が詰まる（#398）。
   push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
