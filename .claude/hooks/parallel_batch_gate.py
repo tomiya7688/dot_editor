@@ -1,6 +1,6 @@
 """PreToolUse / Stop フック: 実装系サブエージェントは並列作業の台帳がある時だけ起動させる。
 PreToolUse では拒否する場合に deny の JSON を返し、許可する場合は台帳の単位を1つ消費する。
-Stop では直列のまま終わろうとした場合に systemMessage で警告するだけで、止めない。
+Stop では未起動の単位が残っていれば systemMessage で警告し、1回だけ停止を差し止める。
 判定は scripts/parallel_batch.py が持つ。
 """
 
@@ -52,7 +52,7 @@ def denied_by_usage(raw):
 
 # {
 #   "責務": ["フックの入力から出力すべき JSON 文字列を作る"],
-#   "処理": ["Stop は警告だけを返す", "実装系の Agent 起動だけを判定する", "拒否なら deny を返す"],
+#   "処理": ["Stop は警告と block を返し、stop_hook_active なら警告だけを返す", "実装系の Agent 起動だけを判定する", "拒否なら deny を返す"],
 #   "引数": [{"raw": "フックの標準入力の文字列", "ledger": "台帳のパス。None なら既定"}],
 #   "戻り値": ["出力する JSON。何もしない場合は空文字列"],
 #   "エラー": ["実装系の起動の判定に失敗した場合は拒否を返す"]
@@ -75,7 +75,13 @@ def run(raw, ledger=None):
         ledger = ledger or parallel_batch.ledger_path(ROOT)
         if event == "Stop":
             warning = parallel_batch.stop_warning(ledger)
-            return json.dumps({"systemMessage": warning}, ensure_ascii=False) if warning else ""
+            if not warning:
+                return ""
+            output = {"systemMessage": warning}
+            # 差し止めで続行中の Stop は通し、無限ループを防ぐ
+            if not data.get("stop_hook_active"):
+                output.update(decision="block", reason=warning)
+            return json.dumps(output, ensure_ascii=False)
         if denied_by_usage(raw):
             return ""
         reason = parallel_batch.launch_denial(tool_input, ledger)
