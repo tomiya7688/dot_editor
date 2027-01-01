@@ -1,8 +1,8 @@
-# 起動引数で画像を開き、PNGへ書き出して終了する詳細設計（未実装）
+# 起動引数で画像を開き、PNGへ書き出して終了する詳細設計（実装あり・完了は未確認）
 
-> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 設計案。最終確認日: 2026-12-19
+> 目的: 起動引数で画像を開き、終了時にPNGへ書き出して結果を呼出し元へ返す仕様を定める。状態: 実装あり（Python版・Rust版）。完了は未確認。最終確認日: 2026-12-23
 
-対象: [Issue #149](https://github.com/tomiya7688/dot_editor/issues/149)（親）。子: [#249](https://github.com/tomiya7688/dot_editor/issues/249)（Python版）、[#250](https://github.com/tomiya7688/dot_editor/issues/250)（Rust版）、[#251](https://github.com/tomiya7688/dot_editor/issues/251)（READMEと両版の確認）。正本の契約は[CLI契約](../CLI契約.md)。状態: 設計案。確認した範囲は、Python版の`src/dot_editor.py`の起動処理（`--smoke-test`のみ）と、Rust版GUIの`main.rs`（起動引数の解析なし）、CLI契約の`import image`と書き出しの節。
+対象: [Issue #149](https://github.com/tomiya7688/dot_editor/issues/149)（親、open）。子: [#249](https://github.com/tomiya7688/dot_editor/issues/249)（Python版、open）、[#250](https://github.com/tomiya7688/dot_editor/issues/250)（Rust版）、[#251](https://github.com/tomiya7688/dot_editor/issues/251)（READMEと両版の確認）。正本の契約は[CLI契約](../CLI契約.md)。状態: 実装あり。設計時に確認した範囲は、Python版の`src/dot_editor.py`の起動処理（`--smoke-test`のみ）と、Rust版GUIの`main.rs`（起動引数の解析なし）、CLI契約の`import image`と書き出しの節。
 
 ## 要約
 
@@ -21,9 +21,10 @@ pixel-cli-gui --open sprite.png --export sprite_out.png --result result.json
 
 ## 現状（確認した事実）
 
-- Python版: 起動引数は`--smoke-test`だけを見ます（`src/dot_editor.py`の起動処理）。それ以外の引数は無視されます。
-- Rust版GUI（`rust/crates/hyper-dot-gui/src/main.rs`）: 起動引数を解析していません。
-- 画像の読込は、CLIの`import image`（PNG・WebP・BMP・JPEG・GIF）が正本の仕様です。GUIでの画像の取り込みは、Python版とRust版でまだ揃っていません（#162）。
+- Python版: `src/launch_args.py`が起動引数（`--open`・`--canvas`・`--export`・`--export-size`・`--overwrite`・`--result`）を解析し、`src/dot_editor.py`の`run_with_launch_args`から起動します（実装あり）。`--smoke-test`と引数なしの起動は従来どおりです。「書き出して終了」は`src/editor_definitions.py`・`src/editor_launch.py`にあります。
+- Rust版GUI: `rust/crates/hyper-dot-gui/src/launch_args.rs`が起動引数を解析し、`app_launch.rs`が開く・「書き出して終了」・終了値・結果ファイルを処理します（実装あり）。
+- 検証の状況: Python版の`tests/test_launch_args.py`（13件）は通過を確認しました。`tests/test_launch_gui.py`は実行環境にtkinterが無く未確認です。Rust版は`cargo test -p hyper-dot-gui launch`（名前に launch を含む22件）が通過しました。「書き出して終了」の画面確認と両版の一致確認（#251）は未確認です。
+- 画像の読込は、CLIの`import image`（PNG・WebP・BMP・JPEG・GIF）が正本の仕様です。GUIでの画像の取り込みが両版で揃っているかは、未確認です（#162の状態を確かめていません）。
 - 書き出しは、CLIの`export render`（PNG、`--size`・`--resolution`）が正本です。`dtEd`チャンクは、完成絵形式の補助情報として付きます。
 
 ## 契約／仕様

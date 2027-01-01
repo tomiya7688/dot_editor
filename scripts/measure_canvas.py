@@ -180,6 +180,7 @@ def format_table(results: Sequence[dict[str, Any]]) -> str:
 #     image: importの入力PNG
 #   ]
 #   戻り値: [subprocessに渡す引数の一覧]
+#   補足: Rustのexportはサイズや層数をまたいで出力名を使い回すため--forceを付ける
 # }
 def cli_command(
     backend: str,
@@ -199,7 +200,7 @@ def cli_command(
         if operation == "save":
             return head + ["pixel", "paint", "0", "0", str(color)]
         if operation == "export":
-            return head + ["export", "render", "-o", str(output)]
+            return head + ["export", "render", "-o", str(output), "--force"]
         if operation == "import":
             return head + ["import", "image", "-i", str(image)]
     elif backend == "python":

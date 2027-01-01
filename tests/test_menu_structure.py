@@ -192,6 +192,8 @@ class MenuStructureTests(unittest.TestCase):
                     "<KeyPress-space>",
                     "<KeyRelease-space>",
                     "<FocusOut>",
+                    "<Motion>",
+                    "<Leave>",
                 ]
             ),
         )

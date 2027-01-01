@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, simpledialog  # noqa: F401
 import canvas_limits
 import palette_store
 import ui_prefs
-from canvas_cursor import CanvasCursor
+from canvas_cursor import CanvasCursor, cell_bounds
 from canvas_limits import CanvasLimitsError
 from default_palette import DEFAULT_PALETTE_COLORS
 from palette_store import PaletteStoreError
@@ -190,7 +190,8 @@ class PixelEditor(
     #   責務: [initialize_canvas_input: 初期表示を整え、キャンバスのマウス入力を登録する]
     #   処理: [
     #     1: キャンバス寸法とレイヤー一覧を現在のモデルに合わせる
-    #     2: 描画と中ボタン移動のマウス入力を登録する
+    #     2: 描画と中ボタン移動のマウス入力を登録する。ペンの接触・移動・離すは左ボタンと同じ登録を使う
+    #     3: 接触していない移動でポインター下のセルの枠を示す（ホバー）入力を登録する
     #   ]
     #   引数: []
     #   戻り値: [なし。メニューを開かなくても起動直後から入力が有効になる]
@@ -210,6 +211,71 @@ class PixelEditor(
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
         self.canvas.bind("<ButtonPress-2>", self.begin_pan)
         self.canvas.bind("<B2-Motion>", self.pan_canvas)
+        self.canvas.bind("<Motion>", self.on_canvas_hover)
+        self.canvas.bind("<Leave>", self.on_canvas_leave)
+
+    # {
+    #   責務: [hover_cell_at: ポインター位置の論理セルを求める（選択・作品データは変えない）]
+    #   処理: [
+    #     1: 表示領域と倍率から画像内の位置を求める（paint_pixelと同じ式）
+    #     2: 画像外なら何もせず、画像内なら論理セルの座標を返す
+    #   ]
+    #   引数: [event: ポインター座標を持つTkイベント]
+    #   戻り値: [(x, y)の論理セル。画像外ならNone]
+    # }
+    def hover_cell_at(self, event):
+        viewport_width, viewport_height = self.viewport_size()
+        shape = (
+            round(self.canvas_width * self.zoom_factor),
+            round(self.canvas_height * self.zoom_factor),
+        )
+        origin_x, origin_y = self.image_origin(viewport_width, viewport_height, *shape)
+        image_x = (self.canvas.canvasx(event.x) - origin_x) / self.zoom_factor
+        image_y = (self.canvas.canvasy(event.y) - origin_y) / self.zoom_factor
+        if not (0 <= image_x < self.canvas_width and 0 <= image_y < self.canvas_height):
+            return None
+        return (
+            int(image_x * self.num_pixels_x / self.canvas_width),
+            int(image_y * self.num_pixels_y / self.canvas_height),
+        )
+
+    # {
+    #   責務: [on_canvas_hover: 接触していない移動で、ポインター下のセルの枠を既存のカーソルと同じ二重の線で示す]
+    #   処理: [
+    #     1: 前回のホバーの枠を消す
+    #     2: 画像内なら、ポインター下の論理セルの外枠を描く（選択セルとカーソルは変えない）
+    #   ]
+    #   引数: [event: ポインター座標を持つTkイベント]
+    #   戻り値: [なし。ホバーの枠だけを更新する。描画は変えない]
+    # }
+    def on_canvas_hover(self, event):
+        self.canvas.delete("hover")
+        cell = self.hover_cell_at(event)
+        if cell is None:
+            return
+        shape = (
+            max(1, round(self.canvas_width * self.zoom_factor)),
+            max(1, round(self.canvas_height * self.zoom_factor)),
+        )
+        origin = self.image_origin(*self.viewport_size(), *shape)
+        left, top, right, bottom = cell_bounds(
+            origin, shape, (self.num_pixels_x, self.num_pixels_y), *cell
+        )
+        self.canvas.create_rectangle(
+            left, top, right, bottom, outline="#ffffff", width=1, tags="hover"
+        )
+        self.canvas.create_rectangle(
+            left + 1, top + 1, right - 1, bottom - 1, outline="#000000", width=1, tags="hover"
+        )
+
+    # {
+    #   責務: [on_canvas_leave: キャンバスからポインターが出たら、ホバーの枠を消す]
+    #   処理: [ホバーの枠の表示だけを消し、選択とカーソルは変えない]
+    #   引数: [event: Tkのイベント。使わない]
+    #   戻り値: [なし。ホバーの枠を消す]
+    # }
+    def on_canvas_leave(self, event=None):
+        self.canvas.delete("hover")
 
     RELEASE_CONFIRM_MS = 30
 

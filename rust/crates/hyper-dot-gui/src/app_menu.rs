@@ -153,7 +153,7 @@ impl GuiApp {
 
     ///  {
     ///    責務: [run_menu_command: メニューの項目から、既存の処理を呼ぶ]
-    ///    処理: [使えない項目は何もしない。使えれば新規作品（確認つき）・画像の読込・読込・保存・名前を付けて保存・PNG書き出し・取り消し・やり直し・レイヤー操作のメソッドを呼ぶ]
+    ///    処理: [使えない項目は何もしない。使えれば新規作品（確認つき）・画像の読込・読込（確認つき）・保存・名前を付けて保存・PNG書き出し・取り消し・やり直し・レイヤー操作のメソッドを呼ぶ]
     ///    引数: [self: 現在の状態, command: 実行する項目の処理]
     ///    戻り値: [なし。結果はmessageへ入る（既存のメソッドと同じ）]
     ///    エラー: [なし（各処理の失敗はmessageへ入る）]
@@ -165,7 +165,7 @@ impl GuiApp {
         match command {
             MenuCommand::NewProject => self.request_discard(DiscardAction::NewProject),
             MenuCommand::ImportImage => self.import_image(),
-            MenuCommand::Load => self.load(),
+            MenuCommand::Load => self.request_discard(DiscardAction::LoadProject),
             MenuCommand::Save | MenuCommand::SaveAs => {
                 self.save();
             }
