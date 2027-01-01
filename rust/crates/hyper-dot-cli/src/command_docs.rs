@@ -225,7 +225,10 @@ pub fn option_ja(name: &str) -> Option<(&'static str, &'static str)> {
             "分割済みセルの子セル（CX CY、各0か1）を対象にする",
         ),
         "--layer" => ("string", "対象のレイヤー名（既定は選択中の層）"),
-        "--force" => ("boolean", "既存のプロジェクトファイルを置き換える"),
+        "--force" => (
+            "boolean",
+            "既存のファイル（プロジェクトや書き出し先）を置き換える",
+        ),
         "--size" => ("integer", "1辺のセル数（正方形）"),
         "--resolution" => ("integer", "横と縦のセル数（W H）"),
         "--output" => (

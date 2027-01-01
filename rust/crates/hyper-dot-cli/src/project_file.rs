@@ -14,6 +14,10 @@ use serde_json::Value;
 use crate::cli_error::CliError;
 use crate::sha256::revision_of;
 
+mod temp_name;
+
+use temp_name::remove_interrupted_temporaries;
+
 /// Largest project file read into memory; the core enforces the same limit.
 const MAX_PROJECT_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -143,19 +147,28 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 ///   責務: [ensure_safe_target: 書き込み先が、同一性を安全に判定できる通常のファイルか確かめる]
 ///   処理: [
 ///     1: 存在しなければ安全とする
-///     2: シンボリックリンクと通常でないもの（フォルダなど）を拒否する
-///     3: UnixとWindowsでは、ハードリンクが複数あるファイル（Windowsはリンク数を調べられない場合も）を拒否する
+///     2: 通常のファイルでハードリンクが複数あれば、作成の中断で残った一時名のリンクだけを片付けて調べ直す
+///     3: シンボリックリンクと通常でないもの（フォルダなど）を拒否する
+///     4: UnixとWindowsでは、ハードリンクが複数あるファイル（Windowsはリンク数を調べられない場合も）を拒否する
 ///   ]
 ///   引数: [
 ///     path: 書き込み先のパス
 ///   ]
 ///   戻り値: [安全なら単位値、危険ならunsafe_path]
+///   副作用: [作成の中断で残った一時名のリンクを消すことがある。作品の中身は変わらない]
 /// }
 pub fn ensure_safe_target(path: &Path) -> Result<(), CliError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(io_failure("inspect", path, &error)),
+    };
+    // 中断された作成の残りを先に片付け、残ったリンクで判定し直す。他の別名のリンクは消さないので安全側は変わらない。
+    let metadata = if metadata.is_file() && has_other_hard_links(path, &metadata) {
+        remove_interrupted_temporaries(path, &metadata)?;
+        fs::symlink_metadata(path).map_err(|error| io_failure("inspect", path, &error))?
+    } else {
+        metadata
     };
     let reason = if metadata.file_type().is_symlink() {
         Some("is a symbolic link")
@@ -174,7 +187,6 @@ pub fn ensure_safe_target(path: &Path) -> Result<(), CliError> {
         None => Ok(()),
     }
 }
-
 /// {
 ///   責務: [has_other_hard_links: ファイルに他のハードリンクがあるかを調べる]
 ///   処理: [
@@ -524,19 +536,32 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
 ///     1: 一時ファイルへ全内容を書いて同期する
 ///     2: ハードリンクで最終名を作る（既に存在すれば失敗する）
 ///     3: 一時ファイルを消す
+///     4: 名前ができた後に親フォルダを同期し、失敗はcommit_uncertainで知らせる
+///     5: 障害注入の段階は置換と共通（rename=名前の作成前、after_rename、dir_sync）。名前の作成直後は作成専用のafter_link
 ///   ]
 ///   引数: [
 ///     path: 作成先のパス
 ///     bytes: 書き込む内容
 ///   ]
 ///   戻り値: [成功時は単位値、既に存在すればfile_exists、その他は実行失敗]
+///   補足: [3の前に中断されると一時名が残る。次の書き込み前のensure_safe_targetが、同じファイルの一時名だけを片付ける]
 /// }
 pub fn create_new_atomic(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     let temporary = write_temporary(path, bytes)?;
-    let linked = fs::hard_link(&temporary, path);
+    let linked = crate::fault::point("rename").and_then(|()| fs::hard_link(&temporary, path));
+    if linked.is_ok() {
+        // 最終名を張った直後。ここで止めて強制終了すると、一時名が残ってリンク数が2のままになる状態を再現できる。
+        // この段階は止める動作だけを使うため、結果は見ない。
+        let _ = crate::fault::point("after_link");
+    }
     let _ = fs::remove_file(&temporary);
     match linked {
-        Ok(()) => commit_outcome(path, sync_parent_directory(path)),
+        Ok(()) => {
+            let synced = crate::fault::point("after_rename")
+                .and_then(|()| crate::fault::point("dir_sync"))
+                .and_then(|()| sync_parent_directory(path));
+            commit_outcome(path, synced)
+        }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(CliError::failure(
             "file_exists",
             format!(

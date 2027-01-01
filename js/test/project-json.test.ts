@@ -107,4 +107,29 @@ describe("JSON v2 の検査（不正な作品は全体を拒否する）", () =>
   it("JSON でない文字列は invalid_project で拒否する", () => {
     expect(() => Document.fromJson("not json")).toThrow(DotEditorError);
   });
+
+  it("合計画素数が上限を超える作品は、画像を作る前に resource_limit で拒否する", () => {
+    // 各レイヤーは宣言だけが大きく、画素は空。確保の前の検査で、中身の検査（invalid_project）より先に拒否されること
+    const patch = {
+      clip: [[0, 1], [0, 1], [1, 1], [1, 1]],
+      extent: [[0, 1], [0, 1], [1, 1], [1, 1]],
+      resolution: [8192, 4048],
+      pixels: [],
+      offset: [0, 0, 0, 0],
+    };
+    const layers = Array.from({ length: 33 }, (_, i) => ({
+      name: `L${i}`,
+      visible: true,
+      source: { canvas_size: 8192, resolution: [8192, 4048], pixels: [], retained_field: [patch], retained_splits: [] },
+    }));
+    const data = { version: 2, canvas_size: 8192, resolution: [8192, 4048], active_layer: "L0", layers };
+    let caught: unknown = null;
+    try {
+      Document.fromJson(JSON.stringify(data));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DotEditorError);
+    expect((caught as DotEditorError).code).toBe("resource_limit");
+  });
 });

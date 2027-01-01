@@ -600,11 +600,13 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
     #   責務: [set_resolution: 全レイヤーの論理解像度を一括変更する]
     #   処理: [
     #     1: 解像度と細部方針を検証し、変更不要なら終了する,
-    #     2: 全層の変更結果を別キャンバス上で作る,
-    #     3: 全層の処理成功後に作品を置き換え、履歴へ記録する
+    #     2: 面積が増える場合は、全層分の変更後の画素数を足して合計画素数の上限を超えないか確かめる,
+    #     3: 全層の変更結果を別キャンバス上で作る,
+    #     4: 全層の処理成功後に作品を置き換え、履歴へ記録する
     #   ]
     #   引数: [width: 新しい横幅, height: 新しい縦幅, detail_policy: 細部の保持・破棄方針]
     #   戻り値: [解像度または細部状態が変わればTrue]
+    #   エラー: [ValueError（解像度・方針）、PixelBudgetExceeded（合計画素数の上限を超える。何も変えない）]
     # }
     def set_resolution(
         self, width: int, height: int | None = None, detail_policy: DetailPolicy = "preserve"
@@ -614,6 +616,10 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
         # 解像度が同じなら保持・破棄のどちらでも変化なしとして履歴を積まない。
         if target == self.resolution:
             return False
+        # 拡大は確保の前に、追加系と同じ検査（現在の合計＋全層の変更後の画素数）を通す。縮小は拒否しない。
+        area = target[0] * target[1]
+        if area > self.width * self.height:
+            self._check_addition(area * len(self.layers))
         # Stage every layer first. Validation/allocation failure leaves the
         # original layers, document history and selection unchanged.
         candidates = {}
@@ -644,6 +650,7 @@ class LayeredPixelCanvas(LayeredPixelSourceMixin):
     #   処理: [2倍の寸法を検証し、上限内なら全層の解像度変更へ委譲する]
     #   引数: []
     #   戻り値: [変更した場合はTrue、寸法が上限を超える場合はFalse]
+    #   エラー: [PixelBudgetExceeded（合計画素数の上限を超える。何も変えない）]
     # }
     def upscale(self) -> bool:
         try:
