@@ -454,9 +454,8 @@ fn kill_at_each_stage_leaves_valid_project() {
 ///   ]
 ///   引数: []
 ///   戻り値: [なし、不一致ならテストを失敗させる]
-///   補足: [Unix専用。Windowsの一時リンクの掃除は未実装で、安全側の拒否のままになるため実行しない（Issueで追跡）]
+///   補足: [UnixとWindowsの両方で実行する（#385でWindowsの一時リンクの掃除を実装）]
 /// }
-#[cfg(unix)]
 #[test]
 fn interrupted_create_does_not_block_next_edit() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fault-interrupted-create");
