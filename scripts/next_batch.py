@@ -22,27 +22,45 @@ REPO = "tomiya7688/dot_editor"
 CANDIDATES = Path(__file__).with_name("batch_candidates.json")
 
 
+# {
+#   責務: [open_issue_numbers: 開いているIssueの番号を集める（PRを除く）]
+#   処理: [
+#     1: gh api で開いているIssueを読む
+#     2: pull_request を持つ項目を除いて番号を集める
+#   ]
+#   引数: []
+#   戻り値: [Issue番号の集合]
+#   エラー: [RuntimeError（gh api が失敗したとき）]
+# }
 def open_issue_numbers() -> set[int]:
-    """オープンな Issue の番号の集合を返す（PR を除く）。
-
-    戻り値: Issue 番号の集合。
-    エラー: gh api の失敗は RuntimeError。
-    """
     out = subprocess.run(
         ["gh", "api", f"repos/{REPO}/issues?state=open&per_page=100"],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip())
     return {item["number"] for item in json.loads(out.stdout) if "pull_request" not in item}
 
 
-def select(candidates: list[dict], open_numbers: set[int], maximum: int) -> tuple[list[dict], list[dict]]:
-    """候補から、重ならない単位を順に選ぶ。
-
-    引数: candidates は候補表の辞書のリスト、open_numbers は開いている Issue 番号、maximum は上限。
-    戻り値: （選んだ単位のリスト, 重なりで外した候補のリスト）。
-    """
+# {
+#   責務: [select: 候補表から、変更ファイルが重ならない単位を順に選ぶ]
+#   処理: [
+#     1: 開いているIssueの候補だけを見る
+#     2: 既に選んだ単位とファイルが重なる候補と、上限を超える候補は外す
+#     3: 選んだ単位と外した候補を返す
+#   ]
+#   引数: [
+#     candidates: 候補表の辞書のリスト,
+#     open_numbers: 開いているIssue番号の集合,
+#     maximum: 選ぶ上限
+#   ]
+#   戻り値: [(選んだ単位のリスト, 外した候補のリスト)]
+# }
+def select(
+    candidates: list[dict], open_numbers: set[int], maximum: int
+) -> tuple[list[dict], list[dict]]:
     chosen: list[dict] = []
     skipped: list[dict] = []
     used: set[str] = set()
@@ -58,11 +76,17 @@ def select(candidates: list[dict], open_numbers: set[int], maximum: int) -> tupl
     return chosen, skipped
 
 
+# {
+#   責務: [main: 候補を選び、並列作業の plan に渡せる JSON を出す]
+#   処理: [
+#     1: 引数（下限・上限・JSONのみ）を読む
+#     2: 開いているIssueと候補表から単位を選ぶ
+#     3: JSONまたは要約を出し、下限に届かなければ終了コード2を返す
+#   ]
+#   引数: [argv: CLI引数。Noneならsys.argv]
+#   戻り値: [0（下限以上）、2（下限に届かない）、1（Issueの取得に失敗）]
+# }
 def main(argv: list[str] | None = None) -> int:
-    """候補を選び、plan 用の JSON を出す。
-
-    戻り値: 0（下限以上）、2（下限に届かない）、1（取得失敗）。
-    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--min", type=int, default=8)
     parser.add_argument("--max", type=int, default=12)
@@ -86,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
         for c in skipped:
             print(f"  外した（ファイル重なり）: #{c['issue']} {c['title']}")
     if len(chosen) < args.min:
-        print(f"不足 {args.min - len(chosen)} 件。候補表に追記するか、設計・Issue起票の単位を足す。")
+        print(
+            f"不足 {args.min - len(chosen)} 件。候補表に追記するか、設計・Issue起票の単位を足す。"
+        )
         return 2
     return 0
 
