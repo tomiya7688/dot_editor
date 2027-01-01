@@ -38,7 +38,7 @@
 | #199 | Unity版（C# 組み込みパッケージ、`unity/`） | [Unity版の設計](unity-version.md) | 一部実装（Unity Editor での確認・配布の整備・パレットは未実装） |
 | — | Python版を import して使う組み込みAPI（dot_editor_api） | [Python組み込みライブラリ](python-library.md) | 実装済み |
 | #201 | JVM版（Kotlinだけで動く組み込みライブラリ） | [JVM版の設計](jvm-version.md) | 一部実装（`jvm/`。PRESERVE編集・細部からの再描画・セル分割は未対応） |
-| #200 | JavaScript版（JSだけで動く npm 組み込みライブラリ、`js/`） | [JavaScript版の設計](js-version.md) | 実装済み |
+| #200 | JavaScript版（JSだけで動く npm 組み込みライブラリ、`js/`） | [JavaScript版の設計](js-version.md) | 一部実装済み |
 | #198 | タブレット・スマホ版（Android先行、iOS保留。Androidは Kotlin ネイティブ方式へ移行済みの概要） | [タブレット・スマホ版の設計](mobile-version.md) | 設計（Android は確定、iOS は保留） |
 | #198 | モバイル版（Android・Kotlin ネイティブ） | [モバイル版（Android）](mobile-android.md) | 設計（土台の論理は実装済み。APK・実機は未確認） |
 | #26 〜 #30 | GUIのキーボード操作 | [キーボード操作](keyboard-operation.md) | 一部実装（#26〜#29は実装済み。#30のWindows実機確認K1〜K10は未実施） |
