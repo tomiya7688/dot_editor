@@ -274,8 +274,8 @@ def launch_denial(tool_input: dict, ledger: Path) -> str | None:
 
 
 # {
-#   "責務": ["直列のまま終わろうとする場合の警告文を作る"],
-#   "処理": ["台帳を読む", "未起動が残り、起動が1件以下なら警告する"],
+#   "責務": ["未起動の単位を残して終わろうとする場合の警告文を作る"],
+#   "処理": ["台帳を読む", "未起動が1件でも残れば件数を入れて警告する"],
 #   "引数": [{"ledger": "台帳のパス"}],
 #   "戻り値": ["警告文。不要か台帳が無効なら None"]
 # }
@@ -285,11 +285,10 @@ def stop_warning(ledger: Path) -> str | None:
     except BatchError:
         return None
     pending = sum(not unit.get("launched") for unit in units)
-    launched = len(units) - pending
-    if not pending or launched > 1:
+    if not pending:
         return None
     return (
-        f"[parallel_batch] 並列作業の台帳は{len(units)}単位ですが、起動は{launched}件だけです"
+        f"[parallel_batch] 並列作業の台帳は{len(units)}単位ですが、起動は{len(units) - pending}件です"
         f"（未起動{pending}件）。依存していない単位は同時に起動してください。"
     )
 

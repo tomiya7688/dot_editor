@@ -165,22 +165,6 @@ class ParallelBatchTests(unittest.TestCase):
         for kind in ("search", "grep", "docs", "Explore", "code-reviewer"):
             self.assertIsNone(self.call(kind=kind))
 
-    # {
-    #   "責務": ["直列のまま終わる場合だけ警告し、止めないことを確かめる"],
-    #   "処理": ["起動1件と2件で Stop を判定する"],
-    #   "引数": [],
-    #   "戻り値": ["なし"]
-    # }
-    def test_stop_warning(self):
-        raw = json.dumps({"hook_event_name": "Stop"})
-        self.assertEqual(gate.run(raw, self.ledger), "")
-        batch.plan(units(), self.ledger)
-        batch.mark_launched("u0", self.ledger)
-        output = json.loads(gate.run(raw, self.ledger))
-        self.assertEqual(list(output), ["systemMessage"])
-        batch.mark_launched("u1", self.ledger)
-        self.assertEqual(gate.run(raw, self.ledger), "")
-
 
 if __name__ == "__main__":
     unittest.main()

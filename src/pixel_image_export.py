@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from atomic_file import write_atomic_bytes
 from dot_art_png import DotArtError, encode_dot_art_png
 
 DEFAULT_JPEG_QUALITY = 90
@@ -163,6 +164,7 @@ def _encode_gif(image: Image.Image) -> bytes:
 #   ]
 #   引数: [image: RGBA画像, path: 出力先, lossy: 非可逆WebP, quality: 非可逆WebPの品質（既定80）]
 #   戻り値: [なし。GIFで表せなければUnsupportedImageError（出力先は作らない）]
+#   補足: [ファイルへの書込みは atomic_file.write_atomic_bytes で一時ファイルを経由して置換する。途中で失敗しても既存の出力先は壊れない]
 # }
 def write_image_file(
     image: Image.Image,
@@ -194,4 +196,4 @@ def write_image_file(
             if error.detail != "palette":
                 raise
             image.save(buffer, "PNG")
-    Path(path).write_bytes(buffer.getvalue())
+    write_atomic_bytes(Path(path), buffer.getvalue())
