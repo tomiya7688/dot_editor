@@ -33,7 +33,7 @@
 | #181 | 作品の大きさの上限を8Kまで広げる（辺8192・総画素数33,177,600、合計メモリ上限） | [作品サイズを8Kまで広げる設計](canvas-size-8k.md) | 設計案（実装なし。未決8件） |
 | #181 計測 | 8Kの計測結果（基準値・作業データJSON・1点描画の応答） | [8K計測の結果](canvas-size-8k-measurements.md) | 計測済み |
 | #223 | 8Kの1点描画が遅い。履歴の保存を差分方式にし、履歴のメモリ上限を持つ | [履歴を差分で持つ設計](history-diff.md) | 設計案（実装なし。未決あり） |
-| #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計案（組み込みライブラリは実装済み） |
+| #196 | ブラウザ版（Rust Coreの WebAssembly 化と、Rust版GUIのWeb配布） | [ブラウザ版の設計](web-version.md) | 設計（W-2・W-3の骨組みは実装済み。組み込みライブラリは実装済み） |
 | #197 | 組み込みライブラリ（C ABI、Python・Unity・Godot向けの部品） | [組み込みライブラリの設計](library-embedding.md) | C ABIの核は実装済み・部品は設計案 |
 | #199 | Unity版（C# 組み込みパッケージ、`unity/`） | [Unity版の設計](unity-version.md) | 一部実装（Unity Editor での確認・配布の整備・パレットは未実装） |
 | — | Python版を import して使う組み込みAPI（dot_editor_api） | [Python組み込みライブラリ](python-library.md) | 実装済み |
