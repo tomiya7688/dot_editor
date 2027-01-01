@@ -26,7 +26,7 @@
 | #148 #152 | Rust版CLIのPNG読込（復号器と`import image`） | [PNG読込](cli-import-image.md) | IM1・IM2 実装済み |
 | #64 | 順序付きの原子的バッチ編集 | [バッチAPI](cli-batch.md) | 実装済み（B1〜B5。メモリは未測定） |
 | #66 | コマンド表の自動生成と同梱 | [コマンド表の同梱](command-reference-delivery.md)、[スキーマ](catalog-schema-v1.json) | 実装済み（Rust表・Python表・Windows ZIP・wheel/sdist・Rustアーカイブへ同梱。署名後の最終配布物の照合のみ#55待ち） |
-| — | 3実装（Python・Rust・Godot）の機能対等、Rust版GUI | [機能対等とRust版GUI](gui-parity.md) | 設計案（Rust版GUIの第1段階は`rust/crates/hyper-dot-gui/`に実装済み） |
+| — | 3実装（Python・Rust・Godot）の機能対等、Rust版GUI | [機能対等とRust版GUI](gui-parity.md) | 設計案（Rust版GUIは第1段階と第2段階を`rust/crates/hyper-dot-gui/`に実装済み。画面での実機確認と配布の整備は未実施） |
 | — | GUI操作性（灰色・パレット保存・画素数変更・Altキー） | [GUI操作性](gui-usability.md) | 設計案（実装なし。未決あり） |
 | #216 | 液晶・ペンタブレットの入力（ペンはマウスと同じ扱い、筆圧は使わない） | [GUI操作性 §6](gui-usability.md) | 設計案（実装なし。未決2件） |
 | #162 | 画像形式（作業データ・完成絵形式・GIF/JPEG/BMP/WebP） | [画像形式の対応](image-formats.md) | 設計案（HEICは対象外。未決2件） |
