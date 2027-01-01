@@ -38,6 +38,9 @@ DEVELOPER_ONLY_REFERENCES = re.compile(
     r"コーディング規約\.md|Claude Code|Codex|共同開発|開発ワークフロー",
     re.IGNORECASE,
 )
+# Issueの参照は `#123`・`owner/repo#123`・`…/issues/123` のどれでもよい。
+# `owner/repo#123` は `#` の直前が語の文字なので、`#123` だけの規則では拾えない。
+ISSUE_REFERENCE = re.compile(r"(?<!\w)#\d+\b|[\w.-]+/[\w.-]+#\d+\b|/issues/\d+\b")
 
 
 # {
@@ -210,7 +213,7 @@ def check_pr_body(body: str) -> list[str]:
             r"\b(?:TODO|TBD|WIP|PLACEHOLDER)\b|未記入", content, re.IGNORECASE
         ):
             problems.append(f"PR ## {section} needs a concrete report")
-        if section == "Issue" and not re.search(r"(?<!\w)#\d+\b|/issues/\d+\b", content):
+        if section == "Issue" and not ISSUE_REFERENCE.search(content):
             problems.append("PR ## Issue needs a GitHub Issue reference")
         if section == "Validation" and not re.search(
             r"python|cargo|CI|build|pytest|unittest|未実施|not run", content, re.IGNORECASE

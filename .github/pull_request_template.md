@@ -1,6 +1,6 @@
 ## Issue
 
-<!-- Closes #123. Replace with the actual issue number and scope. -->
+<!-- Closes #123 (owner/repo#123 is also accepted). Replace with the actual issue number and scope. -->
 
 ## Summary
 
