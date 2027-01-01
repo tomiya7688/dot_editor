@@ -209,6 +209,54 @@ class LoaderTest(unittest.TestCase):
         changed = [make_sample("a", caption="別の説明"), make_sample("b", split="test")]
         self.assertNotEqual(first, self._load(changed).checksum)
 
+    # {
+    #   責務: [同じ sample_id の項目は全件除外され、別の項目を巻き込まないことを検査する]
+    #   処理: [
+    #     1: 同じ識別子の2項目と、分割を跨いで作品を共有する別の項目を用意する
+    #     2: 読み込み、重複の項目が全件 duplicate_sample_id で除外されることを確かめる
+    #     3: 別の項目が除外されず採用されることを確かめる
+    #   ]
+    #   引数: []
+    #   戻り値: [なし（unittestが結果を記録する）]
+    # }
+    def test_duplicate_sample_id_rejects_all_duplicates_without_touching_others(self) -> None:
+        samples = [
+            make_sample(
+                "dup",
+                split="test",
+                work_id="work-shared",
+                author="author-1",
+                reference_image="images/dup-1.png",
+            ),
+            make_sample(
+                "dup",
+                split="train",
+                work_id="work-other",
+                author="author-2",
+                reference_image="images/dup-2.png",
+            ),
+            make_sample(
+                "other",
+                split="train",
+                work_id="work-shared",
+                author="author-3",
+                reference_image="images/other.png",
+            ),
+        ]
+        images = {
+            "images/dup-1.png": rgba_to_png(64, 64, rgba_pattern(64, 64, seed=1)),
+            "images/dup-2.png": rgba_to_png(64, 64, rgba_pattern(64, 64, seed=2)),
+            "images/other.png": rgba_to_png(64, 64, rgba_pattern(64, 64, seed=3)),
+        }
+        dataset = self._load(samples, images=images)
+        self.assertEqual([s.sample_id for s in dataset.samples], ["other"])
+        duplicate_reasons = [r.reason for r in dataset.rejections if r.sample_id == "dup"]
+        self.assertEqual(duplicate_reasons, ["duplicate_sample_id", "duplicate_sample_id"])
+        self.assertEqual(
+            [r for r in dataset.rejections if r.sample_id == "other"],
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

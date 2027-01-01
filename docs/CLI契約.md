@@ -86,7 +86,7 @@ Python版（`python -m pixel_cli`、参照実装）も、同じ数字・同じ�
 | `layer move up\|down [--layer NAME]` | 編集 | 合成順を1段動かします。 |
 | `layer visibility on\|off [--layer NAME]` | 編集 | 表示・非表示を切り替えます。 |
 | `layer list` | 読み取り | 下層から順に層を表示します。 |
-| `export render -o PATH [--size N \| --resolution W H] [--lossy [--quality N]]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。 |
+| `export render -o PATH [--size N \| --resolution W H] [--lossy [--quality N]] [--force]` | 書き出し | 表示中の層を合成して画像に書き出します。形式は拡張子で選びます（下の「一般の画像の書き出しと復号」）。既定はPNGです。既存ファイルは`--force`なしでは上書きせず、`file_exists`（終了値1）で失敗します。 |
 | `import image -i PATH` | 編集 | PNG・WebP・BMP・JPEG・GIFを読み込み、通常のレイヤーとして最上位へ追加します（下の「PNGの取込（`import image`）」）。 |
 | `status` | 読み取り | 概要と層の一覧をまとめて表示します。 |
 

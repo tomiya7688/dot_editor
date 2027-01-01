@@ -9,6 +9,7 @@ use hyper_dot_core::palette_store::{PaletteStoreError, Rgb, SavedPalette};
 use wasm_bindgen::JsCast;
 
 use crate::GuiApp;
+use crate::app_discard::DiscardAction;
 use crate::file_store::{MemoryStore, PaletteStore, WorkStore};
 use crate::session::Session;
 
@@ -141,7 +142,7 @@ struct WebApp {
 impl eframe::App for WebApp {
     ///  {
     ///    責務: [ui: ドロップされたJSONを読み込んでから本体の画面を描く]
-    ///    処理: [読み終えたドロップの中身があれば仮想ファイルに置いて作品として読み込む。新しくドロップされたファイルは非同期で読み始める。その後 GuiApp::ui を呼ぶ]
+    ///    処理: [読み終えたドロップの中身があれば仮想ファイルに置いて作品として読み込む（未保存なら確認つき）。新しくドロップされたファイルは非同期で読み始める。その後 GuiApp::ui を呼ぶ]
     ///    引数: [ui: 描画先, frame: ウィンドウ]
     ///    戻り値: [なし]
     /// }
@@ -149,7 +150,7 @@ impl eframe::App for WebApp {
         let ready = self.pending.borrow_mut().take();
         if let Some(bytes) = ready {
             self.store.mem.put(Path::new(&self.inner.path), bytes);
-            self.inner.load();
+            self.inner.request_discard(DiscardAction::LoadProject);
         }
         let dropped = ui.ctx().input(|input| input.raw.dropped_files.clone());
         if let Some(file) = dropped.into_iter().next() {

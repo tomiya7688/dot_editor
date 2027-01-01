@@ -181,7 +181,7 @@ def _expand_to_rgba(
 #   処理: [
 #     1: 署名と各チャンクのCRCを検査し、IHDR・PLTE・tRNS・IDATを集める
 #     2: 幅・高さ・画素数を上限と照合し、展開前に拒否する
-#     3: IDATを上限付きで展開し、長さが一致するか確かめる
+#     3: IDATを上限付きで展開し（展開の失敗はPngErrorに包む）、長さが一致するか確かめる
 #     4: フィルタを戻し、RGBA8へ変換する
 #   ]
 #   引数: [
@@ -239,7 +239,10 @@ def decode_png(data: bytes) -> RgbaImage:
     bpp = CHANNELS[color_type]
     expected = height * (1 + width * bpp)
     inflater = zlib.decompressobj()
-    raw = inflater.decompress(b"".join(idat), expected + 1)
+    try:
+        raw = inflater.decompress(b"".join(idat), expected + 1)
+    except zlib.error as exc:
+        raise PngError("画素データを展開できません") from exc
     if len(raw) != expected or not inflater.eof:
         raise PngError("画素データの長さが不正です")
     unfiltered = _unfilter(raw, width, height, bpp)
