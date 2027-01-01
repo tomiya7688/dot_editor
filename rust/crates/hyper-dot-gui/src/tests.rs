@@ -674,6 +674,8 @@ fn load_save_choice_never_overwrites_source() {
     assert!(saved.borrow().is_empty());
     assert!(app.session.can_undo());
     assert!(app.message.contains("保存できません"), "{}", app.message);
+    // 拒否は保存の失敗なので、確認待ちに戻る
+    assert_eq!(app.discard_confirm, Some(DiscardAction::LoadProject));
 
     let current = std::env::temp_dir().join(format!("hdgui-load-{}.json", std::process::id()));
     app.session.save(&current).unwrap();
