@@ -524,3 +524,47 @@ fn select_layer_reports_change_and_rejects_unknown() {
     assert!(work.select_layer("無い層").is_err(), "無い層は選べない");
     assert_eq!(work.active_layer(), "背景");
 }
+
+///  {
+///    責務: [save_then_load_keeps_layers: レイヤーの並び・名前・表示・選択がJSON v2の保存と読込で保たれる]
+///    処理: [
+///     1: 層を追加して名前と表示を変え、層ごとに描いてから保存する
+///     2: 読み込んだ作品の層の並び・名前・表示・選択が元と同じことを確かめる
+///     3: 表示を戻した時の画素が元の層の内容と一致することを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn save_then_load_keeps_layers() {
+    let file = unique_path("layer-roundtrip", "json");
+    let mut original = session(4, 4);
+    original.paint(2, 2, RED).expect("背景に描画できる");
+    original.add_layer("上の層").expect("層を追加できる");
+    original.paint(1, 1, BLUE).expect("上の層に描画できる");
+    assert!(original.rename_layer("前景").expect("改名できる"));
+    assert!(
+        original
+            .set_layer_visibility("背景", false)
+            .expect("表示を切り替えられる")
+    );
+    assert!(original.select_layer("背景").expect("選択できる"));
+    original.save(&file.path).expect("保存できる");
+
+    let loaded = Session::load(&file.path).expect("読み込める");
+    assert_eq!(
+        loaded.layers(),
+        vec![("背景".to_owned(), false), ("前景".to_owned(), true)]
+    );
+    assert_eq!(loaded.active_layer(), "背景");
+    assert_eq!(pixel(&loaded, 1, 1), BLUE);
+    assert_eq!(pixel(&loaded, 2, 2)[3], 0, "隠した背景の画素は合成に出ない");
+
+    let mut shown = Session::load(&file.path).expect("読み込める");
+    assert!(
+        shown
+            .set_layer_visibility("背景", true)
+            .expect("表示を切り替えられる")
+    );
+    assert_eq!(pixel(&shown, 2, 2), RED, "隠れていた背景の画素が残っている");
+}

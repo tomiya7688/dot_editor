@@ -1,9 +1,9 @@
 # 3実装の機能対等とRust版GUIの詳細設計（設計案）
 
 > 目的: 3実装の機能対等とRust版GUIの要件・対応表・第1段階の範囲を定める。
-> 最終確認日: 2026-12-20。
+> 最終確認日: 2027-01-01。
 
-対象: 利用者からの要件（2026-12-12）。正本の契約は[CLI契約](../CLI契約.md)、保存形式は[Rust Core](../開発予定.md)の既存JSON v2。状態: 設計案。確認日: 2026-12-20、`origin/main` c1002c6 のソースで確認。
+対象: 利用者からの要件（2026-12-12）。正本の契約は[CLI契約](../CLI契約.md)、保存形式は[Rust Core](../開発予定.md)の既存JSON v2。状態: 設計案。確認日: 2027-01-01、`origin/main` 14f4a8e のソースで確認。
 
 ## 要約
 
@@ -77,17 +77,20 @@
 ## 未決
 
 1. Godot 4 の取得許可（`downloads.godotengine.org` の許可が要る）。Godot版で画面を部品と別に作るかどうかは未決。
-2. Rust版GUIのmusl（Linux配布）ビルドの扱い。配布の成果物はCLIだけで、GUIはWindows・macOS・Linux（glibc）のビルドで確認する。
+2. **Rust版GUIのビルド確認と配布（決定）**: 配布する成果物は CLI（`pixel-cli`・`cli-anything-dot-editor`）だけで、GUI は入れません。GUI は CI が3 OSでビルドとテストを確認します。
+   - 確認する場所: `Rust Core` ジョブ（Linux glibc）と `Rust release` ジョブ（Windows `x86_64-pc-windows-msvc`・Linux `x86_64-unknown-linux-musl`・macOS `aarch64-apple-darwin`）が、`cargo test --workspace --locked` と `cargo build --workspace --locked` を実行します。`rust/Cargo.toml` の workspace に `hyper-dot-gui` が入っているため、GUI も3 OSの各 target でビルド・テストされます。`scripts/package_rust_cli.py` の `EXECUTABLES` は CLI の2つだけです。
+   - musl の扱い: 追加の配布物は作りません。musl 向けの GUI ビルドも上の `cargo test --workspace --target x86_64-unknown-linux-musl` で確認します。
+   - 理由: 配布物はゲームエンジンや自動化ツールが同梱する CLI であり、GUI は署名（[供給網の設計](supply-chain-security.md)・#55）と画面での実機確認（#315）が終わるまで配布の対象にしません。CI への追加は要りません（既存の2ジョブで足りています）。
 3. Python版との機能差の解消順。
 4. **新規作品（N）**: 決定: 必要です。全ての版で実装します。理由: Python版のファイル (F) メニューにあり、基本の操作です。
    - 根拠: `src/editor_definitions.py` の「ファイル (F)」（122行）に `("command", "新規作品", "N", "new_project")` があります。`src/editor_files.py` の `new_project`（171行）は、未保存の変更の確認、大きさの入力、作品の作成の順に進みます。
-   - Rust版: 作品の新規作成（解像度の指定を含む）は実装済みですが、メニューの項目がありません（「G-6の追加」の段落で未実装と記録）。
-   - Issue化する内容（Rust版）: ファイル (F) メニューに「新規作品 (N)」を足す。未保存の変更の確認を先に行う（Rust版に確認の仕組みがないため、確認を同じ単位で作るか、確認の単位を前に置く）。大きさの入力と比率ボタンは `canvas-size-8k.md` の3.8節に従う。Alt＋F→N の割当はPython版と同じにする。
+   - Rust版: 実装済みです。`menu_model.rs` の `FILE_ITEMS` に「新規作品 (N)」があり、`NewProject` が未保存の確認のうえで空の作品にします（`file_group_has_new_and_import` のテスト）。
+   - Rust版の残り: なし（画面での確認は #315）。
    - Issue化する内容（Godot版）: 画面から新規作品を作れるようにする（未決1の範囲の確認と合わせる）。
 5. **画像を読み込む（I）**: 決定: 必要です。全ての版で実装します。理由: Python版のファイル (F) メニューにあり、Rust版はPNG読込を実装済みです。
    - 根拠: `src/editor_definitions.py` の「ファイル (F)」（123行）に `("command", "画像を読み込む", "I", "import_image")` があります。`src/editor_files.py` の `import_image`（25行）は、画像ファイルを選ぶダイアログを開き、対応する拡張子は png・jpg・jpeg・bmp・gif・webp です。
-   - Rust版: PNG読込（PNG・WebP・BMP・JPEG・GIF）は実装済みですが、メニューの項目がありません（G-6の追加の段落で未実装と記録）。
-   - Issue化する内容（Rust版）: ファイル (F) メニューに「画像を読み込む (I)」を足す。既存の読込処理を呼ぶだけにする。Alt＋F→I の割当はPython版と同じにする。
+   - Rust版: 実装済みです。`FILE_ITEMS` に「画像を読み込む (I)」があり、`ImportImage` が対応する画像（PNG・WebP・BMP・JPEG・GIF）を通常のレイヤーとして最上位へ追加します。
+   - Rust版の残り: なし（画面での確認は #315）。
    - Issue化する内容（Godot版）: 表の差を解消する。Godot版の `import_image_file` は GIF が対象外です（表の行）。Python版とRust版にあるため、GIFの読込を対象に入れます。画面からの読込も作ります。
 6. **最近使った作品（E）**: 決定: 不要です。どの版にも実装せず、削ります。理由: Python版は#255で既に削除しており、Python版にない機能を他の版に残すと版ごとに差が出ます。
    - 根拠: `src/editor_definitions.py` の「ファイル (F)」（120〜131行）に、最近使った作品の項目がありません。作業ツリーに `src/recent_files.py` はなく、コミット `b64d7fa`・`947d5c0`（#255「Python版から最近使った作品を外す」）で削除されています。`docs/design/lightweight-gui.md` の6行目も「作品の入口は『開く』で足りるため削除した」と記録しています。
