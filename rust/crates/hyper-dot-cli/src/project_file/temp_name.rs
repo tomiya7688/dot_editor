@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use super::CliError;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use super::io_failure;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::io::ErrorKind;
 
 /// {
@@ -21,7 +21,7 @@ use std::io::ErrorKind;
 ///   ]
 ///   戻り値: [一時ファイルの形なら真]
 /// }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn is_interrupted_temporary_name(name: &str, target_name: &str) -> bool {
     let Some(middle) = name
         .strip_prefix('.')
@@ -94,7 +94,81 @@ pub(super) fn remove_interrupted_temporaries(
 }
 
 /// {
-///   責務: [remove_interrupted_temporaries: 一時名のリンクの片付けは、Unix以外では行わない（安全側に残す）]
+///   責務: [remove_interrupted_temporaries: 作成が中断されて残った、作品と同じ実体への一時名のリンクを片付ける（Windows）]
+///   処理: [
+///     1: 作品を開き、ボリューム番号とファイル索引を取り出す
+///     2: 作品のフォルダで、一時ファイルの形の名前を持つ通常のファイルだけを候補にする
+///     3: 候補を開いて同じボリューム番号・同じファイル索引なら消す（別名のリンクや別のファイルは消さない）
+///   ]
+///   引数: [
+///     path: 作品のパス
+///     _target: 使わない（Windowsでは開いたファイルから同一性を取る）
+///   ]
+///   戻り値: [成功時は単位値、フォルダを読めない・消せない場合は実行失敗]
+///   補足: [開けない・同一性を取れない場合は何も消さずに続ける（安全側）。削除の前に候補のハンドルを閉じる]
+/// }
+#[cfg(windows)]
+pub(super) fn remove_interrupted_temporaries(
+    path: &Path,
+    _target: &fs::Metadata,
+) -> Result<(), CliError> {
+    use std::fs::File;
+    let Ok(target_file) = File::open(path) else {
+        return Ok(());
+    };
+    let Ok(target_info) = winapi_util::file::information(&target_file) else {
+        return Ok(());
+    };
+    let Some(target_name) = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+    else {
+        return Ok(());
+    };
+    let folder = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let entries = fs::read_dir(folder).map_err(|error| io_failure("inspect", folder, &error))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| io_failure("inspect", folder, &error))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_interrupted_temporary_name(&name, &target_name) {
+            continue;
+        }
+        let candidate = entry.path();
+        let metadata = match fs::symlink_metadata(&candidate) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(io_failure("inspect", &candidate, &error)),
+        };
+        // シンボリックリンクやフォルダは片付けの対象にしない（別名のリンクを消さないため）。
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(candidate_file) = File::open(&candidate) else {
+            continue;
+        };
+        let Ok(candidate_info) = winapi_util::file::information(&candidate_file) else {
+            continue;
+        };
+        let same_file = candidate_info.volume_serial_number() == target_info.volume_serial_number()
+            && candidate_info.file_index() == target_info.file_index();
+        // 削除する前にハンドルを閉じる（Windowsでは開いたままだと消せない）。
+        drop(candidate_file);
+        if same_file {
+            match fs::remove_file(&candidate) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(io_failure("write", &candidate, &error)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// {
+///   責務: [remove_interrupted_temporaries: 一時名のリンクの片付けは、UnixとWindows以外では行わない（安全側に残す）]
 ///   処理: [
 ///     1: 何もせず成功を返す
 ///   ]
@@ -103,9 +177,8 @@ pub(super) fn remove_interrupted_temporaries(
 ///     _target: 使わない
 ///   ]
 ///   戻り値: [常に成功]
-///   補足: [Windowsでは同じ問題が残るため、未対応として報告する]
 /// }
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub(super) fn remove_interrupted_temporaries(
     _path: &Path,
     _target: &fs::Metadata,
@@ -113,7 +186,7 @@ pub(super) fn remove_interrupted_temporaries(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::is_interrupted_temporary_name;
 
