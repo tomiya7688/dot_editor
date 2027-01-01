@@ -408,3 +408,119 @@ fn fill_stops_at_other_color() {
     assert_eq!(session.composite().unwrap().sample(0, 0).unwrap()[3], 0);
     assert_eq!(session.composite().unwrap().sample(1, 0).unwrap(), wall);
 }
+
+///  {
+///    責務: [add_layer_appends_topmost_and_undo_removes_it: 追加した層が最上位に来て、取り消しとやり直しで出入りする]
+///    処理: [
+///     1: 層を追加し、一覧の並びと選択が新しい層へ移ることを確かめる
+///     2: 取り消すと一覧が元へ戻り、やり直すと再び増えることを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn add_layer_appends_topmost_and_undo_removes_it() {
+    let mut work = session(4, 4);
+    work.add_layer("上の層").expect("層を追加できる");
+    let names: Vec<String> = work.layers().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, vec!["背景".to_owned(), "上の層".to_owned()]);
+    assert_eq!(work.active_layer(), "上の層");
+    work.undo().expect("追加を取り消せる");
+    assert_eq!(work.layers().len(), 1);
+    assert_eq!(work.active_layer(), "背景");
+    work.redo().expect("追加をやり直せる");
+    assert_eq!(work.layers().len(), 2);
+}
+
+///  {
+///    責務: [remove_layer_keeps_last_layer_and_undo_restores: 削除で層が減り、最後の1層は残り、取り消しで戻る]
+///    処理: [
+///     1: 層を追加してから削除し、残りの層数を確かめる
+///     2: 最後の1層の削除は失敗することを確かめる
+///     3: 取り消すと削除した層が戻ることを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn remove_layer_keeps_last_layer_and_undo_restores() {
+    let mut work = session(4, 4);
+    work.add_layer("上の層").expect("層を追加できる");
+    work.remove_layer().expect("層を削除できる");
+    assert_eq!(work.layers().len(), 1);
+    assert!(work.remove_layer().is_err(), "最後の1層は削除できない");
+    work.undo().expect("削除を取り消せる");
+    assert_eq!(work.layers().len(), 2);
+}
+
+///  {
+///    責務: [rename_and_visibility_are_undone: 改名と表示の切り替えが、それぞれ取り消しで元へ戻る]
+///    処理: [
+///     1: 層を追加して改名し、表示を非表示へ切り替える
+///     2: 取り消しで表示が戻り、もう一度の取り消しで名前が戻ることを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn rename_and_visibility_are_undone() {
+    let mut work = session(4, 4);
+    work.add_layer("上の層").expect("層を追加できる");
+    assert!(work.rename_layer("前景").expect("改名できる"));
+    assert!(
+        work.set_layer_visibility("前景", false)
+            .expect("表示を切り替えられる")
+    );
+    assert_eq!(work.layers()[1], ("前景".to_owned(), false));
+    work.undo().expect("表示の切り替えを取り消せる");
+    assert_eq!(work.layers()[1], ("前景".to_owned(), true));
+    work.undo().expect("改名を取り消せる");
+    assert_eq!(work.layers()[1].0, "上の層");
+}
+
+///  {
+///    責務: [move_layer_stops_at_edges_and_is_undone: 層の移動が端で止まり、取り消しで元の順へ戻る]
+///    処理: [
+///     1: 最上位の層を上へ動かすと動かないことを確かめる
+///     2: 下へ動かすと並びが入れ替わることを確かめる
+///     3: 取り消すと元の並びへ戻ることを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn move_layer_stops_at_edges_and_is_undone() {
+    let mut work = session(4, 4);
+    work.add_layer("上の層").expect("層を追加できる");
+    assert!(
+        !work
+            .move_layer(MoveDirection::Up)
+            .expect("上端でも判定できる"),
+        "最上位の層は上へ動かない"
+    );
+    assert!(work.move_layer(MoveDirection::Down).expect("下へ動かせる"));
+    let names: Vec<String> = work.layers().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, vec!["上の層".to_owned(), "背景".to_owned()]);
+    work.undo().expect("移動を取り消せる");
+    assert_eq!(work.layers()[0].0, "背景");
+}
+
+///  {
+///    責務: [select_layer_reports_change_and_rejects_unknown: 選択の切り替えが変わった時だけ真を返し、無い層は断る]
+///    処理: [
+///     1: 既存の層へ切り替えると真が返ることを確かめる
+///     2: 同じ層を選び直すと偽が返ることを確かめる
+///     3: 存在しない層は失敗し、選択が変わらないことを確かめる
+///   ]
+///    引数: []
+///    戻り値: [なし。失敗はテストの失敗]
+/// }
+#[test]
+fn select_layer_reports_change_and_rejects_unknown() {
+    let mut work = session(4, 4);
+    work.add_layer("上の層").expect("層を追加できる");
+    assert!(work.select_layer("背景").expect("選択できる"));
+    assert!(!work.select_layer("背景").expect("同じ選択を判定できる"));
+    assert!(work.select_layer("無い層").is_err(), "無い層は選べない");
+    assert_eq!(work.active_layer(), "背景");
+}
