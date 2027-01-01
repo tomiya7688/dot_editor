@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import atomic_file
 import canvas_limits
 import ui_prefs
 from canvas_limits import CanvasLimitsError
@@ -128,6 +129,23 @@ class AtomicWriteFailureTests(unittest.TestCase):
                 ui_prefs.save_ui_prefs(changed, path=path)
         self.assertEqual(caught.exception.reason, "io")
         self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.leftover_temporaries(), [])
+
+    # {
+    #   責務: [test_non_bytes_data_removes_temporary_and_reraises: bytes以外の内容で書けなくても一時ファイルが残らず、TypeErrorがそのまま送り直されることを検証する]
+    #   処理: [
+    #     1: 文字列を内容にして共通の保存処理を呼ぶ
+    #     2: TypeErrorが送り直されることを確かめる
+    #     3: 保存先が作られず、一時ファイルも残らないことを確かめる
+    #   ]
+    #   引数: [self: テストケース]
+    #   戻り値: [なし、不一致なら失敗する]
+    # }
+    def test_non_bytes_data_removes_temporary_and_reraises(self):
+        path = self.folder / "atomic.json"
+        with self.assertRaises(TypeError):
+            atomic_file.write_atomic_bytes(path, "bytesではない文字列")
+        self.assertFalse(path.exists())
         self.assertEqual(self.leftover_temporaries(), [])
 
     # {

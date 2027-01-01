@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Document, DotEditorError, RATIO_PRESETS, ratioPresetSize } from "../src/index.js";
+import { decodePng } from "../src/png.js";
 
 describe("比率プリセット（Python の ratio_presets と同じ表）", () => {
   it("5行の大きさが一致し、上限内に収まる", () => {
@@ -75,4 +76,60 @@ describe("PNG 読込", () => {
   it("PNG でない入力は usage で拒否する", () => {
     expect(() => Document.fromPng(new Uint8Array([1, 2, 3]))).toThrow(DotEditorError);
   });
+
+  it("IHDR の辺が上限（8192）を超えるPNGは、画素を確保する前に拒否する", () => {
+    const png = withIhdr(Document.create(1, 1).toPng(), 8193, 1);
+    expect(() => decodePng(png)).toThrow(/上限/);
+    expect(() => Document.fromPng(png)).toThrow(DotEditorError);
+  });
+
+  it("IHDR の総画素数が上限を超えるPNGは、画素を確保する前に拒否する", () => {
+    const png = withIhdr(Document.create(1, 1).toPng(), 8192, 8192);
+    expect(() => decodePng(png)).toThrow(/上限/);
+  });
 });
+
+/**
+ * {
+ *   "責務": "テスト用に、PNG の IHDR の幅・高さを書き換えて CRC を直す",
+ *   "処理": [
+ *     "1: 幅・高さ（ファイルの16〜23バイト目）を書き換える",
+ *     "2: IHDR の CRC（種別とデータの範囲）を計算し直す"
+ *   ],
+ *   "引数": {
+ *     "png": "元のPNGのバイト列", "width": "新しい幅", "height": "新しい高さ"
+ *   },
+ *   "戻り値": "書き換えたPNGのバイト列（新しい配列）",
+ *   "エラー": "なし"
+ * }
+ */
+function withIhdr(png: Uint8Array, width: number, height: number): Uint8Array {
+  const out = png.slice();
+  const view = new DataView(out.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  view.setUint32(29, crc32(out.subarray(12, 29)));
+  return out;
+}
+
+/**
+ * {
+ *   "責務": "テスト用に、バイト列の CRC-32 を求める",
+ *   "処理": ["1: 標準の多項式（0xEDB88320）で各バイトを畳み込み、反転して返す"],
+ *   "引数": {
+ *     "bytes": "対象のバイト列"
+ *   },
+ *   "戻り値": "CRC-32 の値（符号なし32bit）",
+ *   "エラー": "なし"
+ * }
+ */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k++) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
