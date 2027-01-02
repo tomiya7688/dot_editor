@@ -85,7 +85,7 @@
     4. `kill_at_each_stage_leaves_valid_project`: write/fsync/rename/after_renameで停止させて強制終了。置換前は旧バイト、置換後は新内容で、いずれも読めてロックが残らない。
     5. `held_lock_blocks_second_process_then_sequences`: 保存途中の1つ目が2つ目を`project_busy`で締め出し(作品不変)、再開後は待っていた2つ目も成功して両方の画素が残る。
     6. `waiting_process_with_stale_revision_conflicts`: ロック待ちの間に1つ目が保存すると、古いrevisionを付けた2つ目は`revision_conflict`で何も保存しない。
-  - 未検証: 実際のdisk full・I/Oエラー(注入は擬似的な失敗)、Unixでの実OSによる置換失敗、`project new`(置換禁止の作成)の途中停止。
+  - 未検証: 実際のdisk full・I/Oエラー(注入は擬似的な失敗)、Unixでの実OSによる置換失敗。`project new`(置換禁止の作成)の途中停止は`fault_injection.rs`の`kill_during_new_leaves_nothing_or_valid_project`で検証済み（#396）。
 - **C5** Ubuntu/Windows/macOSで実ファイルを使って動作を確認。公開JSON v2をPythonで往復し、画素/レイヤー/保持細部/PNGが一致することを確認する。
   - 検証済み(CIの3 OSで`cargo test`、実ファイルを使う): シンボリックリンク・共有ハードリンク・同一ファイルの別名(`./`経由)・読み取り専用フォルダの拒否や失敗で作品が変わらないこと(`unsafe_path.rs`、`concurrency.rs`)。大文字小文字だけ違う綴りへの書出しは、区別しないファイルシステムで`invalid_output`になり作品が変わらない(`export_to_a_differently_cased_name_of_the_project_is_rejected`。区別するファイルシステムでは条件が起きないため何もしない)。
   - 保証範囲: 置換(rename)の原子性までを保証する。電源断後の耐久性は、Linux/macOSは親フォルダの同期の成功時、Windowsは努力目標で失敗しても成功扱い。確定不明は`commit_uncertain`で知らせる。
